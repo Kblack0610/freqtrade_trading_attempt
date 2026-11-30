@@ -76,13 +76,25 @@ name = "Marked"
 means = "When the account was last marked."
 
 # Market vocabulary: what a person needs to read the repo, each term with where the trader uses it. Rendered at
-# /guide#trading-terms. Checked against the code at master b9907bd, 2026-11-17.
+# /guide#trading-terms. Checked against the code at master b9907bd, 2026-11-17; the Market mechanics group and the tick and notional terms added 2026-11-30 from c2d3be6.
 
 [[trading]]
 group = "Sizing"
 name = "Lot size"
 means = "The unit a venue makes you trade in: a step every quantity must be a multiple of, and a minimum order. An order between steps is rounded down; an order under the minimum is refused, so rounding leaves part of a small stake unused. Forex: standard lot 100,000 units of the base currency, mini 10,000, micro 1,000. Stocks: 1 share, or fractions at some brokers. Crypto: per pair, an amount step and a minimum amount and cost. Event contracts: 1 contract, which pays $1 if it resolves your way (at 40c, $10 buys 25)."
 uses = "Crypto league: Freqtrade rounds every order to the pair's step and refuses a stake under the pair's minimum (it adds amount_reserve_percent, default 5%, and the stoploss); the repo has no lot-size code of its own. Stakes are fixed per stage, $50, $100 and $200 (lab/crypto/suggest.toml [[book.stages]]), well above the usual minimums. Event contracts: lab/events/backtest.py take buys floor(stake / price) whole contracts, capped by book depth; the paper league fills through the same function. Alpaca paper (lab/money/broker.py): whole shares, qty an integer."
+
+[[trading]]
+group = "Market mechanics"
+name = "Tick size and pip"
+means = "The smallest price step a venue quotes. A tick is the general word; a pip is the forex name, usually 0.0001 of the quote currency (0.01 for yen pairs). Lot size limits quantity, tick size limits price: a limit order priced between ticks is rejected or rounded"
+uses = "Crypto league: the exchange's price step applies to every limit order, through Freqtrade. Event-contract prices are quoted between 0 and 1 dollar. No forex league (hlhb.py is a research strategy)"
+
+[[trading]]
+group = "Sizing"
+name = "Notional"
+means = "The full money value of a position: quantity times price. Lot size sets the quantity, notional is what it is worth. With no leverage, notional equals stake; at 5x leverage a $50 stake carries $250 of notional"
+uses = "Crypto league: notional equals stake, since nothing borrows. The minimum cost a pair requires is a notional minimum"
 
 [[trading]]
 group = "Sizing"
@@ -221,6 +233,48 @@ group = "Measuring results"
 name = "Calibration"
 means = "Whether things priced at 30c happen about 30% of the time"
 uses = "The `calibration` family"
+
+[[trading]]
+group = "Market mechanics"
+name = "Long and short"
+means = "Long profits when the price rises; short sells first and buys back later, profiting when it falls. A short's loss is not capped, because a price can rise without limit"
+uses = "The crypto league is long-only spot; the short route is research only, docs/short-bust.md"
+
+[[trading]]
+group = "Market mechanics"
+name = "Candle (OHLC)"
+means = "One time bucket of trading summarised as open, high, low and close prices plus volume. A strategy sees the closed candle, not the ticks inside it, which is why a backtest cannot tell whether a stop or a target was hit first within one candle"
+uses = "Freqtrade strategies run on closed candles; lab/crypto/volatility.py sums squared 5m candle log returns into a day's variance"
+
+[[trading]]
+group = "Market mechanics"
+name = "Order book"
+means = "The resting buy orders (bids) and sell orders (asks) at each price. Depth at the best prices decides how much you can trade before the price moves against you"
+uses = "Event contracts: fills are capped by recorded book depth (lab/events/backtest.py). Crypto candles carry no book, so backtest fills ignore depth"
+
+[[trading]]
+group = "Market mechanics"
+name = "Perpetual swap and funding rate"
+means = "A futures contract with no expiry. A periodic funding payment between longs and shorts keeps its price near spot: when the rate is positive, longs pay shorts"
+uses = "Funding is recorded (lab/futures/funding.py) and tested as carry, docs/carry.md; nothing trades a perpetual"
+
+[[trading]]
+group = "Market mechanics"
+name = "Margin"
+means = "The collateral a broker or exchange holds against a leveraged or short position. If losses eat the margin, the position is liquidated"
+uses = "None in the league, since no account borrows. Research only: docs/carry.md models half the capital as perpetual margin"
+
+[[trading]]
+group = "Market mechanics"
+name = "Hedge"
+means = "A position taken to offset the risk of another, for example a short perpetual against held spot. It cuts risk and usually the return with it"
+uses = "Carry is a hedged trade (long spot, short perpetual), docs/carry.md; the league holds no hedges"
+
+[[trading]]
+group = "Market mechanics"
+name = "Volatility"
+means = "How widely a price moves, usually the standard deviation of returns, often annualised. Higher volatility means a wider stop is needed for the same noise and a smaller stake for the same risk"
+uses = "Research only: lab/crypto/volatility.py and the volatility targeting term above"
 
 [[trading]]
 group = "Research traps"
