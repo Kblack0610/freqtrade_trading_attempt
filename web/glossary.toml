@@ -85,10 +85,10 @@ means = "The unit a venue makes you trade in: a step every quantity must be a mu
 uses = "Crypto league: Freqtrade rounds every order to the pair's step and refuses a stake under the pair's minimum (it adds amount_reserve_percent, default 5%, and the stoploss); the repo has no lot-size code of its own. Stakes are fixed per stage, $50, $100 and $200 (lab/crypto/suggest.toml [[book.stages]]), well above the usual minimums. Event contracts: lab/events/backtest.py take buys floor(stake / price) whole contracts, capped by book depth; the paper league fills through the same function. Alpaca paper (lab/money/broker.py): whole shares, qty an integer."
 
 [[trading]]
-group = "Sizing"
+group = "Market mechanics"
 name = "Tick size and pip"
 means = "The smallest price step a venue quotes. A tick is the general word; a pip is the forex name, usually 0.0001 of the quote currency (0.01 for yen pairs). Lot size limits quantity, tick size limits price: a limit order priced between ticks is rejected or rounded"
-uses = "Crypto league: Freqtrade rounds limit prices to the pair's price precision. Event contracts trade in whole cents, so a price is 1c to 99c. No forex"
+uses = "Crypto league: the exchange's price step applies to every limit order, through Freqtrade. Event-contract prices are quoted between 0 and 1 dollar. No forex league (hlhb.py is a research strategy)"
 
 [[trading]]
 group = "Sizing"
@@ -262,7 +262,7 @@ uses = "Funding is recorded (lab/futures/funding.py) and tested as carry, docs/c
 group = "Market mechanics"
 name = "Margin"
 means = "The collateral a broker or exchange holds against a leveraged or short position. If losses eat the margin, the position is liquidated"
-uses = "None: no account borrows, so there is no margin or liquidation"
+uses = "None in the league, since no account borrows. Research only: docs/carry.md models half the capital as perpetual margin"
 
 [[trading]]
 group = "Market mechanics"
