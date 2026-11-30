@@ -49,6 +49,31 @@ jobs:
       - name: Research setup validation
         run: npm run test:web
 
+  # A PR may not add a copy of code that already exists (jscpd 5.4.3, pinned by sha256;
+  # .jscpd.json): jscpd scans the base and the PR with the same config and fails on a clone only
+  # the PR has, so old copies pass. The checkout is the PR's merge commit, so its first parent is
+  # the base it was merged onto, current on a re-run too. minTokens 70 replayed over the last 40
+  # master merges (2026-11-30, ar-5454) reds 3, each a copy of 149 tokens or more; the default 50
+  # reds 6. A copy that has to stay goes between "# jscpd:ignore-start" and "# jscpd:ignore-end".
+  copies:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: No new copy (jscpd)
+        env:
+          JSCPD_URL: https://github.com/kucherenko/jscpd/releases/download/v5.4.3/jscpd-linux-x64-musl.tar.gz
+          JSCPD_SHA256: 291452d6005e3fa17b531552bf76f87ff85bc4ae31533e0c17a7997f84079868
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/jscpd.tgz" "$JSCPD_URL"
+          echo "$JSCPD_SHA256  $RUNNER_TEMP/jscpd.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/jscpd.tgz" -C "$RUNNER_TEMP" jscpd
+          "$RUNNER_TEMP/jscpd" --fail-on-new-clones=0 --fail-on-empty \
+            --baseline-from-ref HEAD^1 --no-colors .
+
   test:
     runs-on: ubuntu-latest
     strategy:
