@@ -150,6 +150,8 @@ docker run --rm -v "$PWD:/repo:ro" zricethezav/gitleaks:v8.28.0 git /repo --reda
 
 `quality` sets up uv and runs `npm run typecheck` and `npm run lint`, the same commands a local run uses: each first syncs `.venv-checks` (gitignored, Python 3.12) from the hash-pinned `lab/requirements-dev.lock` (generated from `lab/requirements-dev.txt` by `ci/lock_requirements.sh`) with `uv pip sync --require-hashes`. [package.json](package.json) is a private command manifest with no Node dependencies; Python remains the runtime. [pyproject.toml](pyproject.toml) owns the initial mypy module scope and Ruff rule selection; [standards](docs/standards.md) explains their limits. The image test job reads `scripts.test` from the same manifest and executes it inside the Python image, after migrations.
 
+`copies` runs only on a pull request. It runs jscpd 5.4.3 (pinned by sha256) with [.jscpd.json](.jscpd.json) over the PR's merge base and over the PR, and fails on any clone that only the PR has, so copies that already exist pass. If a copy has to stay, put it between `# jscpd:ignore-start` and `# jscpd:ignore-end`. Branch protection on master requires `secrets`, `quality`, `copies`, the four `test` shards, `test-calibration`, the four `test-flow` shards and `test-ml`, with admins included.
+
 Static checks need only uv and npm on the machine; no Python package has to be installed first:
 
 ```sh

@@ -1,0 +1,24 @@
+{
+  "minTokens": 70,
+  "format": [
+    "python",
+    "javascript"
+  ],
+  "ignore": [
+    "**/tests/**",
+    "**/test_*.py",
+    "**/*_test.py",
+    "**/conftest.py",
+    "user_data/data/**",
+    "user_data/backtest_results/**",
+    "user_data/hyperopt_results/**",
+    "user_data/lab-results/**",
+    "web/static/kit/**",
+    "**/node_modules/**",
+    "**/.venv*/**"
+  ],
+  "reporters": [
+    "console"
+  ],
+  "noTips": true
+}
