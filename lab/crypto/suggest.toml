@@ -169,12 +169,16 @@ kelly_fraction = 0.25
 kelly_z = 1.645
 
 # One bankroll across every lane that holds money (docs/pipeline.md, The real-money bar). Set by the human 2026-11-30.
-# `ceiling` is the most at risk across crypto and event contracts together; `day_stop` is the day loss that stops entries.
-# lab/money/watcher.py reads Stage 1's `capital` for the ceiling until tr-8 P5 reads this table instead, so the two must
-# match (test_guard checks it) and `day_stop` gates nothing until then.
+# lab/money/watcher.py enforces it: past any of these, every money account's entries stop, a bot's resting entry orders
+# are cancelled, and lab/money/guard.py refuses a start until a human clears it (README, One bankroll).
 [bankroll]
+# The most capital across crypto and event contracts together. The [live] stage's capital may not exceed it (test_guard).
 ceiling = 500.0
+# Dollars of summed profit lost since the UTC day's first pass.
 day_stop = 100.0
+# A money account unread this long breaches it, so a blind account fails closed: 15 watcher cadences, and longer
+# than any lane's mark cadence (a 5-min paper pass), so one missed read never trips it.
+blind_after_seconds = 900
 
 # Set by the human. Paper only: lab/crypto/league.py refuses real money whatever this says.
 [[book.stages]]

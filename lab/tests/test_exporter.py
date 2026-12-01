@@ -109,6 +109,17 @@ def test_watch_metrics(conn):
     assert m['trader_watch_running{bot="a"}'] == 0 and 'trader_watch_running{bot="new"}' not in m
     assert m['trader_watch_unseen_seconds{bot="a"}'] >= 360 and m["trader_watch_age_seconds"] < 60
     assert m['trader_watch_unseen_limit_seconds{bot="a"}'] == 300
+    assert "trader_bankroll_breached" not in m  # no bankroll row yet: no money account was ever watched
+
+
+def test_a_stopped_bankroll_is_exported(conn):
+    from lab.core import db
+    from web.exporter import TraderCollector
+
+    conn.execute("INSERT INTO bankroll (checked_at, stage, cap, hard_stop, accounts, capital, equity, peak, breached_at, "
+                 "reason) VALUES (now(), 'Stage 1', 500, 0.15, 1, 25, 20, 0, now(), 'day stop')")
+    conn.commit()
+    assert scrape(TraderCollector(db.connect))["trader_bankroll_breached"] == 1
 
 
 def test_a_bot_the_newest_pass_did_not_write_is_not_exported_and_a_down_one_is(conn):
