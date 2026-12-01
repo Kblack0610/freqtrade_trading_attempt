@@ -155,7 +155,7 @@ The human set this on 2026-11-30 (tr-8, epic tr-500), with the steer "longevity 
 
 **The first trade** is one pre-registered strategy: a 200-day trend rule, spot long-only, BTC/USD on Kraken (the bank, where the USDC already sits, with a book about 100 times Binance.US's), post-only entries and the stop on the exchange. It counts as 1 trial and is not tuned (tr-8 P3). `[live]` allows `kraken` and `BTC/USD` only.
 
-**Caps** (`[[book.stages]]` Stage 1 and `[bankroll]`): $500 total at risk across crypto and event contracts together, $25 a bet or stake with 3 open at most, and a $100 day loss that stops entries. The stake and slots are enforced at the door today (`guard.refusals`). The cross-lane sum and the day stop are built in tr-8 P5; until then the watcher counts non-dry-run Freqtrade bots against Stage 1's `capital` and only alerts on the day loss.
+**Caps** (`[[book.stages]]` Stage 1 and `[bankroll]`): $500 total at risk across crypto and event contracts together, $25 a bet or stake with 3 open at most, and a $100 day loss that stops entries. The stake and slots are enforced at the door (`guard.refusals`). `lab/money/watcher.py` sums every money account across lanes against `[bankroll] ceiling`, and the day stop, the ceiling, the hard stop or a blind money account stops entries and cancels resting entry orders until a human clears it ([One bankroll](../README.md#watcher)).
 
 **Betting** (the tt_totals bar with a 90-day floor): the same shared gates, plus at least 300 settled paper bets (`forward_bets`) over at least 90 days (`forward_days`), a closing-line value (CLV) 90% interval above 0, and ROI after fees above 0. The family verdict (`lab/events/families.py` `forward_of`, `verdict`) reads `[paper]` and `[confidence] clv_level` (0.90) and adds four `paper` gates after the lockbox; the weekly report reads the same keys.
 
@@ -175,7 +175,7 @@ Each row of home-config `apps/freqtrade/roster.tsv` is one paper bot: a strategy
 - Drift compares each bot's trades with a backtest of the same days. A low match rate means the backtest does not model what the bot does; a steady negative gap means fills or fees the backtest leaves out.
 - Reconciliation (`reconcile`) keeps that match per trade and splits the gap into entry delay, price, fee and missed fills.
 - Markouts (`markouts`) mark every entry at +5m, +1h and +4h, BTC hedged and net of fees, against random entries on the same pair and side. A random entry averages minus the round-trip fee, so an entry that beats the null shows skill long before profit can. They are a diagnostic only.
-- `lab/money/watcher.py` marks a bot breached when its equity falls past the day-loss limit. This is Stage 0, so a day-loss breach only raises an alert; a drill, or the one cross-venue bankroll passing its cap or hard stop, is what stops entries.
+- `lab/money/watcher.py` marks a bot breached when its equity falls past the day-loss limit. This is Stage 0, so one bot's day-loss breach only raises an alert; a drill, or the one cross-lane bankroll passing its ceiling, its $100 day stop or its hard stop, or reading a money account blind, is what stops entries.
 - The decay test (a CUSUM over closed trades) says when trades stop looking like what walk-forward measured, and suggests retiring the strategy.
 
 Reference: [Cohorts](../README.md#cohorts), [Watcher](../README.md#watcher).

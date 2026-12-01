@@ -277,8 +277,7 @@ def readiness(conn):
 def seed_paper(conn, family, venue, n, roi, clv, first=dt.datetime(2026, 6, 1, tzinfo=UTC)):
     """One paper account per variant with n settled bets of 10 contracts at 0.5: each returns `roi` of its cost and
     closes `clv` above its price, the first fill at `first`."""
-    for i, (variant,) in enumerate(conn.execute(
-            "SELECT DISTINCT variant FROM market_backtests WHERE family = %s", (family,)).fetchall()):
+    for i, variant in enumerate(backtest.variant_of(p) for p in grid.variants(CFG["families"][family])):
         conn.execute("INSERT INTO paper_accounts (account, family, venue, variant, params, capital, started_at) "
                      "VALUES (%s, %s, %s, %s, '{}', 1000, %s)", (f"a{i}", family, venue, variant, first))
         for k in range(n):

@@ -11,7 +11,7 @@ GUARD_LIFTED = False
 
 
 def stage_of(live: dict, book: dict) -> dict:
-    """The [[book.stages]] row the [live] stage names: its capital is the bankroll across every venue."""
+    """The [[book.stages]] row the [live] stage names: its stake and max_open cap each start."""
     return next(s for s in book["stages"] if s["name"] == live["stage"])
 
 
