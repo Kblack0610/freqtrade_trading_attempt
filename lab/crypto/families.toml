@@ -86,6 +86,7 @@ DCASafetyOrders = { family = "dca", inputs = ["ohlcv"] }
 GridLadder = { family = "grid", inputs = ["ohlcv"] }
 RatioRevert = { family = "relative-value", inputs = ["ohlcv"], note = "Reads BTC/USD as the other leg; spot cannot hedge it, so it also carries the market." }
 SqueezeBreakout = { family = "breakout", inputs = ["ohlcv"] }
+BtcTrend200 = { family = "trend", inputs = ["ohlcv"], note = "Pre-registered 200-day mean on BTC only (tr-8 P3); never tuned." }
 TSMomentum = { family = "momentum", inputs = ["ohlcv"], note = "Time-series momentum on its own past return; could be read as trend." }
 XSMomentumRotation = { family = "momentum", inputs = ["ohlcv"], note = "Cross-sectional: ranks the whole whitelist, so it reads every pair's candles." }
 

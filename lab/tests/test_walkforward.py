@@ -501,10 +501,10 @@ def test_detail_candles_invalidate_fold_cache(wlab, monkeypatch):
 def test_a_strategy_without_parameters_tunes_roi_and_stoploss_with_fewer_epochs(monkeypatch):
     monkeypatch.setattr(analyze, "REPO", REPO)
     monkeypatch.setattr(wf, "SAMPLERS", ["NSGAIIISampler"])
-    assert wf.tuning("user_data/strategies/Diamond.py", 1) == {
+    assert wf.tuning("Diamond", "user_data/strategies/Diamond.py", 1) == {
         "spaces": "default", "epochs": wf.EPOCHS, "early_stop": wf.EARLY_STOP, "sampler": "NSGAIIISampler"}
-    assert wf.tuning("user_data/strategies/BreakEven.py", 1)["spaces"] == "roi stoploss"
-    assert wf.tuning("user_data/strategies/BreakEven.py", 1)["epochs"] == wf.EPOCHS_ROI
+    assert wf.tuning("BreakEven", "user_data/strategies/BreakEven.py", 1)["spaces"] == "roi stoploss"
+    assert wf.tuning("BreakEven", "user_data/strategies/BreakEven.py", 1)["epochs"] == wf.EPOCHS_ROI
     assert wf.has_parameters("user_data/strategies/Missing.py"), "an unreadable file gets the full search"
 
 
@@ -518,7 +518,7 @@ def test_parameters_in_an_imported_sibling_count(tmp_path, monkeypatch):
 
 def test_every_fold_draws_a_sampler_arm_from_its_seed(monkeypatch):
     monkeypatch.setattr(wf, "SAMPLERS", ["NSGAIIISampler", "TPESampler"])
-    arms = {wf.tuning("missing.py", metrics.seed_of("S", "binanceus", m))["sampler"] for m in range(1, 13)}
+    arms = {wf.tuning("S", "missing.py", metrics.seed_of("S", "binanceus", m))["sampler"] for m in range(1, 13)}
     assert arms == {"NSGAIIISampler", "TPESampler"}
 
 
@@ -861,3 +861,59 @@ def test_the_replay_prerequisites_and_code_are_not_part_of_the_cache_key(monkeyp
     monkeypatch.setattr(wf.suggest, "load_config", lambda: {**cfg, "confidence": {**cfg["confidence"], "replay_after": []}})
     assert wf.fold_key("h", "binanceus", (TODAY, TODAY, TODAY), "v", "candles", TUNE) == first
     assert robustness.settings(cfg["confidence"])["implementation"] == robustness.IMPLEMENTATION
+
+
+PRE = "user_data/strategies/catalogue/BtcTrend200.py"
+
+
+def test_a_preregistered_strategy_declares_its_parameters_and_is_never_tuned(monkeypatch):
+    """suggest.toml [preregistered] runs a strategy as written: no hyperopt search and one fixed parameter set, so its
+    folds add a single params trial to the register; its own cache key changes, no other strategy's."""
+    monkeypatch.setattr(analyze, "REPO", REPO)
+    assert wf.preregistered()["BtcTrend200"] == ["kraken"]
+    assert wf.declared(PRE) == {"buy": {"trend_days": 200}}
+    assert wf.tuning("BtcTrend200", PRE, 1) == {"spaces": "none", "epochs": 0, "early_stop": 0, "sampler": None}
+    assert wf.tuning("Diamond", "user_data/strategies/Diamond.py", 1)["spaces"] == "default"
+    assert wf.has_parameters(PRE), "its parameter exists only for the nudge replay, so preregistration must skip the search"
+
+
+def test_a_preregistered_fold_runs_no_hyperopt_and_scores_its_declared_parameters(monkeypatch):
+    monkeypatch.setattr(analyze, "USER_DATA", REPO / "user_data")
+    monkeypatch.setattr(analyze, "REPO", REPO)
+    spy = WindowSpy(monkeypatch)
+    cli = wf.Cli.__new__(wf.Cli)
+    cli.bt = spy
+    written = []
+    real_run = robustness.run
+
+    def run(bt, strategy, strat, params_file, *a, **kw):
+        written.append(json.loads(params_file.read_text()))
+        return real_run(bt, strategy, strat, params_file, *a, **kw)
+
+    monkeypatch.setattr(robustness, "run", run)
+    fold = wf.folds(TODAY, n=1)[0]
+    res = cli.fold("BtcTrend200", PRE, "kraken", fold, 1)
+    assert res["ok"] and res["error"] is None, res
+    assert not [w for w in spy.windows if w[0] == "hyperopt"], "a pre-registered strategy is never tuned"
+    assert res["params"] == {"buy": {"trend_days": 200}} and res["epochs_run"] == 0 and res["hyperopt_s"] is None
+    assert res["tuned"] == res["base"], "its out-of-sample month is the strategy as written"
+    assert res["is"]["trades"] == 1 and [w[1:] for w in spy.windows if w[0] == "backtest"] == [
+        (fold[1], fold[2]), (fold[0], wf.train_end(fold[1]))]
+    assert written == [{"strategy_name": "BtcTrend200", "params": {"buy": {"trend_days": 200}}, "ft_stratparam_v": 1}]
+    assert set(robustness.plan(suggest.load_config()["confidence"], res["params"], {"nudge"})) == {
+        "nudge:buy.trend_days:down", "nudge:buy.trend_days:up"}, "the parameter nudges gate can pass by construction"
+
+
+def test_a_preregistered_strategy_is_a_candidate_first_and_walks_on_its_own_venues(wlab, monkeypatch):
+    box = dict(wf.suggest.load_config(), preregistered={"Pre": ["kraken", "binanceus"]})
+    monkeypatch.setattr(wf.suggest, "load_config", lambda: box)
+    monkeypatch.setattr(wf, "LIMIT", 2)
+    wlab.execute("INSERT INTO strategies (name, file, file_hash, timeframe) VALUES ('Pre', 'p.py', 'Pre-1', '5m')")
+    assert [c["name"] for c in wf.candidates(wlab)] == ["Pre", "Live"], "no bot, suggestion or backtest rank needed"
+    assert wf.venues("Pre") == ["binanceus", "kraken"] and wf.venues("Live") == ["binanceus"]
+    backfilled(wlab, "kraken", "2019-09-01")
+    runner = FakeRunner()
+    assert wf.main(runner, TODAY) == 0
+    assert sorted({(c[0], c[3]) for c in runner.calls}) == [("Live", "binanceus"), ("Pre", "binanceus"), ("Pre", "kraken")]
+    wlab.execute("INSERT INTO bias_checks (strategy, kind, file_hash, has_bias) VALUES ('Pre', 'lookahead', 'Pre-1', true)")
+    assert [c["name"] for c in wf.candidates(wlab)] == ["Live", "Promising"], "a biased one is still left out"
