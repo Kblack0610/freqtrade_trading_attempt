@@ -147,8 +147,8 @@ The human set this on 2026-11-30 (tr-8, epic tr-500), with the steer "longevity 
 **Ready for Stage 1** means all of the following.
 
 - Every gate in the table above passes, and the score is at least 90 (`ready_score`). The score is P(net expectancy per trade > 0). Survivorship stays a hard fail until tr-414 and tr-454 land.
-- Longevity (`min_oos_years` 3, `recent_months` 12): at least 3 years out of sample that span all 3 BTC trend buckets, and the newest 12 months of out-of-sample returns not negative. Built in tr-8 P2; until then the keys gate nothing.
-- Low turnover: a rule that trades too rarely to reach `min_oos_trades` (250) is judged on at least 3 years of daily returns instead: a daily-return expectancy interval above 0, plus the deflated Sharpe and minimum backtest length gates. A rule with enough trades is judged as today. Built in tr-8 P2.
+- Longevity (`min_oos_years` 3, `recent_months` 12): at least 3 years out of sample that span all 3 BTC trend buckets, and the newest 12 months of out-of-sample returns not negative. Gates `out-of-sample years` and `recent months` in `lab/crypto/confidence.py`.
+- Low turnover: a rule that trades too rarely to reach `min_oos_trades` (250) is judged on at least 3 years of daily returns instead: a daily-return expectancy interval above 0, plus the deflated Sharpe and minimum backtest length gates. A rule with enough trades is judged as today. The daily path replaces the `out-of-sample trades` and `expectancy interval low` gates, and the score becomes 100 x P(daily mean > 0) from that interval; `low_turnover()` in `lab/crypto/confidence.py`.
 - Paper (`min_live_days` 90, `min_live_btc_drop` 10%, `min_live_stopouts` 1): at least 90 days on paper, through a BTC fall of at least 10%, with at least one stop-out, drift inside its interval, and not decayed.
 
 **Stage 2** needs a score of at least 95, a quarter-Kelly ceiling on the lower bound of the edge (`kelly_fraction`, `docs/risk.md` in the lab project, section 4), and 90 days and 100 live trades at Stage 1. Its ask is separate.
