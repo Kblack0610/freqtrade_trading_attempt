@@ -22,7 +22,7 @@ from urllib.parse import urlparse
 
 import pandas as pd
 import pytest
-from lab.tests.test_broker import KR_SECRET, PM_SECRET, RH, SEED, ST, Kraken, Paper, Polymarket, Robinhood, Snap, Tasty
+from lab.tests.test_broker import KR_SECRET, PM_SECRET, RH, SEED, ST, Kraken, Paper, Polymarket, Robinhood, Sandbox, Snap, Tasty
 from lab.tests.test_markets_kalshi_trade import RSA, Demo, pem
 from lab.tests.test_markets_manifold_trade import Manifold
 
@@ -234,6 +234,10 @@ MONEY_MAP = {
         "paper", frozenset({"paper-api.alpaca.markets"}), lambda: {broker.PAPER_HOST}, _broker("alpaca"),
         lambda cfg, s: broker.AlpacaPaper(cfg, "k", "s", s, sleep=lambda _: None),
         lambda c, conn: (broker.read(c), broker.rest_and_cancel(conn, c, "SPY", 1.0)), Paper),
+    ("lab/money/broker.py", "TastytradeSandbox"): Client(
+        "paper", frozenset({"api.cert.tastyworks.com"}), lambda: {broker.TastytradeSandbox.host},
+        _broker("tastytrade_sandbox"), lambda cfg, s: broker.TastytradeSandbox(cfg, "c", "s", "r", s, sleep=lambda _: None),
+        lambda c, conn: broker.rest_and_cancel(conn, c, "TK", 1.0), Sandbox),
     ("lab/events/kalshi_trade.py", "KalshiDemo"): Client(
         "paper", frozenset({"external-api.demo.kalshi.co", "demo-api.kalshi.co"}), lambda: kalshi_trade.DEMO_HOSTS,
         _demo("kalshi"), lambda cfg, s: kalshi_trade.KalshiDemo(cfg, "k", pem(RSA), s, sleep=lambda _: None),

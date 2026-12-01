@@ -65,6 +65,19 @@ budget_rps = 1
 retries = 2
 timeout_s = 30
 
+[tastytrade_sandbox]
+base_url = "https://api.cert.tastyworks.com"   # the client refuses any other host, so it never reaches a real account
+# The same unpublished REST limit and login lockout as [tastytrade]. One token call, one account list and about a dozen
+# order calls a drill.
+page_gap_s = 1
+budget_rps = 1
+retries = 2
+timeout_s = 30
+# TK is a scripted sandbox symbol that rests forever (developer.tastytrade.com/docs/sandbox, read 2026-12-01). Any
+# unscripted symbol fills at the simulator's price, so it could fill before the cancel. $1 is far under its market.
+drill_symbol = "TK"
+drill_price = 1.00
+
 [alpaca_data]
 base_url = "https://data.alpaca.markets"   # the client refuses any other host and sends only GET
 # The free (Basic) plan serves SIP bars older than 15 minutes, so a daily close read after the session is the

@@ -3,10 +3,11 @@
 
   python -m lab.money.broker read    # one broker_balances row per account, for every source whose keys are set
   python -m lab.money.broker drill   # Alpaca paper: rest one share far below the market, read it back, cancel it, read it back
+  python -m lab.money.broker drill tastytrade_sandbox   # the same drill on the Tastytrade cert sandbox
 
 Sources, each with its own env:
 - Alpaca paper (ALPACA_PAPER_KEY_ID, ALPACA_PAPER_SECRET_KEY). AlpacaPaper refuses any base URL whose host is not the
-  paper API's, so no config or env can point it at real money. It is the only client here that can place an order.
+  paper API's, so no config or env can point it at real money. It and TastytradeSandbox are the only clients here that can place an order.
 - Robinhood Crypto (ROBINHOOD_API_KEY, ROBINHOOD_PRIVATE_KEY: the base64 Ed25519 seed). A real account, read only.
 - SnapTrade (SNAPTRADE_CLIENT_ID, SNAPTRADE_CONSUMER_KEY: a Personal API key). Reads the accounts the person
   connected with a read connection, Fidelity first. A real account, read only.
@@ -16,6 +17,9 @@ Sources, each with its own env:
   A real account, read only.
 - Tastytrade (TASTYTRADE_CLIENT_ID, TASTYTRADE_CLIENT_SECRET, TASTYTRADE_REFRESH_TOKEN: a personal OAuth app and its
   grant). Real accounts, read only.
+- Tastytrade cert sandbox (TASTYTRADE_SANDBOX_CLIENT_ID, TASTYTRADE_SANDBOX_CLIENT_SECRET,
+  TASTYTRADE_SANDBOX_REFRESH_TOKEN: a sandbox OAuth app and its grant). TastytradeSandbox refuses any host but
+  api.cert.tastyworks.com; it places orders, for the drill only.
 
 The real-account clients have no order method. Robinhood, SnapTrade and Polymarket US send only GET. Tastytrade
 sends GET, plus the one POST that trades its refresh token for an access token, scoped `read` so it cannot trade. Kraken's
@@ -442,6 +446,67 @@ class TastytradeRead:
         return rows
 
 
+class TastytradeSandbox:
+    """The Tastytrade cert sandbox, the drill's Orders client (lab/stages/drill.py). It refuses any host but the
+    sandbox's, so no config can point it at the real accounts, and it reads its own env, a sandbox OAuth app and
+    grant that cannot mint production tokens (developer.tastytrade.com/docs/sandbox). Like TastytradeRead it trades the
+    refresh token for a 15-minute access token, asking for `trade` here, and sends a User-Agent on every request.
+    It drills the first open sandbox account. Statuses are lower-cased with `_` for a space, and Cancelled becomes the
+    drill's `canceled` (order lifecycle: developer.tastytrade.com/docs/concepts/order-lifecycle)."""
+
+    venue = "tastytrade_sandbox"
+    host = "api.cert.tastyworks.com"
+    AGENT = TastytradeRead.AGENT
+    resting = frozenset({"received", "routed", "in_flight", "live"})
+    terminal = frozenset({"canceled", "filled", "rejected", "expired", "removed", "partially_removed"})
+
+    def __init__(self, cfg: dict, client_id: str, client_secret: str, refresh_token: str, session=None, sleep=None):
+        https_host(cfg, self.host)
+        self.client_id, self.client_secret, self.refresh_token = client_id, client_secret, refresh_token
+        self.sleep = sleep or time.sleep
+        self.api = Api(self.venue, cfg, session, self.sleep)
+        self.token = self.account = None
+
+    def call(self, method: str, path: str, body: dict | None = None, label: str | None = None):
+        headers = {"User-Agent": self.AGENT} | ({"Authorization": f"Bearer {self.token}"} if self.token else {})
+        r = self.api.request(method, path, body=body, headers=headers, label=label)
+        if r.status_code >= 400:
+            raise RuntimeError(f"tastytrade sandbox {method} {label or path}: HTTP {r.status_code}: {str(r.text)[:300]}")
+        return r.json()
+
+    def ready(self) -> str:
+        """The account number to drill, logging in on first use."""
+        if self.account is None:
+            self.token = self.call("POST", "/oauth/token", {
+                "grant_type": "refresh_token", "refresh_token": self.refresh_token, "client_id": self.client_id,
+                "client_secret": self.client_secret, "scope": "trade"})["access_token"]
+            items = self.call("GET", "/customers/me/accounts")["data"]["items"]
+            self.account = next(i["account"]["account-number"] for i in items if not i["account"].get("is-closed"))
+        return self.account
+
+    @staticmethod
+    def word(status: str) -> str:
+        s = status.lower().replace(" ", "_")
+        return "canceled" if s == "cancelled" else s
+
+    def place(self, ticker: str, price: float, count: int, client_id: str) -> dict:
+        n = self.ready()
+        o = self.call("POST", f"/accounts/{n}/orders", {
+            "time-in-force": "Day", "order-type": "Limit", "price": f"{price:.2f}", "price-effect": "Debit",
+            "external-identifier": client_id,
+            "legs": [{"instrument-type": "Equity", "symbol": ticker, "quantity": count, "action": "Buy to Open"}]},
+            label="/accounts/{n}/orders")
+        return {"order_id": str(o["data"]["order"]["id"])}
+
+    def order(self, order_id: str) -> dict:
+        o = self.call("GET", f"/accounts/{self.ready()}/orders/{order_id}", label="/accounts/{n}/orders/{id}")["data"]
+        return {"status": self.word(o["status"])}
+
+    def cancel(self, order_id: str, ticker: str) -> None:
+        self.call("DELETE", f"/accounts/{self.ready()}/orders/{order_id}", label="/accounts/{n}/orders/{id}")
+        await_terminal(self, order_id, self.sleep)
+
+
 def read(client: AlpacaPaper) -> dict:
     row = blank_row(client.venue, True)
     try:
@@ -490,18 +555,31 @@ def sources(session=None, sleep=None) -> list:
     return out
 
 
+DRILLS = {"alpaca": ("ALPACA_PAPER_KEY_ID", "ALPACA_PAPER_SECRET_KEY"),
+          "tastytrade_sandbox": ("TASTYTRADE_SANDBOX_CLIENT_ID", "TASTYTRADE_SANDBOX_CLIENT_SECRET",
+                                 "TASTYTRADE_SANDBOX_REFRESH_TOKEN")}
+
+
+def drill_client(venue: str, cfg: dict, keys: list[str], session=None, sleep=None):
+    if venue == "alpaca":
+        return AlpacaPaper(cfg, *keys, session, sleep)
+    return TastytradeSandbox(cfg, *keys, session, sleep)
+
+
 def main(argv: list[str] | None = None, session=None, sleep=None) -> int:
     ap = argparse.ArgumentParser(prog="lab.money.broker")
     ap.add_argument("cmd", choices=("read", "drill"))
+    ap.add_argument("venue", nargs="?", choices=tuple(DRILLS), default="alpaca", help="drill only")
     a = ap.parse_args(argv)
     if a.cmd == "drill":
-        key_id, secret = os.environ.get("ALPACA_PAPER_KEY_ID"), os.environ.get("ALPACA_PAPER_SECRET_KEY")
-        if not (key_id and secret):
-            print("broker: no ALPACA_PAPER_KEY_ID and ALPACA_PAPER_SECRET_KEY", flush=True)
+        names = DRILLS[a.venue]
+        keys = [os.environ.get(k) for k in names]
+        if not all(keys):
+            print(f"broker: no {' and '.join(names)}", flush=True)
             return 2
-        cfg = tomllib.loads(CONFIG.read_text())["alpaca"]
+        cfg = tomllib.loads(CONFIG.read_text())[a.venue]
         with connect(autocommit=True) as conn:
-            row = rest_and_cancel(conn, AlpacaPaper(cfg, key_id, secret, session, sleep), cfg["drill_symbol"],
+            row = rest_and_cancel(conn, drill_client(a.venue, cfg, keys, session, sleep), cfg["drill_symbol"],
                                   cfg["drill_price"])
         print(f"broker: drill {row}", flush=True)
         return 0 if row["error"] is None else 1

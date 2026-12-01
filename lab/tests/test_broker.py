@@ -246,6 +246,7 @@ def test_the_shipped_config_points_at_each_platform():
     KrakenRead(cfg["kraken"], "k", KR_SECRET)
     PolymarketUSRead(cfg["polymarket_us"], "k", PM_SECRET)
     TastytradeRead(cfg["tastytrade"], "c", "s", "r")
+    broker.TastytradeSandbox(cfg["tastytrade_sandbox"], "c", "s", "r")
 
 
 def test_robinhood_signs_key_timestamp_path_and_method_with_the_ed25519_key():
@@ -613,3 +614,102 @@ def test_main_reads_tastytrade_when_its_keys_are_set(conn, monkeypatch):
     assert broker.main(["read"], session=Tasty(), sleep=NO_SLEEP) == 0
     assert conn.execute("SELECT broker, paper, equity, positions FROM broker_balances ORDER BY broker").fetchall() == [
         ("tastytrade_0001", False, 1250.75, 2), ("tastytrade_0002", False, 0.0, 0)]
+
+
+# Tastytrade cert sandbox: the drill's order client, sandbox host only.
+
+TS = {"base_url": "https://api.cert.tastyworks.com", "timeout_s": 5, "page_gap_s": 0, "retries": 2}
+TS_ACCOUNT = "5WT00009"
+
+
+class Sandbox:
+    """One closed and one open sandbox account and one order: placed as `placed`, then Cancel Requested for `pending`
+    reads after the DELETE before it reads Cancelled. Records every request."""
+
+    def __init__(self, placed="Routed", pending=1, cancel_status=200):
+        self.calls, self.status, self.placed = [], None, placed
+        self.pending, self.cancel_status = pending, cancel_status
+
+    def request(self, method, url, json, timeout, headers, params=None):
+        path = url.removeprefix("https://api.cert.tastyworks.com")
+        self.calls.append((method, path, json, headers))
+        assert headers["User-Agent"]
+        if (method, path) == ("POST", "/oauth/token"):
+            return Resp(200, {"access_token": "sb-1", "token_type": "Bearer", "expires_in": 900})
+        if headers.get("Authorization") != "Bearer sb-1":
+            return Resp(401, {"error": {"code": "unauthorized"}})
+        if (method, path) == ("GET", "/customers/me/accounts"):
+            return Resp(200, {"data": {"items": [{"account": {"account-number": "5WT00001", "is-closed": True}},
+                                                 {"account": {"account-number": TS_ACCOUNT, "is-closed": False}}]}})
+        if (method, path) == ("POST", f"/accounts/{TS_ACCOUNT}/orders"):
+            self.status = self.placed
+            return Resp(201, {"data": {"order": {"id": 777, "status": self.placed}}})
+        if (method, path) == ("GET", f"/accounts/{TS_ACCOUNT}/orders/777"):
+            if self.status == "Cancel Requested":
+                if self.pending:
+                    self.pending -= 1
+                else:
+                    self.status = "Cancelled"
+            return Resp(200, {"data": {"id": 777, "status": self.status}})
+        if (method, path) == ("DELETE", f"/accounts/{TS_ACCOUNT}/orders/777"):
+            if self.cancel_status >= 400:
+                return Resp(self.cancel_status, {"error": {"message": "down"}})
+            self.status = "Cancel Requested"
+            return Resp(200, {"data": {"id": 777, "status": self.status}})
+        return Resp(404, {"error": {"message": path}})
+
+
+def sandbox(s, slept=None):
+    return broker.TastytradeSandbox(TS, "sb-cid", "sb-secret", "sb-rtoken", s,
+                                    sleep=slept.append if slept is not None else NO_SLEEP)
+
+
+@pytest.mark.parametrize("url", ["https://api.tastyworks.com", "http://api.cert.tastyworks.com",
+                                 "https://api.cert.tastyworks.com.evil.example"])
+def test_the_tastytrade_sandbox_client_refuses_any_host_but_the_sandbox(url):
+    with pytest.raises(WrongHost):
+        broker.TastytradeSandbox({"base_url": url}, "c", "s", "r")
+
+
+def test_the_sandbox_drill_rests_one_tk_share_on_the_open_account_then_cancels_it(conn):
+    s, slept = Sandbox(pending=2), []
+    row = broker.rest_and_cancel(conn, sandbox(s, slept), "TK", 1.0)
+    assert (row["ticker"], row["order_id"], row["status"], row["error"]) == ("TK", "777", "canceled", None)
+    assert row["canceled_at"] is not None and len(slept) == 2
+    token = s.calls[0]
+    assert token[:2] == ("POST", "/oauth/token") and token[2]["scope"] == "trade"
+    post = next(c for c in s.calls if c[:2] == ("POST", f"/accounts/{TS_ACCOUNT}/orders"))[2]
+    assert {k: post[k] for k in ("time-in-force", "order-type", "price", "price-effect")} == \
+        {"time-in-force": "Day", "order-type": "Limit", "price": "1.00", "price-effect": "Debit"}
+    assert post["legs"] == [{"instrument-type": "Equity", "symbol": "TK", "quantity": 1, "action": "Buy to Open"}]
+    assert post["external-identifier"]
+    assert [p for m, p, *_ in s.calls].count("/oauth/token") == 1, "one login a drill"
+
+
+def test_a_sandbox_order_that_filled_fails_the_drill_and_is_not_cancelled(conn):
+    s = Sandbox(placed="Filled")
+    row = broker.rest_and_cancel(conn, sandbox(s), "TK", 1.0)
+    assert row["status"] == "filled" and "not resting" in row["error"]
+    assert not any(c[0] == "DELETE" for c in s.calls)
+
+
+def test_a_failed_sandbox_cancel_is_recorded_without_the_secrets(conn):
+    row = broker.rest_and_cancel(conn, sandbox(Sandbox(cancel_status=503)), "TK", 1.0)
+    assert row["status"] == "routed" and row["canceled_at"] is None
+    assert "HTTP 503" in row["error"] and TS_ACCOUNT not in row["error"]
+    assert not any(x in row["error"] for x in ("sb-secret", "sb-rtoken", "sb-1"))
+
+
+def test_main_drills_the_sandbox_with_its_own_keys(conn, monkeypatch):
+    for k, v in zip(broker.DRILLS["tastytrade_sandbox"], ("sb-cid", "sb-secret", "sb-rtoken")):
+        monkeypatch.setenv(k, v)
+    assert broker.main(["drill", "tastytrade_sandbox"], session=Sandbox(), sleep=NO_SLEEP) == 0
+    assert conn.execute("SELECT ticker, price, status FROM demo_orders").fetchall() == [("TK", 1.0, "canceled")]
+
+
+def test_main_skips_the_sandbox_drill_without_its_keys(monkeypatch, capsys):
+    for k in broker.DRILLS["tastytrade_sandbox"]:
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("TASTYTRADE_CLIENT_ID", "prod-cid")
+    assert broker.main(["drill", "tastytrade_sandbox"]) == 2
+    assert "TASTYTRADE_SANDBOX_REFRESH_TOKEN" in capsys.readouterr().out
