@@ -25,7 +25,7 @@ Results go to the `trader` database in the cluster's shared Postgres, which the 
 | `lab/inputs/` | Exogenous feeds any market's family can read: the registry (`__init__.py`, `inputs.toml`), NWS, and calls and call rules |
 | `lab/crypto/` | Crypto spot, the freqtrade adapter: league, backfill, ingest, the nightly analysis, walk-forward and the gates and tables built on them |
 | `lab/events/` | Event contracts: Kalshi, Polymarket, PredictIt, Manifold, their backtester, families, history, links and paper adapter (`markets.toml`) |
-| `lab/sports/` | Sportsbook odds (The Odds API), read-only |
+| `lab/sports/` | Sportsbook odds, read-only: The Odds API (`odds.py`) and OddsPapi table tennis (`oddspapi.py`, no job sweeps it yet) |
 | `lab/stocks/` | The Alpaca stock adapter, its paper league (`paper.py`, `stocks.toml`) and its walk-forward backtest (`backtest.py`) and its readiness gate (`gate.py`) |
 | `lab/futures/` | Perpetual funding and open interest (`funding.py`) and the by-hand carry and short research (`research/`) |
 | `lab/` root | The job runner (`__main__.py`, `jobs.toml`), migrations, the healthcheck, and the strategy library: `metrics.py`, `channels.py`, `forecasts.py`, `patterns.py`, `entry_inputs.py` and the family generator `families/`. Strategies import these by path and generated strategies stamp their paths and hashes into their own text, which feeds every stored backtest and fold key, so moving one reruns every stored result of the strategies that use it |

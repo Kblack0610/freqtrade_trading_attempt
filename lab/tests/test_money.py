@@ -273,6 +273,7 @@ MONEY_MAP = {
     ("lab/events/predictit.py", "PredictIt"): Client("none", why="PredictIt public market data, GET only, no key"),
     ("lab/events/manifold.py", "Manifold"): Client("none", why="Manifold public market data, GET only, no key"),
     ("lab/sports/odds.py", "OddsApi"): Client("none", why="sportsbook odds, GET only; its key is a data plan's, no account"),
+    ("lab/sports/oddspapi.py", "OddsPapi"): Client("none", why="table tennis odds and scores, GET only; a data plan's key, no account"),
     ("lab/inputs/nws.py", "client"): Client("none", why="NWS forecasts from api.weather.gov, GET only, no key"),
     ("lab/money/wallet.py", "Esplora"): Client("none", why="the Trezor watch: public addresses on a block explorer, GET only"),
     ("lab/events/links.py", "Llm"): Client("none", why="our LiteLLM gateway: market text in, no account"),

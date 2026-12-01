@@ -193,6 +193,7 @@ class Order:
     stake: float  # dollars of contracts, before fees
     limit: float | None = None  # the most it pays per contract
     edge: float | None = None  # fair price less the price paid, per contract; None when the rule has no fair price
+    prob: float | None = None  # the rule's chance that the side bought pays, scored by backtest.calibration
 
 
 def _cents(x: float, mode: str) -> float:

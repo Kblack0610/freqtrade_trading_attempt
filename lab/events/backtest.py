@@ -178,7 +178,7 @@ def replay(book: pd.DataFrame, markets: dict, resolutions: dict, strategy: Strat
         n, price = got
         taken[(r, o.side)] = taken.get((r, o.side), 0) + n
         return {"market_id": o.market_id, "side": o.side, "open_date": at, "contracts": n, "price": price,
-                "fee": entry_fee(fee_cfg, n, price)}
+                "fee": entry_fee(fee_cfg, n, price), "prob": o.prob}
 
     for i, row in enumerate(book.itertuples(index=False)):
         m = markets.get(row.market_id)
@@ -189,7 +189,7 @@ def replay(book: pd.DataFrame, markets: dict, resolutions: dict, strategy: Strat
             f = fill(o, int(ns[i]) + latency)
             if f:
                 fills.append(f)
-    return pd.DataFrame(fills, columns=["market_id", "side", "open_date", "contracts", "price", "fee"]), sent
+    return pd.DataFrame(fills, columns=["market_id", "side", "open_date", "contracts", "price", "fee", "prob"]), sent
 
 
 def settle(fills: pd.DataFrame, resolutions: dict, fee_cfg: dict | None) -> pd.DataFrame:
@@ -233,6 +233,28 @@ def clv(fills: pd.DataFrame, book: pd.DataFrame, markets: dict, resolutions: dic
             continue
         out.append((got[1] if f.side == "yes" else 1.0 - got[1]) - f.price)
     return float(np.mean(out)) if out else None
+
+
+def calibration(fills: pd.DataFrame, resolutions: dict) -> dict:
+    """How well the rule's probabilities matched what happened, over the resolved fills that carry one (Order.prob):
+    the Brier score of the rule (`brier`) and of the price paid read as a forecast (`brier_book`, the bar the rule
+    has to beat, margin in), the mean probability (`prob_mean`) against the share that paid (`prob_hit`), and how
+    many fills were scored (`prob_n`). A void resolution is left out. Lower Brier is better; a rule whose
+    `brier` is not below `brier_book` knows no more than the price did."""
+    p, price, y = [], [], []
+    for f in fills.itertuples(index=False):
+        res = resolutions.get(f.market_id)
+        if f.prob is None or not np.isfinite(f.prob) or res is None or res.result == "void" \
+                or (paid := payout(f.side, f.price, res)) is None:
+            continue
+        p.append(float(f.prob))
+        price.append(float(f.price))
+        y.append(float(paid))
+    if not y:
+        return {"prob_n": 0, "brier": None, "brier_book": None, "prob_mean": None, "prob_hit": None}
+    p_, price_, y_ = np.array(p), np.array(price), np.array(y)
+    return {"prob_n": len(y), "brier": float(np.mean((p_ - y_) ** 2)), "brier_book": float(np.mean((price_ - y_) ** 2)),
+            "prob_mean": float(p_.mean()), "prob_hit": float(y_.mean())}
 
 
 def trial_count(conn, cfg: dict) -> int:
@@ -297,6 +319,7 @@ def run(conn, strategy: Strategy, venue: str, book: pd.DataFrame, start: dt.date
                  ccfg, trials, events)
     ev = e["interval"]
     e["metrics"]["clv"] = finite(clv(fills, book, markets, res))
+    e["metrics"].update({k: finite(v) for k, v in calibration(fills, res).items()})
     conn.execute(
         """INSERT INTO market_backtests (family, venue, variant, params, start_at, end_at, orders, fills, trades,
                open_fills, metrics, returns, events, daily, expectancy, expectancy_lo, expectancy_hi, dsr, trials,

@@ -1,0 +1,15 @@
+{"fixtureId": "id2500077001", "status": {"live": false, "statusId": 0, "statusName": "Upcoming"}, "startTime": 1796227200,
+ "odds": {
+  "bet365": {
+   "id2500077001:bet365:2510:0": {"outcomeId": 2510, "playerId": 0, "price": 1.83, "active": true, "changedAt": 1796200000000, "bookmaker": "bet365", "marketId": 2510, "mainLine": true},
+   "id2500077001:bet365:2511:0": {"outcomeId": 2511, "playerId": 0, "price": 1.91, "active": true, "changedAt": 1796200000000, "bookmaker": "bet365", "marketId": 2510, "mainLine": true},
+   "id2500077001:bet365:2520:0": {"outcomeId": 2520, "playerId": 0, "price": 1.80, "active": true, "changedAt": 1796200000000, "bookmaker": "bet365", "marketId": 2520},
+   "id2500077001:bet365:251:0": {"outcomeId": 251, "playerId": 0, "price": 1.50, "active": true, "changedAt": 1796200000000, "bookmaker": "bet365", "marketId": 251}
+  },
+  "pinnacle": {
+   "id2500077001:pinnacle:2510:0": {"outcomeId": 2510, "playerId": 0, "price": 1.87, "active": true, "changedAt": 1796200100000, "bookmaker": "pinnacle", "marketId": 2510},
+   "id2500077001:pinnacle:2511:0": {"outcomeId": 2511, "playerId": 0, "price": 1.95, "active": true, "changedAt": 1796200100000, "bookmaker": "pinnacle", "marketId": 2510},
+   "id2500077001:pinnacle:2512:0": {"outcomeId": 2512, "playerId": 0, "price": 2.30, "active": false, "changedAt": 1796200100000, "bookmaker": "pinnacle", "marketId": 2512},
+   "id2500077001:pinnacle:2513:0": {"outcomeId": 2513, "playerId": 0, "price": 1.60, "active": true, "changedAt": 1796200100000, "bookmaker": "pinnacle", "marketId": 2512}
+  }
+ }}
