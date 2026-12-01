@@ -158,11 +158,11 @@ def test_a_variant_dropped_from_the_toml_is_retired_and_takes_no_entry(conn):
 
 def test_the_watcher_rows_a_stock_account_and_its_drill_stops_it(conn):
     run(conn)
-    lim = {"stage": "Stage 1", "cap": 500.0, "hard_stop": 0.15}
-    watcher.tick(conn, [], 0.05, lambda i, path, post=False: {}, dt.datetime.now(dt.timezone.utc), lim)
+    lim = watcher.limits(watcher.load_config())
+    watcher.tick(conn, [], 0.05, lambda i, path, method="GET": {}, dt.datetime.now(dt.timezone.utc), lim)
     assert conn.execute("SELECT state FROM watch WHERE bot = %s", (TREND,)).fetchone() == ("running",)
     watcher.drill(conn, TREND)
-    watcher.tick(conn, [], 0.05, lambda i, path, post=False: {}, dt.datetime.now(dt.timezone.utc), lim)
+    watcher.tick(conn, [], 0.05, lambda i, path, method="GET": {}, dt.datetime.now(dt.timezone.utc), lim)
     assert conn.execute("SELECT state FROM watch WHERE bot = %s", (TREND,)).fetchone() == ("paused",)
     assert TREND in run(conn, now=LATER)["stopped"]
 

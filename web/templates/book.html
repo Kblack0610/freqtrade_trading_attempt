@@ -132,7 +132,7 @@
 </table>
 </div>
 {% if bankroll %}
-<p>Bankroll, every venue together: {{ bankroll.accounts }} money accounts hold ${{ bankroll.capital | int }} of the {{ bankroll.stage }} cap of ${{ bankroll.cap | int }}, equity ${{ bankroll.equity | int }}, checked {{ bankroll.checked_at | ago }}.
+<p>Bankroll, every venue together: {{ bankroll.accounts }} money accounts hold ${{ bankroll.capital | int }} of the ${{ bankroll.cap | int }} ceiling, equity ${{ bankroll.equity | int }}{% if bankroll.day_stop %}, day stop ${{ bankroll.day_stop | int }}{% endif %}, checked {{ bankroll.checked_at | ago }}.
 {% if bankroll.breached_at %}<strong>Stopped {{ bankroll.breached_at | ago }}: {{ bankroll.reason }}.</strong> Entries stay stopped until a human clears it.{% else %}Not stopped.{% endif %}</p>
 {% else %}
 <p class="muted">Bankroll: the watcher has not written its row yet.</p>

@@ -137,6 +137,7 @@ class TraderCollector:
                 now = cur.execute("SELECT now() AS now").fetchone()["now"]
                 bots = cur.execute(BOTS).fetchall()
                 watch = cur.execute(WATCH).fetchall()
+                bank = cur.execute("SELECT breached_at FROM bankroll").fetchall()
                 runs = cur.execute(RUNS, (list(RUN_KINDS),)).fetchall()
                 repro = cur.execute(REPRO).fetchall()
                 candles = cur.execute(CANDLES).fetchall()
@@ -166,6 +167,9 @@ class TraderCollector:
         yield up
         yield from bot_metrics(now, bots)
         yield from watch_metrics(now, watch)
+        yield family("trader_bankroll_breached", "1 while the one bankroll is stopped (lab/money/watcher.py): every "
+                     "money account takes no entries until a human clears it", [],
+                     (([], int(b["breached_at"] is not None)) for b in bank))
         yield from run_metrics(runs)
         yield family("trader_repro_checked", "Cached chunks and folds the newest reproduce run ran again and compared",
                      [], (([], r["checked"]) for r in repro))

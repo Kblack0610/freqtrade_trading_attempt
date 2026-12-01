@@ -6,11 +6,14 @@ starting capital plus /profit's profit_all_coin, which values open trades at the
 /balance wallet refreshes at most hourly. A bot is breached once equity falls suggest.toml [watcher] day_loss of
 capital below the day's first reading, and stays breached until the next UTC day.
 
-Stage 0 of the money plan: a day-loss breach only raises an alert, through the exporter, and no day limit stops a
-bot. Two things do stop one. The bankroll: every money (not dry-run) account on every venue sums into one row of
-`bankroll`, capped by the capital of the [live] stage in suggest.toml [[book.stages]] and by [book] hard_stop of that
-capital below the summed profit's peak; past either, every money account's entries stop and stay stopped until a
-human clears it, and lab/money/guard.py refuses a start meanwhile. Open positions are not exited: that stays a human's call.
+Stage 0 of the money plan: one bot's day-loss breach only raises an alert, through the exporter. Two things do stop
+one. The bankroll: every money (not dry-run) account in every lane, a Freqtrade bot or a lane account with
+paper_accounts.money set, sums into one row of `bankroll`. suggest.toml [bankroll] bounds it: summed capital over the
+ceiling, a summed-profit fall of day_stop dollars since the UTC day's first pass, a fall of [book] hard_stop of the
+ceiling below the summed profit's peak, or a money account unread past blind_after_seconds (it fails closed). Past any
+of these, every money account's entries stop and stay stopped until a human clears it: a bot gets /stopentry and its
+resting entry orders cancelled each pass, a lane account's watch row is stopped, which its pass obeys, and
+lab/money/guard.py refuses a start meanwhile. Open positions are not exited: that stays a human's call.
 And a drill. It forces one dry-run bot's breach so the loop stops its entries the
 way a live breach will:
 
@@ -55,12 +58,14 @@ ON CONFLICT (bot) DO UPDATE SET
     breached_at = EXCLUDED.breached_at, stopped_at = EXCLUDED.stopped_at
 """
 BANK = """
-INSERT INTO bankroll (checked_at, stage, cap, hard_stop, accounts, capital, equity, peak, breached_at, reason)
-VALUES (%(checked_at)s, %(stage)s, %(cap)s, %(hard_stop)s, %(accounts)s, %(capital)s, %(equity)s, %(peak)s,
-        %(breached_at)s, %(reason)s)
+INSERT INTO bankroll (checked_at, stage, cap, hard_stop, day_stop, accounts, capital, equity, peak, day, day_open,
+                      blind, breached_at, reason)
+VALUES (%(checked_at)s, %(stage)s, %(cap)s, %(hard_stop)s, %(day_stop)s, %(accounts)s, %(capital)s, %(equity)s,
+        %(peak)s, %(day)s, %(day_open)s, %(blind)s, %(breached_at)s, %(reason)s)
 ON CONFLICT (id) DO UPDATE SET
     checked_at = EXCLUDED.checked_at, stage = EXCLUDED.stage, cap = EXCLUDED.cap, hard_stop = EXCLUDED.hard_stop,
-    accounts = EXCLUDED.accounts, capital = EXCLUDED.capital, equity = EXCLUDED.equity, peak = EXCLUDED.peak,
+    day_stop = EXCLUDED.day_stop, accounts = EXCLUDED.accounts, capital = EXCLUDED.capital, equity = EXCLUDED.equity,
+    peak = EXCLUDED.peak, day = EXCLUDED.day, day_open = EXCLUDED.day_open, blind = EXCLUDED.blind,
     breached_at = EXCLUDED.breached_at, reason = EXCLUDED.reason
 """
 FAILED = """
@@ -89,31 +94,50 @@ def step(prev: dict | None, seen: dict, now: dt.datetime, day_loss: float, held:
     if breached_at is None and (drilled or (day_open - seen["equity"]) / seen["capital"] >= day_loss):
         breached_at = now
     return {**seen, "checked_at": now, "seen_at": now, "error": None, "day": day, "day_open": day_open,
-            "breached_at": breached_at, "stopped_at": prev["stopped_at"] if same_day or drilled or held else None}
+            "breached_at": breached_at, "stopped_at": prev["stopped_at"] if prev is not None and (same_day or drilled or held) else None}
 
 
 def limits(config: dict) -> dict:
-    """The one bankroll: the [live] stage's capital across every venue, and [book] hard_stop as a share of it."""
-    stage = guard.stage_of(config["live"], config["book"])
-    return {"stage": stage["name"], "cap": stage["capital"], "hard_stop": config["book"]["hard_stop"]}
+    """The one bankroll across every lane: [bankroll], and [book] hard_stop as a share of its ceiling."""
+    b = config["bankroll"]
+    return {"stage": guard.stage_of(config["live"], config["book"])["name"], "cap": b["ceiling"],
+            "hard_stop": config["book"]["hard_stop"], "day_stop": b["day_stop"],
+            "blind_after": b["blind_after_seconds"]}
 
 
-def bank_step(prev: dict | None, money: list[tuple[float, float]], lim: dict, now: dt.datetime) -> dict:
-    """The bankroll after this pass, from each money account's (capital, equity). The fall is measured on summed
-    profit, so an account joining or leaving moves it only by its own profit. A breach holds until cleared."""
+def bank_step(prev: dict | None, money: list[tuple[float, float]], blind: list[str], lim: dict,
+              now: dt.datetime) -> dict:
+    """The bankroll after this pass, from each money account's (capital, equity) and the money accounts unread past
+    lim's blind_after. Falls are measured on summed profit, so an account joining or leaving moves them only by its own
+    profit. A breach holds until cleared, the day stop's too."""
     capital, equity = sum(c for c, _ in money), sum(e for _, e in money)
     profit = equity - capital
     peak = profit if prev is None else max(prev["peak"], profit)
+    day = now.date()
+    day_open = prev["day_open"] if prev and prev["day"] == day and prev["day_open"] is not None else profit
     breached_at, reason = (prev["breached_at"], prev["reason"]) if prev else (None, None)
     if breached_at is None:
-        if capital > lim["cap"]:
-            reason = f"money accounts hold {capital:.2f} of capital, over the {lim['stage']} cap of {lim['cap']:.2f}"
+        if blind:
+            reason = (f"money account {', '.join(blind)} unread past {lim['blind_after']}s, so the bankroll fails "
+                      f"closed")
+        elif capital > lim["cap"]:
+            reason = f"money accounts hold {capital:.2f} of capital, over the bankroll ceiling of {lim['cap']:.2f}"
+        elif day_open - profit >= lim["day_stop"]:
+            reason = f"the day's loss of {day_open - profit:.2f} reached the day stop of {lim['day_stop']:.2f}"
         elif peak - profit >= lim["hard_stop"] * lim["cap"]:
             reason = (f"profit fell {peak - profit:.2f} from its peak, past the hard stop of "
                       f"{lim['hard_stop']:.0%} of {lim['cap']:.2f}")
         breached_at = now if reason else None
-    return {"checked_at": now, **lim, "accounts": len(money), "capital": capital, "equity": equity, "peak": peak,
-            "breached_at": breached_at, "reason": reason}
+    return {"checked_at": now, "stage": lim["stage"], "cap": lim["cap"], "hard_stop": lim["hard_stop"],
+            "day_stop": lim["day_stop"], "accounts": len(money), "capital": capital, "equity": equity, "peak": peak,
+            "day": day, "day_open": day_open, "blind": blind, "breached_at": breached_at, "reason": reason}
+
+
+def cancel_entries(fetch: Fetch, i: int) -> None:
+    """Cancel every resting entry order of bot i: /stopentry opens no new trade but leaves a placed one resting."""
+    for t in fetch(i, "status"):
+        if any(o.get("ft_is_entry") and o.get("is_open") for o in t.get("orders") or []):
+            fetch(i, f"trades/{t['trade_id']}/open-order", "DELETE")
 
 
 def tick(conn, bots: list[str], day_loss: float, fetch: Fetch, now: dt.datetime, lim: dict) -> None:
@@ -130,21 +154,33 @@ def tick(conn, bots: list[str], day_loss: float, fetch: Fetch, now: dt.datetime,
     with ThreadPoolExecutor(max_workers=max(1, len(bots))) as pool:
         seen = list(pool.map(probe, range(len(bots))))
     read_ok = {b: s for b, s in zip(bots, seen) if not isinstance(s, Exception)}
-    # An unseen money bot counts at its last good read, so a dead API cannot shrink the bankroll.
+    blind_since = now - dt.timedelta(seconds=lim["blind_after"])
+    # An unseen money bot counts at its last good read, so a dead API cannot shrink the bankroll, until it goes blind.
     money = [(s["capital"], s["equity"]) for s in read_ok.values() if s["dry_run"] is False]
-    money += [(r["capital"], r["equity"]) for b, r in prev.items()
-              if b in bots and b not in read_ok and r["dry_run"] is False and r["equity"] is not None]
-    bank = bank_step(prev_bank, money, lim, now)
+    unseen = [(b, r) for b, r in prev.items() if b in bots and b not in read_ok and r["dry_run"] is False]
+    money += [(r["capital"], r["equity"]) for _, r in unseen if r["equity"] is not None]
+    blind = [b for b, r in unseen if r["seen_at"] < blind_since]
+    # Only a [paper] venue or the stock league has a pass that marks its accounts (as web/exporter.py PAPER): one taken
+    # out would read blind. A money account counts whatever its venue, and unmarked or stale it is blind.
+    lanes = conn.execute(
+        "SELECT account, capital, equity, marked_at, money FROM paper_accounts "
+        "WHERE (marked_at IS NOT NULL AND venue = ANY(%s)) OR money",
+        ([*paper_venues(), STOCK_VENUE, FUTURES_VENUE],)).fetchall()
+    for name, capital, equity, marked_at, is_money in lanes:
+        if is_money and equity is not None:
+            money.append((capital, equity))
+        if is_money and (marked_at is None or marked_at < blind_since):
+            blind.append(name)
+    bank = bank_step(prev_bank, money, sorted(blind), lim, now)
     conn.execute(BANK, bank)
     stopped = bank["breached_at"] is not None
-    # Only a [paper] venue or the stock league has a pass that marks its accounts (as web/exporter.py PAPER): one taken out would read blind.
-    for name, capital, equity, marked_at in conn.execute(
-            "SELECT account, capital, equity, marked_at FROM paper_accounts WHERE marked_at IS NOT NULL "
-            "AND venue = ANY(%s)",
-            ([*paper_venues(), STOCK_VENUE, FUTURES_VENUE],)).fetchall():
+    for name, capital, equity, marked_at, is_money in lanes:
+        if equity is None:  # a money account never marked: the bankroll counts it blind, and it has no row to step
+            continue
         p = prev.get(name)
-        row = step(p, {"dry_run": True, "state": None, "capital": capital, "equity": equity}, now, day_loss)
-        if p is not None and p["drill_at"] is not None:
+        row = step(p, {"dry_run": not is_money, "state": None, "capital": capital, "equity": equity}, now, day_loss,
+                   stopped and is_money)
+        if (p is not None and p["drill_at"] is not None) or (stopped and is_money):
             row["stopped_at"] = row["stopped_at"] or now
         conn.execute(UPSERT, {"bot": name, **row, "seen_at": marked_at,
                               "state": "paused" if row["stopped_at"] else "running"})
@@ -158,10 +194,15 @@ def tick(conn, bots: list[str], day_loss: float, fetch: Fetch, now: dt.datetime,
         # Checked every pass and not only on the breach: a restarted bot comes back running.
         if (drilled or held) and row["state"] == "running":
             try:
-                fetch(i, "stopentry", True)
+                fetch(i, "stopentry", "POST")
                 row["stopped_at"] = row["stopped_at"] or now
             except Exception as e:  # noqa: BLE001 - the other bots' rows still count, and the next pass retries
                 row["error"] = f"stopentry: {type(e).__name__}: {e}"[:300]
+        if held:  # every pass, paused or not: an entry placed before the stop still rests on the book
+            try:
+                cancel_entries(fetch, i)
+            except Exception as e:  # noqa: BLE001 - as above
+                row["error"] = f"cancel entries: {type(e).__name__}: {e}"[:300]
         conn.execute(UPSERT, {"bot": bot, **row})
     conn.commit()
 
@@ -182,13 +223,14 @@ def drill_end(conn, bot: str, bots: list[str], fetch: Fetch) -> None:
     if not n:
         sys.exit(f"watcher: {bot!r} has no drill running")
     if bot in bots:  # a paper account has no API: its cleared row is what starts it
-        fetch(bots.index(bot), "start", True)
+        fetch(bots.index(bot), "start", "POST")
     print(f"watcher: drill over on {bot}; entries started again")
 
 
 def bankroll_clear(conn) -> None:
-    """The peak restarts at today's profit, or the next pass would breach again on the same fall."""
-    n = conn.execute("UPDATE bankroll SET breached_at = NULL, reason = NULL, peak = equity - capital "
+    """The peak and the day's open restart at today's profit, or the next pass would breach again on the same fall."""
+    n = conn.execute("UPDATE bankroll SET breached_at = NULL, reason = NULL, peak = equity - capital, "
+                     "day_open = equity - capital "
                      "WHERE breached_at IS NOT NULL").rowcount
     conn.commit()
     if not n:
@@ -201,7 +243,8 @@ def loop(bots: list[str], config: dict) -> None:
     cfg, lim = config["watcher"], limits(config)
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
-    print(f"watcher: {len(bots)} bots every {cfg['cadence_seconds']}s, day loss {cfg['day_loss']:.1%}", flush=True)
+    print(f"watcher: {len(bots)} bots every {cfg['cadence_seconds']}s, day loss {cfg['day_loss']:.1%}, bankroll "
+          f"ceiling {lim['cap']:.0f}, day stop {lim['day_stop']:.0f}", flush=True)
     while not stop.is_set():
         try:
             with connect() as conn:
