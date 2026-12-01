@@ -340,7 +340,7 @@ def test_tt_totals_trades_the_line_book_without_a_gate_row_settles_its_line_and_
 
     lines = paper.report(conn, "odds_api", c["paper"], NOW + dt.timedelta(days=1))
     assert lines[0] == ("tt_totals on odds_api: 2 accounts, first fill 2026-11-06 (day 1), 2 settled; "
-                        "forward test runs to 2026-12-04 and 300 settled bets")
+                        "forward test runs to 2027-02-04 and 300 settled bets")
     assert len(lines) == 3 and all(l.endswith(f"1 bets, 1-0, ROI +100.0%, CLV {mid - 0.5:+.3f} over 1")
                                    for l in lines[1:])
     assert all(l.startswith("  2026-W45 paper-odds_api-tt_totals-") for l in lines[1:])
