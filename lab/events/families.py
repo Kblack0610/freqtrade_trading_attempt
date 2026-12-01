@@ -862,10 +862,29 @@ def daily_of(rows: list[dict]) -> pd.Series:
     return pd.concat(parts).groupby(level=0).sum().sort_index() if parts else pd.Series(dtype=float)
 
 
+PAPER = "paper "  # the name every forward gate starts with: the lockbox is read before them, as before
+
+
+def forward_of(fills: list[tuple], now: dt.datetime, p: dict, level: float, seed: int) -> dict:
+    """A variant's paper forward test (the real-money bar, docs/pipeline.md): its settled bets, the days since its
+    first fill, ROI (profit over cost with fees in) and CLV (the closing line of the side bought less its price, over
+    the fills that have a closing line) with its interval. `fills` are (sent_at, settled_at, side, cost, profit,
+    price, close_mid) of every filled order of the variant's accounts; `p` is [paper] forward_days and forward_bets."""
+    done = [f for f in fills if f[1] is not None]
+    cost, profit = sum(f[3] for f in done), sum(f[4] for f in done)
+    clv = np.array([(f[6] if f[2] == "yes" else 1 - f[6]) - f[5] for f in done if f[6] is not None])
+    lo, hi = metrics.block_mean_ci(clv, seed, level=level)
+    return {"bets": len(done), "days": (now - min(f[0] for f in fills)).days if fills else 0,
+            "roi": profit / cost if cost else None, "clv": float(clv.mean()) if len(clv) else None, "clv_lo": lo,
+            "need_bets": p["forward_bets"], "need_days": p["forward_days"]}
+
+
 def verdict(windows: list[dict], lockbox: list[dict] | None, pbo: float | None, trials: int, c: dict,
-            seed: int) -> dict:
+            seed: int, forward: dict | None = None) -> dict:
     """The readiness gates of one variant over its test windows (module docstring). `lockbox` is its lockbox
-    windows once read, or None before every other gate has passed."""
+    windows once read, or None before every other gate has passed. `forward` (forward_of) adds the betting bar's
+    paper gates after the lockbox: settled bets, days, CLV interval low and ROI after fees; a family with no paper
+    league (stocks, futures) passes None."""
     windows = sorted(windows, key=lambda r: r["start_at"])
     returns = [x for r in windows for x in r["returns"]]
     ev = confidence.interval(returns, seed, c, [e for r in windows for e in r["events"]])
@@ -894,6 +913,16 @@ def verdict(windows: list[dict], lockbox: list[dict] | None, pbo: float | None, 
     held = [x for r in lockbox or [] for x in r["returns"]]
     g.append(check("lockbox", "not read until the rest pass" if lockbox is None else
                    (float(np.mean(held)) if held else "no trades"), "> 0, read once", bool(held) and bool(np.mean(held) > 0)))
+    if forward is not None:
+        g += [
+            check(PAPER + "bets settled", forward["bets"], f">= {forward['need_bets']}",
+                  forward["bets"] >= forward["need_bets"]),
+            check(PAPER + "days from the first fill", forward["days"], f">= {forward['need_days']}",
+                  forward["days"] >= forward["need_days"]),
+            check(PAPER + f"CLV interval low at {c['clv_level']:.0%}", forward["clv_lo"], "> 0",
+                  forward["clv_lo"] is not None and forward["clv_lo"] > 0),
+            check(PAPER + "ROI after fees", forward["roi"], "> 0", forward["roi"] is not None and forward["roi"] > 0),
+        ]
     return {"windows": len(windows), "trades": ev["trades"], "expectancy": ev["mean"], "expectancy_lo": ev["lo"],
             "expectancy_hi": ev["hi"], "dsr": dsr, "pbo": pbo, "trials": trials, "gates": g,
             "ready": all(x["pass"] for x in g), "passed": sum(x["pass"] for x in g)}
@@ -903,9 +932,24 @@ COLS = ("family", "variant", "params", "start_at", "returns", "events", "daily")
 ROWS = f"SELECT {', '.join(COLS)} FROM market_backtests WHERE venue = %s"
 
 
-def gate(conn, loader: Loader, names, test, lockbox, done: set, cfg: dict, ccfg: dict) -> dict:
+PAPER_COLS = "p.sent_at, p.settled_at, p.side, p.contracts * p.price + p.fee, p.profit, p.price, p.close_mid"
+
+
+def paper_fills(conn, venue: str, family: str) -> dict[str, list[tuple]]:
+    """Every filled paper order of the family on the venue, by variant (the paper league's accounts)."""
+    out = defaultdict(list)
+    for v, *f in conn.execute(
+            f"SELECT a.variant, {PAPER_COLS} FROM paper_orders p JOIN paper_accounts a USING (account) "
+            "WHERE a.venue = %s AND a.family = %s AND p.contracts > 0", (venue, family)).fetchall():
+        out[v].append(tuple(f))
+    return out
+
+
+def gate(conn, loader: Loader, names, test, lockbox, done: set, cfg: dict, ccfg: dict,
+         now: dt.datetime | None = None) -> dict:
     """Write each current variant's readiness row (module docstring); replays the lockbox for those that pass
-    every other gate. Returns the passing count per family."""
+    every other gate but the paper ones. Returns the passing count per family."""
+    now = now or dt.datetime.now(UTC)
     venue, starts = loader.venue, {s for s, _ in test}
     rows = defaultdict(list)
     for r in conn.execute(ROWS, (venue,)).fetchall():
@@ -919,12 +963,17 @@ def gate(conn, loader: Loader, names, test, lockbox, done: set, cfg: dict, ccfg:
         panel = metrics.pbo_panel({v: daily_of(rows[(family, v)]) for v in grid}, blocks)
         pbo = None if panel is None else panel["pbo"]
 
+        fills = paper_fills(conn, venue, family)
+
         def judge(v: str, lock):
             return verdict(rows[(family, v)], lock, pbo, backtest.trial_count(conn, cfg), ccfg,
-                           metrics.seed_of(family, venue, v, "readiness"))
+                           metrics.seed_of(family, venue, v, "readiness"),
+                           forward_of(fills[v], now, cfg["paper"], ccfg["clv_level"],
+                                      metrics.seed_of(family, venue, v, "forward")))
 
         result = {v: judge(v, None) for v in grid}
-        near = {v for v, r in result.items() if all(x["pass"] for x in r["gates"][:-1])}
+        near = {v for v, r in result.items() if all(
+            x["pass"] for x in r["gates"] if x["gate"] != "lockbox" and not x["gate"].startswith(PAPER))}
         if near and lockbox:
             walk(conn, loader, [family], lockbox, done, cfg, only={(family, v) for v in near})
             held, keep = defaultdict(list), {s for s, _ in lockbox}
@@ -968,7 +1017,8 @@ def main(argv: list[str] | None = None, fs=None, today: dt.date | None = None) -
         print(f"families: {a.venue}: {len(test)} test windows, lockbox {[str(s) for s, _ in lockbox]}", flush=True)
         loader = Loader(conn, fs, a.venue, cfg)
         ran = walk(conn, loader, a.family, test, done, cfg, a.rerun, stop=stop)
-        passed = gate(conn, loader, a.family, test, lockbox, done, cfg, ccfg)
+        passed = gate(conn, loader, a.family, test, lockbox, done, cfg, ccfg,
+                      dt.datetime.combine(today, dt.time(), UTC))
     print(json.dumps({"venue": a.venue, "windows": len(test), "lockbox": len(lockbox), "ran": ran, "ready": passed}),
           flush=True)
     return 0

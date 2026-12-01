@@ -22,7 +22,7 @@ The guard has two layers. `lab/money/guard.py` `refusals()` is the one door ever
 
 A bot with open trades also refuses to start when its strategy, params, venue, pairs or caps differ from its last start. The rules behind these checks are in `docs/operating-rules.md`.
 
-What the checks hold a start to is [The real-money bar](pipeline.md#the-real-money-bar): one strategy on Kraken BTC/USD, a $25 stake with 3 open at most, and $500 total at risk. Stake, open trades and the bankroll have one home, `[[book.stages]]`, which `/book` reads too: the `[live]` stage's `capital` caps the summed capital of every money account across venues, and `lab/money/watcher.py` enforces it with `[book] hard_stop`. `[bankroll]` records the same ceiling and the $100 day stop for the watcher to read once tr-8 P5 lands. The keys file loads last, and the checks run after it, so it cannot raise a cap.
+What the checks hold a start to is [The real-money bar](pipeline.md#the-real-money-bar): one strategy on Kraken BTC/USD, a $25 stake with 3 open at most, and $500 total at risk. Stake and open trades have one home, the `[live]` stage of `[[book.stages]]`, which `/book` reads too. The bankroll has one home, `[bankroll]`: its `ceiling` caps the summed capital of every money account across lanes, its `day_stop` stops entries on a $100 day loss, and `lab/money/watcher.py` enforces both with `[book] hard_stop`, cancelling a bot's resting entry orders too (README, One bankroll). The keys file loads last, and the checks run after it, so it cannot raise a cap.
 
 ## Lifting the guard
 
