@@ -43,6 +43,10 @@ The repo README is the reference for layout, the analysis and the site. These pa
 
 - [strategy-coverage.md](strategy-coverage.md): what a dry-run bot costs, why every strategy runs on binanceus only (the `strategies` cohort), the strategy family catalogue (scanned, staged, blocked), what diversity means (the archive axes, the cohort charter, the strategy card) and the control-set proposal.
 
+## Long term against short term
+
+- [long-term.md](long-term.md): buy and hold BTC, BTC and ETH, monthly DCA, the 200-day trend filter and T-bills against the strategy book on return, drawdown and tax drag, and the recommendation: a core BTC hold, active sleeve at zero until a strategy is ready.
+
 ## Short a bust
 
 - [carry.md](carry.md): the carry research from `lab/futures/research/carry.py` (Carver AFTS 10, 11, 15, 16, 20) on recorded funding: what a spot-long, perp-short harvest earned and whether funding forecasts spot.
