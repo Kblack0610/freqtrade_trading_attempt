@@ -38,7 +38,7 @@ def good_facts():
     d = days()
     close = pd.Series(100 * np.exp(0.12 * np.sin(np.arange(len(d)) / 60)) + 100, index=d)
     daily = pd.Series(rng.normal(0.004, 0.01, len(d)), index=d)
-    wf = {PAIR: folds(rng.normal(0.02, 0.03, 300), months=24)}
+    wf = {PAIR: folds(rng.normal(0.02, 0.03, 300), months=40)}
     wf[("Good", "okx")] = folds(rng.normal(0.02, 0.03, 300))
     wf.update({(f"o{i}", "binanceus"): folds(rng.normal(0.001, 0.03, 300)) for i in range(24)})
     w = {"trials": 10.0, "trials_raw": 20, "start_day": d[0], "end_day": d[-1], "hold_excess_lo": 0.05,
@@ -94,7 +94,7 @@ def test_no_score_without_a_population():
 def test_a_planted_edge_cannot_be_ready_without_historical_universe_research():
     row = result(good_facts())
     assert failed(row) == ["survivorship"] and not row["ready"]
-    assert row["passed"] == len(row["gates"].obj) - 1 == 23
+    assert row["passed"] == len(row["gates"].obj) - 1 == 25
     assert row["score"] >= C["ready_score"]
     g = next(g for g in row["gates"].obj if g["gate"] == "survivorship")
     assert "not tested" in g["value"] and "delisted" in g["value"]
@@ -194,7 +194,7 @@ def test_more_trials_raise_the_bar():
 def test_the_backtest_must_be_longer_than_the_trial_count_asks():
     f = good_facts()
     years, need, ok = confidence.backtest_length(f["walkforward"][PAIR], f["oos"][PAIR], 30, C)
-    assert 2.0 <= years < 2.01 and need < years and ok
+    assert 3.3 <= years < 3.4 and need < years and ok
     assert not confidence.backtest_length(f["walkforward"][PAIR][:1], f["oos"][PAIR], 30, C)[2]
     assert confidence.backtest_length(f["walkforward"][PAIR], f["oos"][PAIR], 3000, C)[1] > need
     assert not confidence.backtest_length(f["walkforward"][PAIR], -f["oos"][PAIR], 30, C)[2]
@@ -574,3 +574,51 @@ def test_stored_replay_evidence_shows_even_once_a_prerequisite_fails():
     gates = {g["gate"]: g for g in result(facts)["gates"].obj}
     for label in confidence.REPLAYED:
         assert gates[label]["pass"] and gates[label]["value"] != confidence.NOT_RUN
+
+
+def oos_facts(n_days, trades, edge, recent_edge=None, seed=6):
+    """One pair over n_days of test months, `trades` closed trades, a daily edge, and optionally another edge for the last year."""
+    rng = np.random.default_rng(seed)
+    f = good_facts()
+    f["walkforward"][PAIR] = folds(rng.normal(0.02, 0.03, trades), months=n_days // 30)
+    idx = pd.DatetimeIndex(oos_days_of(f["walkforward"][PAIR]))
+    r = rng.normal(edge, 0.01, len(idx))
+    if recent_edge is not None:
+        r[-365:] = rng.normal(recent_edge, 0.01, 365)
+    f["oos"][PAIR] = pd.Series(r, index=idx)
+    return f
+
+
+def oos_days_of(fl):
+    return [d for x in fl for d in pd.date_range(x["fold_start"], x["test_end"], inclusive="left")]
+
+
+def test_two_years_out_of_sample_fail_the_longevity_gate_and_three_pass_it():
+    short = {g["gate"]: g for g in result(oos_facts(24 * 30, 300, 0.004))["gates"].obj}
+    assert not short["out-of-sample years"]["pass"] and short["recent months"]["pass"]
+    assert {g["gate"]: g for g in result(oos_facts(40 * 30, 300, 0.004))["gates"].obj}["out-of-sample years"]["pass"]
+
+
+def test_an_edge_that_decays_in_the_last_year_fails_only_the_recent_months_gate():
+    row = result(oos_facts(40 * 30, 300, 0.004, recent_edge=-0.004))
+    assert "recent months" in failed(row) and "out-of-sample years" not in failed(row)
+
+
+def test_a_low_turnover_edge_passes_on_daily_returns_and_a_high_turnover_one_is_unchanged():
+    row = result(oos_facts(40 * 30, 12, 0.004))
+    assert "out-of-sample trades" not in failed(row) and "expectancy interval low" not in failed(row)
+    assert row["score"] >= C["ready_score"] and row["trades"] == 12
+    assert result(good_facts())["score"] == pytest.approx(confidence.scores(confidence.evidence(good_facts()["walkforward"], C), C)[PAIR])
+
+
+def test_a_low_turnover_noise_rule_fails_the_daily_interval():
+    hits = 0
+    for seed in range(20):
+        row = result(oos_facts(40 * 30, 12, 0.0, seed=seed + 100))
+        hits += "expectancy interval low" not in failed(row)
+    assert hits / 20 < 0.05 + 0.10
+
+
+def test_a_rule_with_too_few_years_gets_no_daily_path():
+    row = result(oos_facts(24 * 30, 12, 0.004))
+    assert {"out-of-sample trades", "out-of-sample years"} <= set(failed(row))
