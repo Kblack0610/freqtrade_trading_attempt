@@ -47,6 +47,8 @@ def test_the_shipped_bar_refuses_what_the_2026_11_30_decision_left_out(monkeypat
 def test_the_bar_is_one_pair_on_one_venue_and_one_ceiling():
     cfg = suggest.load_config()
     assert (cfg["live"]["venues"], cfg["live"]["pairs"]) == (["kraken"], ["BTC/USD"])
+    c = cfg["confidence"]
+    assert (c["min_live_days"], c["min_oos_years"], c["recent_months"]) == (90, 3, 12)
     # Until the watcher reads [bankroll] (tr-8 P5), Stage 1's capital is the ceiling it enforces, so the two numbers match.
     assert cfg["bankroll"]["ceiling"] == guard.stage_of(cfg["live"], cfg["book"])["capital"]
 
