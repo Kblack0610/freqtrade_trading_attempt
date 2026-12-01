@@ -179,17 +179,52 @@ def deflated(daily: pd.Series | None, w: dict, trials: int) -> tuple[float | Non
     return metrics.deflated_sharpe(float(r.mean() / sd), len(r), float(r.skew()), float(r.kurt()) + 3.0, n), n
 
 
+def oos_daily(folds: list[dict], oos: pd.Series | None) -> pd.Series:
+    """The tuned out-of-sample daily returns over every calendar day of the test months, zero where nothing closed."""
+    days = [d for f in folds if f.get("params") for d in pd.date_range(f["fold_start"], f["test_end"], inclusive="left")]
+    return (oos if oos is not None else pd.Series(dtype=float)).reindex(pd.DatetimeIndex(days)).fillna(0.0)
+
+
 def backtest_length(folds: list[dict], oos: pd.Series | None, trials: int, c: dict) -> tuple[float, float | None, bool]:
     """The tuned out-of-sample years (calendar days of the test months, zero where nothing closed), the years
     metrics.min_backtest_years asks for at the register's size, and whether the first reaches min_btl_ratio times
     the second."""
-    days = [d for f in folds if f.get("params") for d in pd.date_range(f["fold_start"], f["test_end"], inclusive="left")]
-    years = len(days) / metrics.YEAR
-    r = (oos if oos is not None else pd.Series(dtype=float)).reindex(pd.DatetimeIndex(days)).fillna(0.0)
+    r = oos_daily(folds, oos)
+    years = len(r) / metrics.YEAR
     sd = r.std(ddof=1) if len(r) > 1 else 0.0
     sharpe = float(r.mean() / sd * np.sqrt(metrics.YEAR)) if sd and np.isfinite(sd) else None
     need = metrics.min_backtest_years(sharpe, trials)
     return years, need, need is not None and years >= c["min_btl_ratio"] * need
+
+
+def low_turnover(pair: tuple, facts: dict, ev: dict, c: dict) -> dict | None:
+    """The daily-return path for a rule that trades too rarely to reach min_oos_trades: judged instead on at least
+    min_oos_years of daily returns, with the mean's block-bootstrap interval and a score of 100 x P(daily mean > 0)
+    read off that interval. None for a rule with enough trades, or too few years to be judged this way."""
+    r = oos_daily(facts["walkforward"].get(pair, []), facts["oos"].get(pair))
+    if ev["trades"] >= c["min_oos_trades"] or len(r) / metrics.YEAR < c["min_oos_years"]:
+        return None
+    lo, hi = metrics.block_mean_ci(r.to_numpy(), metrics.seed_of(*pair, "daily"), level=c["expectancy_level"])
+    mean = float(r.mean())
+    se = None if lo is None else (hi - lo) / (2 * norm.ppf((1 + c["expectancy_level"]) / 2))
+    return {"days": len(r), "mean": mean, "lo": lo, "hi": hi, "score": float(100 * norm.cdf(mean / se)) if se else None}
+
+
+def longevity_gates(pair: tuple, facts: dict, c: dict) -> list[dict]:
+    """At least min_oos_years of out-of-sample days spanning all 3 BTC trend buckets, and the newest recent_months of
+    them not negative."""
+    r = oos_daily(facts["walkforward"].get(pair, []), facts["oos"].get(pair))
+    years = len(r) / metrics.YEAR
+    buckets = facts["trend"].reindex(r.index.date).value_counts() if len(r) else pd.Series(dtype=int)
+    spanned = sorted(k for k, n in buckets.items() if n >= c["min_regime_days"])
+    recent = r[r.index > r.index.max() - pd.DateOffset(months=c["recent_months"])] if len(r) else r
+    return [
+        gate("out-of-sample years", f"{years:.1f} y, {len(spanned)} of 3 trend buckets",
+             f">= {c['min_oos_years']} y spanning 3 trend buckets of >= {c['min_regime_days']} days",
+             years >= c["min_oos_years"] and len(spanned) == 3),
+        gate("recent months", f"{recent.sum():+.1%}" if len(recent) else None,
+             f"out-of-sample return of the newest {c['recent_months']} months >= 0", bool(len(recent)) and recent.sum() >= 0),
+    ]
 
 
 def regime_spread(daily: pd.Series | None, trend: pd.Series, cfg: dict) -> tuple[str | None, bool]:
@@ -383,14 +418,19 @@ def gates(pair: tuple, facts: dict, ev: dict | None, score: float | None, trials
     fall = metrics.reorder_drawdown(np.asarray(ev["returns"]) * stage["stake"] / stage["capital"],
                                     metrics.seed_of(strategy, exchange, "reorder")) if ev["trades"] else None
     rest = without_best_pair(facts["pairs"].get(pair))
+    low = low_turnover(pair, facts, ev, c)
+    if low:
+        score = low["score"]
     head = [
         gate("bias", ("not clean: " + ", ".join(bias)) if bias else "clean", "lookahead and recursive clean", not bias),
         gate("survivorship", "not tested: historical pair selection and delisted coverage are missing",
              "point-in-time universe reruns with measured performance gap and missing-candle coverage", False),
         gate("costs", paid, f"within {c['fee_tolerance']:.0%} of 2 x {fee}",
              paid is not None and bool(fee) and abs(paid / (2 * fee) - 1) <= c["fee_tolerance"]),
-        gate("out-of-sample trades", ev["trades"], f">= {c['min_oos_trades']}", ev["trades"] >= c["min_oos_trades"]),
-        gate("expectancy interval low", ev["lo"], f"> 0 at {c['expectancy_level']:.0%}", ev["lo"] is not None and ev["lo"] > 0),
+        gate("out-of-sample trades", f"{ev['trades']}, judged on {low['days']} daily returns" if low else ev["trades"],
+             f">= {c['min_oos_trades']}, or >= {c['min_oos_years']} y of daily returns", bool(low) or ev["trades"] >= c["min_oos_trades"]),
+        gate("expectancy interval low", (low or ev)["lo"],
+             f"> 0 at {c['expectancy_level']:.0%}" + (" of the daily mean" if low else ""), (low or ev)["lo"] is not None and (low or ev)["lo"] > 0),
         gate(f"deflated Sharpe, {n:.0f} trials" if n else "deflated Sharpe", dsr, f">= {c['min_dsr']}",
              dsr is not None and dsr >= c["min_dsr"]),
         gate("overfit probability", pbo, f"<= {c['max_pbo']}", pbo is not None and pbo <= c["max_pbo"]),
@@ -401,6 +441,7 @@ def gates(pair: tuple, facts: dict, ev: dict | None, score: float | None, trials
              len(months) >= c["min_folds"] and share >= c["min_folds_positive"]),
         gate("regime spread", regime, f"3 buckets, <= {c['max_negative_regimes']} negative, "
              f"none over {c['max_regime_share']:.0%} of profit", regime_ok),
+        *longevity_gates(pair, facts, c),
         gate("excess over hold, low", hold, f"> {c['hold_excess_lo_above']}",
              hold is not None and hold > c["hold_excess_lo_above"]),
         gate("worst open loss", worst, f">= -{c['max_open_loss']}", worst is not None and worst >= -c["max_open_loss"]),
@@ -429,7 +470,8 @@ def rows(facts: dict, trials: int, cfg: dict) -> list[dict]:
     for pair in sorted(set(facts["series"]) | set(ev)):
         g = gates(pair, facts, ev.get(pair), score.get(pair), trials, cfg, venue_agreement(pair[0], ev, cfg["confidence"]))
         e = ev.get(pair) or {}
-        out.append({"venue": pair[1], "strategy": pair[0], "score": score.get(pair), "ready": all(x["pass"] for x in g),
+        low = low_turnover(pair, facts, {"trades": e.get("trades", 0)}, cfg["confidence"])
+        out.append({"venue": pair[1], "strategy": pair[0], "score": low["score"] if low else score.get(pair), "ready": all(x["pass"] for x in g),
                     "passed": sum(x["pass"] for x in g), "trades": e.get("trades", 0), "expectancy": e.get("mean"),
                     "trials": trials, "gates": Jsonb(g)})
     return out

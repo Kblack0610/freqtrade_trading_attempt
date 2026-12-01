@@ -84,8 +84,7 @@ max_pbo = 0.25
 # paper's bound, a necessary condition only; N counts every trial, not independent ones, so it is the stricter side.
 min_btl_ratio = 1.0
 # Longevity (docs/pipeline.md, The real-money bar): at least this many years out of sample, and the newest this many
-# months of out-of-sample returns not negative. Set by the 2026-11-30 decision; confidence.py reads them from tr-8 P2,
-# so until that lands they gate nothing.
+# months of out-of-sample returns not negative. Set by the 2026-11-30 decision.
 min_oos_years = 3
 recent_months = 12
 # Walk-forward months: at least this many, and this share of them with a positive expectancy.
