@@ -107,7 +107,7 @@ At the end of the analysis the derived tables are rebuilt from everything stored
 
 - **Suggestions** (`lab/crypto/suggest.py`): promote to the paper league, watch, demote, retire, fix or retune, each showing every gate it was held to. Promote decides who enters the paper league; it is the looser bar.
 - **Confidence** (`lab/crypto/confidence.py`): a score from 0 to 100, the chance that the true profit per trade after fees is above zero, from the tuned out-of-sample trades, pulled toward the average of every strategy tried. No score exists until at least 20 strategies have 30 out-of-sample trades each.
-- **Ready** means the score is at least 90 and every gate passes. It earns a small capped experiment and nothing more.
+- **Ready** means the score is at least 90 and every gate passes. It earns a small capped experiment and nothing more. The whole bar, with its longevity, paper and caps lines, is [The real-money bar](#the-real-money-bar).
 - **The trial register.** `trials` counts every strategy, exchange, overlay, tuned setting, stress scenario, volatility-target variant and mixture ever tried, plus each strategy that failed to load, and never forgets one (`REGISTER` in `lab/crypto/confidence.py`, `lab/crypto/mixtures.py`, `lab/crypto/vol_target.py`). The more things are tried, the higher the bar for all of them, because more tries make a lucky winner more likely.
 - **The lockbox.** Months from `[lockbox] start` (2026-05-01) on are kept out of tuning and scoring. When a strategy clears everything else, a PR moves the date and it gets one look at those months.
 - **Book and mixtures** (`lab/crypto/book.py`, `lab/crypto/mixtures.py`): what a scored strategy might return over 1 and 5 years next to holding BTC, the share of its 12-month paths that reach each stage's hard stop (`book_stops`), and portfolios of several strategies fitted on earlier months and tested on the next.
@@ -140,6 +140,29 @@ The confidence gates and what each one waits on. The thresholds live in `lab/cry
 
 Reference: [Suggestions](../README.md#suggestions), [Confidence](../README.md#confidence), [Book](../README.md#book).
 
+## The real-money bar
+
+The human set this on 2026-11-30 (tr-8, epic tr-500), with the steer "longevity on cleanest trades". It is the one answer to "what counts as confident enough to put real money in". The numbers live in `lab/crypto/suggest.toml` (`[confidence]`, `[[book.stages]]`, `[live]`, `[bankroll]`) and `lab/events/markets.toml` (`[paper]`); this section is the prose, and nothing else restates it. The plan is `tr-8-decide-what-temporal-perlis`; its phases build the code behind each line, and a line the code does not enforce yet says so.
+
+**Ready for Stage 1** means all of the following.
+
+- Every gate in the table above passes, and the score is at least 90 (`ready_score`). The score is P(net expectancy per trade > 0). Survivorship stays a hard fail until tr-414 and tr-454 land.
+- Longevity (`min_oos_years` 3, `recent_months` 12): at least 3 years out of sample that span all 3 BTC trend buckets, and the newest 12 months of out-of-sample returns not negative. Built in tr-8 P2; until then the keys gate nothing.
+- Low turnover: a rule that trades too rarely to reach `min_oos_trades` (250) is judged on at least 3 years of daily returns instead: a daily-return expectancy interval above 0, plus the deflated Sharpe and minimum backtest length gates. A rule with enough trades is judged as today. Built in tr-8 P2.
+- Paper (`min_live_days` 90, `min_live_btc_drop` 10%, `min_live_stopouts` 1): at least 90 days on paper, through a BTC fall of at least 10%, with at least one stop-out, drift inside its interval, and not decayed.
+
+**Stage 2** needs a score of at least 95, a quarter-Kelly ceiling on the lower bound of the edge (`kelly_fraction`, `docs/risk.md` in the lab project, section 4), and 90 days and 100 live trades at Stage 1. Its ask is separate.
+
+**The first trade** is one pre-registered strategy: a 200-day trend rule, spot long-only, BTC/USD on Kraken (the bank, where the USDC already sits, with a book about 100 times Binance.US's), post-only entries and the stop on the exchange. It counts as 1 trial and is not tuned (tr-8 P3). `[live]` allows `kraken` and `BTC/USD` only.
+
+**Caps** (`[[book.stages]]` Stage 1 and `[bankroll]`): $500 total at risk across crypto and event contracts together, $25 a bet or stake with 3 open at most, and a $100 day loss that stops entries. The stake and slots are enforced at the door today (`guard.refusals`). The cross-lane sum and the day stop are built in tr-8 P5; until then the watcher counts non-dry-run Freqtrade bots against Stage 1's `capital` and only alerts on the day loss.
+
+**Betting** (the tt_totals bar with a 90-day floor): the same shared gates, plus at least 300 settled paper bets (`forward_bets`) over at least 90 days (`forward_days`), a closing-line value (CLV) 90% interval above 0, and ROI after fees above 0. Built in tr-8 P4; until then `[paper]` feeds only the weekly report.
+
+**What it admits today: nothing.** On the live database at 2026-11-30, 71 crypto strategy-venue rows were scored and 0 were ready; every betting family was net negative on paper. A score of 90 means worth a small capped experiment. It does not mean safe. With 3 years out of sample and 90 days on paper, spring 2027 is the earliest live date, and every threshold is one line of toml.
+
+**What the bar does not do.** It lifts nothing: `GUARD_LIFTED` stays `False`, and lifting it, funding an account, the CPA check (tr-169) and a roster PR that adds a bot are the human's, one PR each (`docs/live.md`). It supersedes the proposal in `tr-495-real-money-confidence-bar.md`.
+
 ## Step 6: the research loop and sync
 
 `lab/crypto/loop.py`, the last step of the analysis, compares tonight's climate scorecard cells whose low end is above zero, promote suggestions, retune fits, ready betting variants and drifted paper accounts with last night's and writes what changed as `research_events`. At 10:00 UTC `ci/research_sync.py` on the fleet machine files one board row a night for each betting set's changes and a row for each promotion; it acks the climate changes with no row (they show on /book). `lab/crypto/shadow.py`, just before the loop, opens shadow paper accounts (database rows, no pod) for walk-forward-qualified, uncorrelated strategies, marks them forward from their promotion day and retires them by rule (the anytime-valid confidence sequence on the mean daily return, read every night: [Shadow judge](anytime-gates.md#shadow-judge)), toward 50 winners; `/accounts` ranks them. `python -m lab.crypto.shadow funnel` prints the funnel from the first ok night (series, each entry gate, eligible, admitted, retired early, winning) and which step holds the most candidates; the nightly `analysis` row carries tonight's gate counts as `shadow_funnel`. A pod is still a person's pick (`ci/cohort_roster.py`). Reference: [Nightly research loop](../README.md#nightly-research-loop).
@@ -165,7 +188,7 @@ Reference: [Cohorts](../README.md#cohorts), [Watcher](../README.md#watcher).
 | The next night | Analysis backtests its whole history on every exchange and runs the bias checks. It appears on the leaderboard |
 | When chosen | It becomes a walk-forward candidate only when it is in the league, suggested, or among the best on a venue. Then each exchange needs a fold for every month since its first training span, spread over nights by the budget, newest first |
 | Weeks to months | It needs 250 tuned out-of-sample trades, 6 or more months mostly positive, and enough out-of-sample years for its Sharpe |
-| 30 days or more after it starts paper trading | The dry-run gate, and only if BTC fell 10% or more in that time and a stop fired |
+| 90 days or more after it starts paper trading | The dry-run gate, and only if BTC fell 10% or more in that time and a stop fired |
 
 Writing the strategy is minutes; reaching a verdict is mostly waiting for months of evidence.
 
@@ -232,7 +255,7 @@ The tests check that each stage gives the right answer on inputs whose answer is
 | A strategy is missing from the leaderboard | It is in the run's `skipped` list. "Not fully backfilled" clears when backfill reaches the oldest candle; a load error needs the strategy fixed |
 | `folds_left` stays high for days | A fingerprint change requeued every fold. It drains at roughly one budget per night; check `folds_run` is not zero and the job is not hitting its deadline |
 | Analysis takes hours on a quiet night | Something changed every chunk's fingerprint: a strategy edit, a config or fee change, or a freqtrade bump |
-| The score is high but the strategy is not ready | Ready needs every gate. Time-based gates (minimum backtest length, the dry run floor of 30 days, a BTC fall and a stop) cannot pass early; the drift and dry run sequences pass once enough paper trades say so |
+| The score is high but the strategy is not ready | Ready needs every gate. Time-based gates (minimum backtest length, the dry run floor of 90 days, a BTC fall and a stop) cannot pass early; the drift and dry run sequences pass once enough paper trades say so |
 | `folds_run` is 0 and the night's walk-forward or analysis never started | The pod is Pending. `kubectl -n freqtrade describe pod` says `Insufficient cpu` when the job requests more than its nodes have free (the analysis is pinned to razer-laptop by its volume; the walk-forward shards run on any node but hp-victus); TraderLabPodUnschedulable fires after 30 minutes and pages the fleet. The fix and the row for it are in home-config `apps/freqtrade/README.md` |
 | The night has `walkforward_shard` rows but no `walkforward` row | A shard pod was killed (OOM, deadline) before it recorded itself, so no shard was last. `kubectl -n freqtrade get pods -l app=freqtrade-walkforward` shows which index failed; its folds run the next night |
 | A walk-forward pod exits at once, its log ending in a `snapshot.py fetch` error | The snapshot is missing or stale: check the last `freqtrade-candles-publish` job's log, which prints the manifest digest and the files uploaded |

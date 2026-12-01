@@ -134,7 +134,7 @@ def test_refuses_a_venue_with_no_exchange_stop(tmp_path, cfg, stage, lifted):
 
 def test_refuses_a_thin_pair_and_no_pairs(tmp_path, cfg, stage, lifted):
     conf, _ = merged(tmp_path, cfg, stage)
-    for pairs in (["BTC/USD", "DOT/USD"], []):
+    for pairs in (["BTC/USD", "DOT/USD"], ["BTC/USD", "ETH/USD"], []):
         conf["exchange"]["pair_whitelist"] = pairs
         assert any("pair_whitelist" in p for p in live.check(conf, cfg["live"], stage, ready=True, stopped=None))
 

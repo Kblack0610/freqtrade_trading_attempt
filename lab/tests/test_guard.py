@@ -31,6 +31,26 @@ def test_each_generic_check(monkeypatch, venue, stake, slots, ready, stopped, wa
     assert problems == [] if want is None else len(problems) == 1 and want in problems[0]
 
 
+@pytest.mark.parametrize("venue, stake, want", [
+    ("binanceus", 25.0, "'binanceus' is not one of"),
+    ("kraken", 26.0, "stake_amount"),
+])
+def test_the_shipped_bar_refuses_what_the_2026_11_30_decision_left_out(monkeypatch, venue, stake, want):
+    cfg = suggest.load_config()
+    stage = guard.stage_of(cfg["live"], cfg["book"])
+    monkeypatch.setattr(guard, "GUARD_LIFTED", True)
+    assert guard.refusals("kraken", 25.0, 3, cfg["live"], stage, True, None) == []
+    problems = guard.refusals(venue, stake, 3, cfg["live"], stage, True, None)
+    assert len(problems) == 1 and want in problems[0]
+
+
+def test_the_bar_is_one_pair_on_one_venue_and_one_ceiling():
+    cfg = suggest.load_config()
+    assert (cfg["live"]["venues"], cfg["live"]["pairs"]) == (["kraken"], ["BTC/USD"])
+    # Until the watcher reads [bankroll] (tr-8 P5), Stage 1's capital is the ceiling it enforces, so the two numbers match.
+    assert cfg["bankroll"]["ceiling"] == guard.stage_of(cfg["live"], cfg["book"])["capital"]
+
+
 def test_the_live_stage_names_its_row_of_book_stages():
     cfg = suggest.load_config()
     assert guard.stage_of(cfg["live"], cfg["book"])["name"] == cfg["live"]["stage"]

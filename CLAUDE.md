@@ -31,4 +31,4 @@ Repo rules live in [docs/standards.md](docs/standards.md); the layout and comman
 
 ## Money
 
-- No real money, ever; `lab/crypto/league.py` refuses a non-dry-run or keyed config. A hub or routing line names, per leg, API or person-only (Fidelity has no money-moving API).
+- Money moves only past [the real-money bar](docs/pipeline.md#the-real-money-bar) and a human lifting `GUARD_LIFTED` by PR (`docs/live.md`); `lab/crypto/league.py` refuses a non-dry-run or keyed config. A hub or routing line names, per leg, API or person-only (Fidelity has no money-moving API).

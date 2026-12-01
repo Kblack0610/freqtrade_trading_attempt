@@ -83,6 +83,11 @@ max_pbo = 0.25
 # 2 ln(N) / SR^2, N the trial register's size and SR the annualized Sharpe of those out-of-sample days. 1 is the
 # paper's bound, a necessary condition only; N counts every trial, not independent ones, so it is the stricter side.
 min_btl_ratio = 1.0
+# Longevity (docs/pipeline.md, The real-money bar): at least this many years out of sample, and the newest this many
+# months of out-of-sample returns not negative. Set by the 2026-11-30 decision; confidence.py reads them from tr-8 P2,
+# so until that lands they gate nothing.
+min_oos_years = 3
+recent_months = 12
 # Walk-forward months: at least this many, and this share of them with a positive expectancy.
 min_folds = 6
 min_folds_positive = 0.70
@@ -132,7 +137,8 @@ anytime_alpha = 0.05
 drift_bound = 0.10
 live_return_bounds = [-0.30, 0.30]
 # The behaviour a backtest cannot give stays as a floor: this long, through a BTC fall this deep, with a real stop.
-min_live_days = 30
+# 90 days since the 2026-11-30 decision (docs/pipeline.md, The real-money bar); it was 30.
+min_live_days = 90
 min_live_btc_drop = 0.10
 min_live_stopouts = 1
 # Retire on decay, apart from the hard stop: a CUSUM over live trades against the out-of-sample low end alarms at
@@ -163,11 +169,19 @@ tbill_yield = 0.044
 kelly_fraction = 0.25
 kelly_z = 1.645
 
-# Proposed in the plan, set by the human. Paper only: lab/crypto/league.py refuses real money whatever this says.
+# One bankroll across every lane that holds money (docs/pipeline.md, The real-money bar). Set by the human 2026-11-30.
+# `ceiling` is the most at risk across crypto and event contracts together; `day_stop` is the day loss that stops entries.
+# lab/money/watcher.py reads Stage 1's `capital` for the ceiling until tr-8 P5 reads this table instead, so the two must
+# match (test_guard checks it) and `day_stop` gates nothing until then.
+[bankroll]
+ceiling = 500.0
+day_stop = 100.0
+
+# Set by the human. Paper only: lab/crypto/league.py refuses real money whatever this says.
 [[book.stages]]
 name = "Stage 1"
 capital = 500.0
-stake = 50.0
+stake = 25.0
 max_open = 3
 
 [[book.stages]]
@@ -207,10 +221,11 @@ target_min_score_days = 90
 [live]
 # What lab/crypto/live.py would run. Nothing deploys it, and its guard is on. Stake and slots come from this stage.
 stage = "Stage 1"
-# Both keep a stop on the exchange through an outage; coinbase cannot, and okx and kucoin are research venues.
-venues = ["binanceus", "kraken"]
-# Over $1M traded in 24 hours on both venues, measured 2026-11-05. Binance.US ADA was $156k and DOT $4k.
-pairs = ["BTC/USD", "ETH/USD", "SOL/USD", "XRP/USD"]
+# The first trade is one rule on Kraken spot, the bank where the USDC already sits, with a stop on the exchange through an
+# outage. Binance.US has 0% maker fees but a BTC book of about $3.6M a day against Kraken's $384M (measured 2026-11-05);
+# coinbase cannot keep a stop, and okx and kucoin are research venues.
+venues = ["kraken"]
+pairs = ["BTC/USD"]
 
 [live.order_types]
 entry = "limit"

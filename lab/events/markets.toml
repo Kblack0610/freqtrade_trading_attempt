@@ -352,8 +352,10 @@ forward = { kalshi = ["longshot", "weather", "observed"], polymarket_us = ["long
 # limited by `stake` and depth_share and not by a size nobody recorded; the same figure as [backtest] sportsbook_depth.
 unsized_depth = { polymarket_us = 1000, predictit = 1000 }
 # A forward test runs this many days from its first fill and to this many settled bets, whichever is later
-# (paper.report; plan see-my-cousing-betegin-scalable-floyd, phase 5).
-forward_days = 28
+# (paper.report; plan see-my-cousing-betegin-scalable-floyd, phase 5). 90 days is the betting floor of the 2026-11-30
+# real-money bar (docs/pipeline.md, The real-money bar); it was 28. The report reads these now, and tr-8 P4 makes the
+# family verdict read them too.
+forward_days = 90
 forward_bets = 300
 capital = 1000
 # Open positions an account may hold. At [families.longshot] stake 10 this keeps at most half of capital in open

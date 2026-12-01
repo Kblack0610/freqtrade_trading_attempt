@@ -91,7 +91,7 @@ def test_no_close_before_a_month_means_no_hold():
 def test_budget_traces_to_config():
     b = book.budget(CFG)
     one = b["stages"][0]
-    assert (one["capital"], one["at_risk"], one["day_loss"], one["hard_stop"]) == (500, 150, 15, 75)
+    assert (one["capital"], one["at_risk"], one["day_loss"], one["hard_stop"]) == (500, 75, 15, 75)
     assert b["vps_year"] == 12 * CFG["book"]["vps_per_month"]
 
 
