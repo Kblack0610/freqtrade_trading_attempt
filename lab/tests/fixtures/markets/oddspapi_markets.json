@@ -1,0 +1,6 @@
+[
+  {"marketId": 2510, "marketLength": 2, "sportId": 25, "playerProp": false, "handicap": 74.5, "period": "result", "marketType": "totals", "marketName": "Total Points", "marketNameShort": "Total", "outcomes": [{"outcomeId": 2510, "outcomeName": "Over"}, {"outcomeId": 2511, "outcomeName": "Under"}]},
+  {"marketId": 2512, "marketLength": 2, "sportId": 25, "playerProp": false, "handicap": 76.5, "period": "result", "marketType": "totals", "marketName": "Total Points", "marketNameShort": "Total", "outcomes": [{"outcomeId": 2512, "outcomeName": "Over"}, {"outcomeId": 2513, "outcomeName": "Under"}]},
+  {"marketId": 2520, "marketLength": 2, "sportId": 25, "playerProp": false, "handicap": 18.5, "period": "p1", "marketType": "totals", "marketName": "Game 1 Total Points", "marketNameShort": "G1 Total", "outcomes": [{"outcomeId": 2520, "outcomeName": "Over"}, {"outcomeId": 2521, "outcomeName": "Under"}]},
+  {"marketId": 251, "marketLength": 2, "sportId": 25, "playerProp": false, "handicap": 0.0, "period": "result", "marketType": "moneyline", "marketName": "Winner", "marketNameShort": "Winner", "outcomes": [{"outcomeId": 251, "outcomeName": "1"}, {"outcomeId": 252, "outcomeName": "2"}]}
+]

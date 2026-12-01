@@ -42,15 +42,15 @@ class Once:
     """Sends one order per market, on the first row it sees of it."""
     name, cutoff = "test-once", None
 
-    def __init__(self, side="yes", stake=10.0, limit=None, **params):
-        self.side, self.stake, self.limit, self.seen = side, stake, limit, set()
+    def __init__(self, side="yes", stake=10.0, limit=None, prob=None, **params):
+        self.side, self.stake, self.limit, self.prob, self.seen = side, stake, limit, prob, set()
         self.params = {"side": side, "stake": stake, **params}
 
     def on_book(self, row, m):
         if row.market_id in self.seen:
             return []
         self.seen.add(row.market_id)
-        return [Order(row.market_id, self.side, self.stake, self.limit)]
+        return [Order(row.market_id, self.side, self.stake, self.limit, prob=self.prob)]
 
 
 def go(b, strategy, markets=None, res=None, fee_cfg=KALSHI, **bcfg):
@@ -324,3 +324,20 @@ def test_clv_ignores_a_book_row_after_the_close_and_a_book_that_never_moved():
     fills, _, _ = go(b, Once("yes"), markets, res)
     assert backtest.clv(fills[fills["market_id"] == "a"], b, markets, res) == pytest.approx(0.10)
     assert backtest.clv(fills[fills["market_id"] == "c"], b, markets, res) is None
+
+
+def test_calibration_scores_the_rule_against_the_price_it_paid_over_resolved_fills():
+    # yes at the 0.50 ask with prob 0.7 on a, which pays, and on b, which does not; c is void and d has no prob
+    b = book(*[(m, 0, 0.48, 0.50, 1e6, 1e6) for m in "abcd"])
+    markets = {m: market(m) for m in "abcd"}
+    res = {"a": resolved("a"), "b": resolved("b", "no", 0.0), "c": resolved("c", "void", None)}
+    with_prob, _, _ = go(b[b["market_id"] != "d"], Once("yes", prob=0.7), markets, res)
+    without, _, _ = go(b[b["market_id"] == "d"], Once("yes"), markets, {**res, "d": resolved("d")})
+    c = backtest.calibration(pd.concat([with_prob, without], ignore_index=True), {**res, "d": resolved("d")})
+    assert c["prob_n"] == 2 and c["prob_mean"] == pytest.approx(0.7) and c["prob_hit"] == pytest.approx(0.5)
+    assert c["brier"] == pytest.approx((0.3 ** 2 + 0.7 ** 2) / 2)
+    assert c["brier_book"] == pytest.approx(0.25)  # the 0.50 price read as a forecast
+    no, _, _ = go(b[b["market_id"] == "b"], Once("no", prob=0.6), markets, res)
+    assert backtest.calibration(no, res)["brier"] == pytest.approx(0.4 ** 2)  # the no paid, so its 0.6 missed by 0.4
+    assert backtest.calibration(without, res) == {"prob_n": 0, "brier": None, "brier_book": None, "prob_mean": None,
+                                                  "prob_hit": None}

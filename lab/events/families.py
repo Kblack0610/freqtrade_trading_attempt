@@ -42,7 +42,7 @@ than `max_spread`.
   settled before the row and raises Lookahead on a read of any other score. The over-rate shrunk by `prior`
   games toward the no-vig fair (RefBook.fairs) is the probability; buy the over or under when it beats the best
   book by `edge` and the last five and the mean agree. Its venue needs a totals adapter writing odds.py's shape;
-  table tennis has none yet (docs/markets.md, Table tennis data).
+  table tennis's is lab/sports/oddspapi.py, not swept until its key lands (docs/markets.md, Table tennis data).
 - weather (NWS forecast): a Kalshi daily high market (a series of lab/inputs/inputs.toml nws_high, its range from the
   subtitle and its day from the event) against the station's NWS forecast high, the newest one read at or before the
   row and no older than its fresh_min (input_readings, lab/inputs/nws.py). The high is read as normal around the forecast
@@ -176,7 +176,8 @@ class Family:
             return []
         self.seen.add(row.market_id)
         edge = None if fair is None else edge_of(fair, row.bid, row.ask, side)
-        return [Order(row.market_id, side, self.params["stake"], edge=edge)]
+        prob = None if fair is None else fair if side == "yes" else 1.0 - fair
+        return [Order(row.market_id, side, self.params["stake"], edge=edge, prob=prob)]
 
 
 class Longshot(Family):

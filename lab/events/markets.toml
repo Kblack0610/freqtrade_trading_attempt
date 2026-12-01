@@ -170,6 +170,29 @@ budget_rps = 1
 retries = 4
 timeout_s = 30
 
+[venues.oddspapi]
+# Table tennis totals odds and per-game scores, read-only, through OddsPapi (lab/sports/oddspapi.py; key from
+# ODDSPAPI_KEY, rbw trader/oddspapi). Off: no recorder job sweeps it until the key is in SOPS and a probe has checked
+# coverage, history and terms (docs/markets.md, Table tennis data). Limits (read 2026-12-01,
+# https://docs.oddspapi.io/api-reference/rate-limits.md): per key, 10 requests/s on /fixtures/odds, 200 a minute on
+# every other endpoint. The free tier is 250 requests a month (secondary, 2026-11-14), the real limit here: a sweep is
+# 2 requests plus one per fixture, so max_fixtures and the cadence are the budget.
+title = "OddsPapi"
+kind = "sportsbook"
+url = "https://oddspapi.io"
+base_url = "https://v5.oddspapi.io/en"
+sport_id = 25
+# Tournament ids to read (TT Elite Series, Czech Liga Pro); empty reads every table tennis tournament. The probe fills them.
+tournaments = []
+# Bookmaker slugs asked for; empty asks for every book.
+bookmakers = []
+hours_ahead = 24
+max_fixtures = 10
+page_gap_s = 1
+budget_rps = 1
+retries = 4
+timeout_s = 30
+
 [links.rules.kalshi_game]
 # The odds_api sport key and the Kalshi game-winner series it links to.
 series = { basketball_nba = "KXNBAGAME", americanfootball_nfl = "KXNFLGAME", icehockey_nhl = "KXNHLGAME", baseball_mlb = "KXMLBGAME" }

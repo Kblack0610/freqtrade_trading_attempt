@@ -29,12 +29,13 @@ from lab.events import CONFIG
 from lab.events.kalshi import Kalshi
 from lab.events.manifold import Manifold
 from lab.sports.odds import OddsApi
+from lab.sports.oddspapi import OddsPapi
 from lab.events.polymarket import Polymarket, PolymarketUS
 from lab.events.predictit import PredictIt
 from lab.market import Quote, Venue
 from lab.core.util import s3_from_env
 
-ADAPTERS = {a.name: a for a in (Kalshi, PolymarketUS, Polymarket, PredictIt, Manifold, OddsApi)}
+ADAPTERS = {a.name: a for a in (Kalshi, PolymarketUS, Polymarket, PredictIt, Manifold, OddsApi, OddsPapi)}
 META = ("event_id", "series_id", "title", "subtitle", "market_type", "status", "open_time", "close_time")
 BOOK = ("bid", "ask", "last", "bid_size", "ask_size", "volume", "open_interest")
 SCHEMA = pa.schema([
