@@ -11,7 +11,7 @@ from lab.events import backtest, paper
 from lab.stages.recorder import load_config
 
 NOW = dt.datetime(2026, 11, 6, 12, tzinfo=dt.timezone.utc)
-BANK = {"stage": "Stage 1", "cap": 500.0, "hard_stop": 0.15}
+BANK = watcher.limits(watcher.load_config())
 BAND = {"stake": 10, "max_spread": 0.05, "hours": 24, "bands": [{"buy": "no", "lo": 0.01, "hi": 0.10}]}
 
 

@@ -49,8 +49,8 @@ def test_the_bar_is_one_pair_on_one_venue_and_one_ceiling():
     assert (cfg["live"]["venues"], cfg["live"]["pairs"]) == (["kraken"], ["BTC/USD"])
     c = cfg["confidence"]
     assert (c["min_live_days"], c["min_oos_years"], c["recent_months"]) == (90, 3, 12)
-    # Until the watcher reads [bankroll] (tr-8 P5), Stage 1's capital is the ceiling it enforces, so the two numbers match.
-    assert cfg["bankroll"]["ceiling"] == guard.stage_of(cfg["live"], cfg["book"])["capital"]
+    # The watcher enforces [bankroll] across every lane, so the live stage cannot plan more capital than it allows.
+    assert guard.stage_of(cfg["live"], cfg["book"])["capital"] <= cfg["bankroll"]["ceiling"] == 500.0
 
 
 def test_the_live_stage_names_its_row_of_book_stages():
