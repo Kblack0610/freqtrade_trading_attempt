@@ -22,7 +22,7 @@ The guard has two layers. `lab/money/guard.py` `refusals()` is the one door ever
 
 A bot with open trades also refuses to start when its strategy, params, venue, pairs or caps differ from its last start. The rules behind these checks are in `docs/operating-rules.md`.
 
-Stake, open trades and the bankroll have one home, `[[book.stages]]`, which `/book` reads too: the `[live]` stage's `capital` caps the summed capital of every money account across venues, and `lab/money/watcher.py` enforces it with `[book] hard_stop`. The keys file loads last, and the checks run after it, so it cannot raise a cap.
+What the checks hold a start to is [The real-money bar](pipeline.md#the-real-money-bar): one strategy on Kraken BTC/USD, a $25 stake with 3 open at most, and $500 total at risk. Stake, open trades and the bankroll have one home, `[[book.stages]]`, which `/book` reads too: the `[live]` stage's `capital` caps the summed capital of every money account across venues, and `lab/money/watcher.py` enforces it with `[book] hard_stop`. `[bankroll]` records the same ceiling and the $100 day stop for the watcher to read once tr-8 P5 lands. The keys file loads last, and the checks run after it, so it cannot raise a cap.
 
 ## Lifting the guard
 
@@ -37,9 +37,9 @@ This is a human decision, made in one PR, and only after a strategy reaches read
 
 - **A strategy's own stop.** `strategies` holds no stoploss, so a wide stop passes here. The Open loss gate in the score is the only limit on it.
 - **A restart.** `initial_state: stopped` means a restarted bot runs no exit logic until a human calls `/start`. Open trades keep their exchange stops and nothing else. That is the price of a killed bot staying down.
-- **A gap on Binance.US.** Its exchange stop is limit only, so a fast fall can pass through it. Kraken's limit stop has the same risk, and it also offers a market stop.
-- **The narrower pair list.** Scores come from ten pairs and `[live] pairs` holds four. Re-run the strategy on those four before funding it.
-- **Liquidity over time.** The four pairs come from one 24-hour reading on 2026-11-05. Binance.US BTC/USD traded $3.6M that day and Kraken $384M. Measure again before Stage 1.
+- **A gap on a limit stop.** Kraken's limit stop can be passed by a fast fall, and it also offers a market stop. Binance.US is out of `[live] venues`, and its stop is limit only.
+- **The narrower pair list.** Scores come from ten pairs and `[live] pairs` holds one, BTC/USD. Re-run the strategy on that pair before funding it.
+- **Liquidity over time.** BTC/USD on Kraken traded $384M in one 24-hour reading on 2026-11-05, against $3.6M on Binance.US. Measure again before Stage 1.
 
 ## Reconciliation
 

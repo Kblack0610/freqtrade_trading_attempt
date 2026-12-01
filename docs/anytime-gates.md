@@ -11,7 +11,7 @@ Two gates in `lab/crypto/confidence.py` judge a candidate by its paper (dry-run)
 | Gate | Today (`[confidence]` in `lab/crypto/suggest.toml`) | What it costs |
 |---|---|---|
 | drift | at least `min_drift_trades` = 20 matched trades, and the mean paper-minus-backtest gap inside the half width of the out-of-sample expectancy interval | about 20 trades, then a pass or fail on one fixed-sample comparison |
-| dry run | `min_live_days` = 90, `min_live_trades` = 60, BTC down `min_live_btc_drop` = 10% during the run, `min_live_stopouts` = 1 | at least 90 days for every candidate, strong or broken |
+| dry run | `min_live_days` = 90, `min_live_btc_drop` = 10% during the run, `min_live_stopouts` = 1, and no trade count since option a (the bar: [pipeline.md](pipeline.md#the-real-money-bar)) | at least 90 days for every candidate, strong or broken |
 
 `decay` (a CUSUM against the out-of-sample low end) already reads trades one at a time and stays as it is.
 
@@ -64,7 +64,7 @@ The thresholds are fixed before any paper result is read, and no result moves th
 
 ## The ask
 
-Filed as K21YCW on 2026-11-11 (task tr-176); answered a.
+Filed as K21YCW on 2026-11-11 (task tr-176); answered a. The 2026-11-30 real-money bar later raised that floor from 30 to 90 days (`min_live_days`; [pipeline.md](pipeline.md#the-real-money-bar)).
 
 - a (recommended): both sequences replace the fixed counts: drift loses `min_drift_trades`, dry run loses `min_live_days` and `min_live_trades` and gains the expectancy sequence. A floor stays: 30 days, BTC down 10% during the run and one real stop-out. Alpha 0.05 league-wide, Bonferroni over live bots. Strong candidates can pass early, broken ones fail early, and the behaviour checks a backtest cannot give remain.
 - b: early fail only. The sequences can only fail a candidate; passing still needs today's 90 days, 60 trades, fall and stop. Safest, and it saves no calendar time for a good candidate.

@@ -20,7 +20,7 @@ Sources: the table of contents on [Carver's book page](https://www.systematicmon
 | research | Measurable offline from recorded data; cannot be traded by the league |
 | needs shorts | The core of it is a short or a hedged leg: waits for a guarded short route (the US perps and CME rows in the register) |
 | needs data | Needs more history than the venues have |
-| needs scale | Only matters with real contracts, more coins or more capital than Stage 1 ($500, a $50 stake, three open trades: `[[book.stages]]` in `lab/crypto/suggest.toml`) |
+| needs scale | Only matters with real contracts, more coins or more capital than Stage 1 ($500, a $25 stake, three open trades: `[[book.stages]]` in `lab/crypto/suggest.toml`) |
 | n/a | Futures plumbing with no spot equivalent |
 
 The phases are in the trader plan for this work: P2 built the ports as the forecast family (`user_data/strategies/forecast/family.toml`, signals in `lab/forecasts.py`), P3 the carry study from recorded funding ([carry.md](carry.md)), P4 the long-short research.
