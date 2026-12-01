@@ -157,7 +157,7 @@ The human set this on 2026-11-30 (tr-8, epic tr-500), with the steer "longevity 
 
 **Caps** (`[[book.stages]]` Stage 1 and `[bankroll]`): $500 total at risk across crypto and event contracts together, $25 a bet or stake with 3 open at most, and a $100 day loss that stops entries. The stake and slots are enforced at the door today (`guard.refusals`). The cross-lane sum and the day stop are built in tr-8 P5; until then the watcher counts non-dry-run Freqtrade bots against Stage 1's `capital` and only alerts on the day loss.
 
-**Betting** (the tt_totals bar with a 90-day floor): the same shared gates, plus at least 300 settled paper bets (`forward_bets`) over at least 90 days (`forward_days`), a closing-line value (CLV) 90% interval above 0, and ROI after fees above 0. Built in tr-8 P4; until then `[paper]` feeds only the weekly report.
+**Betting** (the tt_totals bar with a 90-day floor): the same shared gates, plus at least 300 settled paper bets (`forward_bets`) over at least 90 days (`forward_days`), a closing-line value (CLV) 90% interval above 0, and ROI after fees above 0. The family verdict (`lab/events/families.py` `forward_of`, `verdict`) reads `[paper]` and `[confidence] clv_level` (0.90) and adds four `paper` gates after the lockbox; the weekly report reads the same keys.
 
 **What it admits today: nothing.** On the live database at 2026-11-30, 71 crypto strategy-venue rows were scored and 0 were ready; every betting family was net negative on paper. A score of 90 means worth a small capped experiment. It does not mean safe. With 3 years out of sample and 90 days on paper, spring 2027 is the earliest live date, and every threshold is one line of toml.
 

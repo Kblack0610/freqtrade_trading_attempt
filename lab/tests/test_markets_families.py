@@ -8,6 +8,7 @@ import pytest
 from pyarrow import fs as pafs
 
 from lab.core import grid
+from lab.crypto import suggest
 from lab import inputs
 from lab.events import backtest, families
 from lab.events.backtest import Lookahead, Market
@@ -19,6 +20,7 @@ from lab.market import Resolution
 UTC = dt.timezone.utc
 T0 = dt.datetime(2026, 11, 1, tzinfo=UTC)
 CFG = load_config()
+CCFG = suggest.load_config()["confidence"]
 BASE = {"stake": 10, "max_spread": 0.05}
 
 
@@ -272,9 +274,24 @@ def readiness(conn):
         "WHERE family = 'longshot'").fetchall()}
 
 
+def seed_paper(conn, family, venue, n, roi, clv, first=dt.datetime(2026, 6, 1, tzinfo=UTC)):
+    """One paper account per variant with n settled bets of 10 contracts at 0.5: each returns `roi` of its cost and
+    closes `clv` above its price, the first fill at `first`."""
+    for i, (variant,) in enumerate(conn.execute(
+            "SELECT DISTINCT variant FROM market_backtests WHERE family = %s", (family,)).fetchall()):
+        conn.execute("INSERT INTO paper_accounts (account, family, venue, variant, params, capital, started_at) "
+                     "VALUES (%s, %s, %s, %s, '{}', 1000, %s)", (f"a{i}", family, venue, variant, first))
+        for k in range(n):
+            t = first + dt.timedelta(days=k % 120)
+            conn.execute("INSERT INTO paper_orders (account, market_id, side, stake, sent_at, quoted_at, contracts, "
+                         "price, fee, settled_at, profit, close_mid) VALUES (%s, %s, 'yes', 5, %s, %s, 10, 0.5, 0, %s, "
+                         "%s, %s)", (f"a{i}", f"m{k}", t, t, t, 5 * roi, 0.5 + clv + (k % 5 - 2) * 0.001))
+
+
 def test_a_planted_edge_passes_the_gate_after_one_look_at_the_lockbox(conn, tmp_path):
     fs = pafs.SubTreeFileSystem(str(tmp_path), pafs.LocalFileSystem())
     walkforward_book(conn, fs, 0.97)
+    seed_paper(conn, "longshot", "kalshi", 300, 0.05, 0.02)
     assert families.main(["--family", "longshot"], fs=fs, today=TODAY) == 0
     n = len(grid.variants(CFG["families"]["longshot"]))
     rows = conn.execute("SELECT variant, start_at FROM market_backtests WHERE family = 'longshot'").fetchall()
@@ -289,6 +306,40 @@ def test_a_planted_edge_passes_the_gate_after_one_look_at_the_lockbox(conn, tmp_
     assert lockbox["pass"] and lockbox["value"] > 0
     assert families.main(["--family", "longshot"], fs=fs, today=TODAY) == 0  # stored windows are not run again
     assert conn.execute("SELECT count(*) FROM trials WHERE exchange = 'kalshi'").fetchone()[0] == trials
+
+
+def forward_gates(conn, n, roi, clv):
+    return {g["gate"]: g for g in families.verdict(
+        [], None, None, 1, {**CCFG, "min_oos_trades": 0}, 1,
+        families.forward_of([(f[1], f[2], f[3], f[4], f[5], f[6], f[7]) for f in conn.execute(
+            "SELECT 0, sent_at, settled_at, side, contracts * price + fee, profit, price, close_mid FROM paper_orders"
+        ).fetchall()], dt.datetime(2026, 11, 30, tzinfo=UTC), CFG["paper"], CCFG["clv_level"], 1))["gates"]
+            if g["gate"].startswith("paper ")}
+
+
+def test_the_betting_bar_passes_a_positive_clv_and_roi_family(conn):
+    seed_paper(conn, "longshot", "kalshi", 0, 0, 0)  # no variants yet: nothing seeded
+    conn.execute("INSERT INTO market_backtests (family, venue, variant, start_at, returns, events, daily) "
+                 "VALUES ('longshot', 'kalshi', 'v', '2026-01-01', '{}', '{}', '{}')") if False else None
+    conn.execute("INSERT INTO paper_accounts (account, family, venue, variant, params, capital, started_at) "
+                 "VALUES ('x', 'longshot', 'kalshi', 'v', '{}', 1000, '2026-06-01')")
+    for k in range(300):
+        conn.execute("INSERT INTO paper_orders (account, market_id, side, stake, sent_at, quoted_at, contracts, price, "
+                     "fee, settled_at, profit, close_mid) VALUES ('x', %s, 'yes', 5, '2026-06-01', '2026-06-01', 10, "
+                     "0.5, 0, '2026-06-02', 0.25, %s)", (f"m{k}", 0.52 + (k % 5 - 2) * 0.001))
+    gates = forward_gates(conn, 300, 0.05, 0.02)
+    assert len(gates) == 4 and all(g["pass"] for g in gates.values())
+
+
+def test_the_betting_bar_fails_a_losing_family_and_a_young_test(conn):
+    conn.execute("INSERT INTO paper_accounts (account, family, venue, variant, params, capital, started_at) "
+                 "VALUES ('x', 'longshot', 'kalshi', 'v', '{}', 1000, '2026-11-20')")
+    for k in range(299):
+        conn.execute("INSERT INTO paper_orders (account, market_id, side, stake, sent_at, quoted_at, contracts, price, "
+                     "fee, settled_at, profit, close_mid) VALUES ('x', %s, 'yes', 5, '2026-11-20', '2026-11-20', 10, "
+                     "0.5, 0, '2026-11-21', -0.25, %s)", (f"m{k}", 0.48 + (k % 5 - 2) * 0.001))
+    gates = forward_gates(conn, 299, -0.05, -0.02)
+    assert not any(g["pass"] for g in gates.values())
 
 
 def test_no_edge_fails_the_gate_and_never_reads_the_lockbox(conn, tmp_path):

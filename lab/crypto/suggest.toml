@@ -75,6 +75,8 @@ min_member_trades = 30
 min_oos_trades = 250
 # The low end of this block-bootstrap interval on out-of-sample expectancy must clear zero.
 expectancy_level = 0.95
+# The betting bar's closing-line value interval (lab/events/families.py forward_of): 90%, not expectancy_level.
+clv_level = 0.90
 # Deflated Sharpe on daily net returns, with the trial count from the register.
 min_dsr = 0.95
 # Probability of backtest overfitting on the venue. 0.5 is the convention; this is tighter on purpose.
