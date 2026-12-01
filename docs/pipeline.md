@@ -153,7 +153,7 @@ The human set this on 2026-11-30 (tr-8, epic tr-500), with the steer "longevity 
 
 **Stage 2** needs a score of at least 95, a quarter-Kelly ceiling on the lower bound of the edge (`kelly_fraction`, `docs/risk.md` in the lab project, section 4), and 90 days and 100 live trades at Stage 1. Its ask is separate.
 
-**The first trade** is one pre-registered strategy: a 200-day trend rule, spot long-only, BTC/USD on Kraken (the bank, where the USDC already sits, with a book about 100 times Binance.US's), post-only entries and the stop on the exchange. It counts as 1 trial and is not tuned (tr-8 P3). `[live]` allows `kraken` and `BTC/USD` only.
+**The first trade** is one pre-registered strategy: a 200-day trend rule, spot long-only, BTC/USD on Kraken (the bank, where the USDC already sits, with a book about 100 times Binance.US's), post-only entries and the stop on the exchange. It is `BtcTrend200` (`user_data/strategies/catalogue/`), listed in `suggest.toml` `[preregistered]`: walk-forward runs it on Kraken as well as `WF_EXCHANGES`, never tunes it, and scores its declared 200 days in every fold, so it is one parameter set in the trial register (tr-8 P3). `[live]` allows `kraken` and `BTC/USD` only.
 
 **Caps** (`[[book.stages]]` Stage 1 and `[bankroll]`): $500 total at risk across crypto and event contracts together, $25 a bet or stake with 3 open at most, and a $100 day loss that stops entries. The stake and slots are enforced at the door (`guard.refusals`). `lab/money/watcher.py` sums every money account across lanes against `[bankroll] ceiling`, and the day stop, the ceiling, the hard stop or a blind money account stops entries and cancels resting entry orders until a human clears it ([One bankroll](../README.md#watcher)).
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Weekly walk-forward test: do hyperopt's parameters hold on months it never saw?
 
-Candidates, lookahead-clean, loadable and not FreqAI, up to WF_LIMIT: the league's strategies, then the open promote and
+Candidates, lookahead-clean, loadable and not FreqAI, up to WF_LIMIT: the pre-registered strategies, the league's strategies, then the open promote and
 watch suggestions, then the best 365-day expectancy low end on each venue in turn. Each runs on every venue in
 WF_EXCHANGES whose candles for its timeframe are fully backfilled (coinbase is left out: its 2.4% round trip
 leaves nothing to tune). For every whole calendar month before the lockbox whose WF_TRAIN_DAYS training span starts on
@@ -12,7 +12,9 @@ at a span's end straddles the fold boundary, so `stats` purges it from every spa
   short of the month so no training trade is still open when the test begins (embargo);
 - the month is backtested again with the tuned parameters, and so is the training span (in sample).
 How a fold tunes (`tuning`): a strategy whose source declares no hyperopt parameter has only ROI and stoploss to
-tune, so it gets WF_EPOCHS_ROI epochs instead of WF_EPOCHS. Every fold stops after WF_EARLY_STOP epochs without a
+tune, so it gets WF_EPOCHS_ROI epochs instead of WF_EPOCHS. A strategy in suggest.toml [preregistered] is not tuned at all: each fold
+scores the parameter defaults its source declares (`declared`), its tuned month is its base, and it walks on the venues
+it lists besides WF_EXCHANGES, ahead of every other candidate. Every fold stops after WF_EARLY_STOP epochs without a
 better loss. A hyperopt still running at WF_TIMEOUT is stopped there and keeps the best epoch it saved, as an early
 stop does (`best_so_far`), with a note in its row's error, which lab/crypto/reproduce.py skips: a cut by the clock does not
 rerun the same; with none saved the fold fails. The optuna sampler is an A/B: each fold draws one of
@@ -51,6 +53,7 @@ Exits 1 when more than a tenth of the folds this shard ran failed (a shard toler
 retried next run), or on a crash.
 """
 
+import ast
 import contextlib
 import datetime as dt
 import json
@@ -137,8 +140,32 @@ def has_parameters(file: str) -> bool:
     return any(PARAMETER.search(t) for t in [text, *(f.read_text() for f in siblings if f.is_file())])
 
 
-def tuning(file: str, seed: int) -> dict:
-    """How a fold's hyperopt runs: its spaces, epochs, early stop and sampler arm."""
+def preregistered() -> dict[str, list[str]]:
+    """suggest.toml [preregistered]: the strategies run as written, never tuned, and the venues each adds."""
+    return suggest.load_config()["preregistered"]
+
+
+def venues(strategy: str) -> list[str]:
+    """WF_EXCHANGES, then the venues a pre-registered strategy adds."""
+    return [*EXCHANGES, *(v for v in preregistered().get(strategy, []) if v not in EXCHANGES)]
+
+
+def declared(file: str) -> dict:
+    """A strategy's hyperopt parameters at the defaults its source declares, by space, as a params file holds them."""
+    out: dict = {}
+    for node in ast.walk(ast.parse((analyze.REPO / file).read_text())):
+        if (isinstance(node, ast.Assign) and isinstance(node.value, ast.Call)
+                and ast.unparse(node.value.func).endswith("Parameter")):
+            kw = {k.arg: ast.literal_eval(k.value) for k in node.value.keywords if k.arg in ("space", "default")}
+            out.setdefault(kw["space"], {})[node.targets[0].id] = kw["default"]
+    return out
+
+
+def tuning(strategy: str, file: str, seed: int) -> dict:
+    """How a fold's hyperopt runs: its spaces, epochs, early stop and sampler arm. A pre-registered strategy runs
+    none ("spaces" none)."""
+    if strategy in preregistered():
+        return {"spaces": "none", "epochs": 0, "early_stop": 0, "sampler": None}
     full = has_parameters(file)
     return {"spaces": "default" if full else "roi stoploss", "epochs": EPOCHS if full else EPOCHS_ROI,
             "early_stop": EARLY_STOP, "sampler": SAMPLERS[seed % len(SAMPLERS)]}
@@ -204,7 +231,8 @@ class Cli:
         never nest, so a fold waiting for a piece holds nothing."""
         hold = hold or (lambda kind: contextlib.nullcontext())
         train_start, test_start, test_end = fold
-        tune = tuning(file, seed)
+        tune = tuning(strategy, file, seed)
+        fixed = tune["spaces"] == "none"
         t0, hyperopt_s = time.monotonic(), None
 
         def took(r: dict) -> dict:
@@ -214,46 +242,56 @@ class Cli:
 
         with tempfile.TemporaryDirectory(prefix="wf-") as d:
             strat, params_file = isolate(file, Path(d))
-            with open(strat / Path(file).name, "a") as f:
-                f.write(sampler_override(strategy, tune["sampler"]))
+            if fixed:  # pre-registered: its declared parameters in the file hyperopt would export, and no search
+                params = declared(file)
+                params_file.write_text(json.dumps({"strategy_name": strategy, "params": params, "ft_stratparam_v": 1}))
+            else:
+                with open(strat / Path(file).name, "a") as f:
+                    f.write(sampler_override(strategy, tune["sampler"]))
             with hold("native"):
                 base = self.bt.backtest(strategy, exchange, test_start, test_end, strategy_path=strat)
                 if not base["ok"]:
                     return took({"ok": False, "no_data": base.get("no_data", False), "error": f"base: {base['error']}"})
-                before = params_file.stat().st_mtime_ns if params_file.exists() else None
-                cmd = ["freqtrade", "hyperopt", "--userdir", d,
-                       *[a for p in analyze.config_files(exchange) for a in ("-c", str(p))],
-                       "--datadir", str(analyze.RESULTS / "data" / exchange), "--strategy", strategy,
-                       "--strategy-path", str(strat), "--timerange", f"{train_start:%Y%m%d}-{train_end(test_start):%Y%m%d}",
-                       "--hyperopt-loss", LOSS, "--spaces", *tune["spaces"].split(), "--ignore-missing-spaces",
-                       "-e", str(tune["epochs"]), *(["--early-stop", str(tune["early_stop"])] if tune["early_stop"] else []),
-                       "-j", "1", "--random-state", str(seed), "--min-trades", str(MIN_TRADES)]  # freqtrade refuses 0
-                h0 = time.monotonic()
-                try:
-                    p = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT)
-                except subprocess.TimeoutExpired:  # the same fold times out again on a retry: keep what it found
-                    p = None
-                finally:
-                    hyperopt_s = time.monotonic() - h0
-                note = None
-                if p is None:
-                    epochs_run, found = best_so_far(Path(d), strategy, params_file)
-                    if not found:
-                        return took({"ok": False, "error": f"hyperopt timed out after {TIMEOUT}s, {epochs_run} epochs saved, "
-                                                           f"none reaching {MIN_TRADES} training trades"})
-                    note = f"hyperopt stopped at WF_TIMEOUT ({TIMEOUT}s) after {epochs_run} epochs, tuned with the best so far"
-                elif p.returncode:  # a training span with nothing to run is no data, as a backtest's is: no retry changes it
-                    if why := analyze.nothing_to_run(p.stdout + p.stderr):
-                        return took({"ok": False, "no_data": True, "error": f"hyperopt: {why}"})
-                    return took({"ok": False, "error": f"hyperopt exit {p.returncode}: {analyze._errors(p.stdout + p.stderr)}"})
+                if fixed:
+                    out = {"ok": True, "error": None, "base": stats(base), "params": params, "epochs_run": 0,
+                           "tuned": stats(base)}
                 else:
-                    stopped = EARLY_STOPPED.search(p.stdout + p.stderr)
-                    epochs_run = int(stopped.group(1)) if stopped else tune["epochs"]
-                out = {"ok": True, "error": note, "base": stats(base), "params": None, "epochs_run": epochs_run}
-                if not params_file.exists() or params_file.stat().st_mtime_ns == before:
-                    return took({**out, "error": f"no hyperopt epoch reached {MIN_TRADES} training trades"})
-                out["params"] = json.loads(params_file.read_text())["params"]
+                    before = params_file.stat().st_mtime_ns if params_file.exists() else None
+                    cmd = ["freqtrade", "hyperopt", "--userdir", d,
+                           *[a for p in analyze.config_files(exchange) for a in ("-c", str(p))],
+                           "--datadir", str(analyze.RESULTS / "data" / exchange), "--strategy", strategy,
+                           "--strategy-path", str(strat), "--timerange", f"{train_start:%Y%m%d}-{train_end(test_start):%Y%m%d}",
+                           "--hyperopt-loss", LOSS, "--spaces", *tune["spaces"].split(), "--ignore-missing-spaces",
+                           "-e", str(tune["epochs"]), *(["--early-stop", str(tune["early_stop"])] if tune["early_stop"] else []),
+                           "-j", "1", "--random-state", str(seed), "--min-trades", str(MIN_TRADES)]  # freqtrade refuses 0
+                    h0 = time.monotonic()
+                    try:
+                        p = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT)
+                    except subprocess.TimeoutExpired:  # the same fold times out again on a retry: keep what it found
+                        p = None
+                    finally:
+                        hyperopt_s = time.monotonic() - h0
+                    note = None
+                    if p is None:
+                        epochs_run, found = best_so_far(Path(d), strategy, params_file)
+                        if not found:
+                            return took({"ok": False, "error": f"hyperopt timed out after {TIMEOUT}s, {epochs_run} epochs saved, "
+                                                               f"none reaching {MIN_TRADES} training trades"})
+                        note = f"hyperopt stopped at WF_TIMEOUT ({TIMEOUT}s) after {epochs_run} epochs, tuned with the best so far"
+                    elif p.returncode:  # a training span with nothing to run is no data, as a backtest's is: no retry changes it
+                        if why := analyze.nothing_to_run(p.stdout + p.stderr):
+                            return took({"ok": False, "no_data": True, "error": f"hyperopt: {why}"})
+                        return took({"ok": False, "error": f"hyperopt exit {p.returncode}: {analyze._errors(p.stdout + p.stderr)}"})
+                    else:
+                        stopped = EARLY_STOPPED.search(p.stdout + p.stderr)
+                        epochs_run = int(stopped.group(1)) if stopped else tune["epochs"]
+                    out = {"ok": True, "error": note, "base": stats(base), "params": None, "epochs_run": epochs_run}
+                    if not params_file.exists() or params_file.stat().st_mtime_ns == before:
+                        return took({**out, "error": f"no hyperopt epoch reached {MIN_TRADES} training trades"})
+                    out["params"] = json.loads(params_file.read_text())["params"]
                 for side, (a, b) in (("tuned", (test_start, test_end)), ("is", (train_start, train_end(test_start)))):
+                    if side in out:  # a pre-registered fold's tuned month is its base
+                        continue
                     r = self.bt.backtest(strategy, exchange, a, b, strategy_path=strat)
                     if not r["ok"]:
                         return took({"ok": False, "no_data": r.get("no_data", False), "error": f"{side}: {r['error']}"})
@@ -306,8 +344,13 @@ def best_so_far(userdir: Path, strategy: str, params_file: Path) -> tuple[int, b
 
 
 def candidates(conn) -> list[dict]:
-    """League strategies first, then promote and watch suggestions by score, then each venue's best 365-day
-    expectancy low end, one venue after another; loadable and lookahead-clean."""
+    """The pre-registered strategies, then league strategies, then promote and watch suggestions by score, then each
+    venue's best 365-day expectancy low end, one venue after another; loadable and lookahead-clean."""
+    fixed = conn.execute("""
+        SELECT s.name, s.file, s.file_hash, s.timeframe FROM strategies s
+        WHERE s.name = ANY(%s) AND s.load_error IS NULL
+          AND NOT EXISTS (SELECT 1 FROM bias_checks c WHERE c.strategy = s.name AND c.kind = 'lookahead' AND c.has_bias)
+        ORDER BY 1""", (list(preregistered()),)).fetchall()
     rows = conn.execute("""
         WITH best AS (
             SELECT strategy, min(rn) AS rn, max(expectancy_lo) AS lo FROM (
@@ -328,7 +371,8 @@ def candidates(conn) -> list[dict]:
           AND NOT EXISTS (SELECT 1 FROM bias_checks c WHERE c.strategy = s.name AND c.kind = 'lookahead' AND c.has_bias)
         GROUP BY 1, 2, 3, 4 ORDER BY 5, 6 DESC NULLS LAST, 7 NULLS LAST, 8 DESC NULLS LAST, 1""",
         (EXCHANGES,)).fetchall()
-    out = [{"name": n, "file": f, "file_hash": h, "timeframe": tf} for n, f, h, tf, *_ in rows
+    out = [{"name": n, "file": f, "file_hash": h, "timeframe": tf}
+           for n, f, h, tf, *_ in [*fixed, *(r for r in rows if r[0] not in {x[0] for x in fixed})]
            if (not ONLY or n in ONLY) and not analyze.freqai_fragment(f)]
     return out[:LIMIT]
 
@@ -342,7 +386,7 @@ def plan(conn, found: list[dict], first: dict, today: dt.date, ft_version: str) 
     lockbox = suggest.load_config()["lockbox"]["start"]
     days: dict[tuple[str, str], dict] = {}
     for s in found:
-        for ex in EXCHANGES:
+        for ex in venues(s["name"]):
             if analyze.shard_of(s["name"], ex, SHARDS) != SHARD:
                 continue
             since = first.get((ex, s["timeframe"]))
@@ -352,7 +396,7 @@ def plan(conn, found: list[dict], first: dict, today: dt.date, ft_version: str) 
             for fold in folds(today, lockbox=lockbox, since=since.date()):
                 candles = fold_candles(ex, s["timeframe"], fold, days)
                 seed = metrics.seed_of(s["name"], ex, fold[1])
-                tune = tuning(s["file"], seed)
+                tune = tuning(s["name"], s["file"], seed)
                 key = fold_key(s["file_hash"], ex, fold, ft_version, candles, tune)
                 prior = done.get((s["name"], ex, fold[1]))
                 if prior and prior[0] == key and (prior[1] or prior[2] >= MAX_ATTEMPTS):
@@ -512,12 +556,12 @@ def replay_plan(conn, pairs: set[tuple], ft_version: str) -> list[dict]:
     out = []
     for (name, ex, train_start, fold_start, test_end, key, params, stored, file, file_hash,
          timeframe) in conn.execute(REPLAYS, (suggest.load_config()["lockbox"]["start"],)):
-        if ((name, ex) not in pairs or ex not in EXCHANGES or (ONLY and name not in ONLY)
+        if ((name, ex) not in pairs or ex not in venues(name) or (ONLY and name not in ONLY)
                 or analyze.shard_of(name, ex, SHARDS) != SHARD or stored.get("_settings") != settings
                 or set(robustness.plan(c, params, REPLAY_KINDS)) <= set(stored)):
             continue
         fold = (train_start, fold_start, test_end)
-        tune = tuning(file, metrics.seed_of(name, ex, fold_start))
+        tune = tuning(name, file, metrics.seed_of(name, ex, fold_start))
         if fold_key(file_hash, ex, fold, ft_version, fold_candles(ex, timeframe, fold, days), tune) == key:
             out.append({"name": name, "exchange": ex, "file": file, "timeframe": timeframe, "fold": fold,
                         "key": key, "params": params})
