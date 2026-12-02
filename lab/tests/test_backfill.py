@@ -4,8 +4,10 @@ import json
 import zipfile
 from pathlib import Path
 
+import ccxt
 import pandas as pd
 import pytest
+from freqtrade.exchange.common import API_RETRY_COUNT, calculate_backoff
 
 from lab.crypto import archive, backfill
 
@@ -454,3 +456,55 @@ def test_a_halted_market_is_a_gap_and_a_quiet_one_is_kept(conn, lab):
     assert (rows, gaps, missing) == (len(days) - 10, 1, 10)
     left = pd.read_feather(backfill.series_file("binanceus", "BTC/USD", "1d"))
     assert (left["volume"] == 0).sum() == 2, "a quiet run under HALT_DAYS stays"
+
+
+class FlakyClient:
+    """A ccxt exchange whose fetch_ohlcv raises each of errors in turn, then returns rows."""
+
+    def __init__(self, *errors):
+        self.errors = list(errors)
+        self.fetches = 0
+
+    def fetch_ohlcv(self, pair, timeframe):
+        self.fetches += 1
+        if self.errors:
+            raise self.errors.pop(0)
+        return [[0, 1.0, 1.0, 1.0, 1.0, 1.0]]
+
+
+def flaky_cli(*errors) -> tuple[backfill.Cli, FlakyClient, list[int]]:
+    waits: list[int] = []
+    cli = backfill.Cli(sleep=waits.append)
+    cli._ccxt["kraken"] = client = FlakyClient(*errors)
+    return cli, client, waits
+
+
+def backoffs(n: int) -> list[int]:
+    """The first n waits freqtrade's backoff gives, growing with each retry."""
+    return [calculate_backoff(left - 1, API_RETRY_COUNT) for left in range(API_RETRY_COUNT, 0, -1)][:n]
+
+
+def test_recent_rides_out_a_network_timeout():
+    cli, client, waits = flaky_cli(ccxt.RequestTimeout("kraken GET"), ccxt.DDoSProtection("429"))
+    assert cli.recent("kraken", "ETH/USD", "4h") == [[0, 1.0, 1.0, 1.0, 1.0, 1.0]]
+    assert (client.fetches, waits) == (3, backoffs(2))
+    assert waits == sorted(set(waits)), "each wait longer than the last"
+
+
+def test_recent_raises_once_every_retry_failed_then_tries_the_exchange_once():
+    cli, client, waits = flaky_cli(*[ccxt.RequestTimeout("kraken GET")] * (API_RETRY_COUNT + 2))
+    with pytest.raises(ccxt.RequestTimeout):
+        cli.recent("kraken", "ETH/USD", "4h")
+    assert (client.fetches, waits) == (API_RETRY_COUNT + 1, backoffs(API_RETRY_COUNT))
+    with pytest.raises(ccxt.RequestTimeout):
+        cli.recent("kraken", "BTC/USD", "4h")
+    assert (client.fetches, len(waits)) == (API_RETRY_COUNT + 2, API_RETRY_COUNT), "a down exchange: no backoff per series"
+    assert cli.recent("kraken", "SOL/USD", "4h"), "and a fetch that answers still counts"
+
+
+def test_recent_does_not_retry_an_error_a_retry_cannot_fix():
+    cli, client, waits = flaky_cli(ccxt.BadSymbol("kraken does not have market symbol XYZ/USD"))
+    with pytest.raises(ccxt.BadSymbol):
+        cli.recent("kraken", "XYZ/USD", "4h")
+    assert (client.fetches, waits) == (1, [])
+    assert cli.recent("kraken", "BTC/USD", "4h") and not cli._down, "a bad symbol does not mark the exchange down"

@@ -44,6 +44,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -56,6 +57,7 @@ from freqtrade.data.converter import clean_ohlcv_dataframe, ohlcv_to_dataframe
 from freqtrade.data.history.datahandlers.featherdatahandler import FeatherDataHandler
 from freqtrade.enums import CandleType
 from freqtrade.exchange import timeframe_to_seconds
+from freqtrade.exchange.common import API_RETRY_COUNT, calculate_backoff
 from freqtrade.misc import pair_to_filename
 
 from lab.crypto import archive
@@ -92,8 +94,10 @@ def datadir(exchange: str) -> Path:
 class Cli:
     """The real thing: one freqtrade process per download, ccxt for the newest candles."""
 
-    def __init__(self):
+    def __init__(self, sleep=time.sleep):
         self._ccxt: dict[str, ccxt.Exchange] = {}  # one per exchange, each used only by its own thread
+        self._sleep = sleep
+        self._down: set[str] = set()  # exchanges whose fetch ran out of retries this run
 
     def _base(self, exchange: str) -> list[str]:
         ud = REPO / "user_data"
@@ -121,8 +125,25 @@ class Cli:
         return list(self._client(exchange).timeframes or {})
 
     def recent(self, exchange: str, pair: str, timeframe: str) -> list[list]:
-        """The newest candles the exchange serves, as ccxt [ms, open, high, low, close, volume] rows."""
-        return self._client(exchange).fetch_ohlcv(pair, timeframe)
+        """The newest candles the exchange serves, as ccxt [ms, open, high, low, close, volume] rows.
+
+        A network error (timeout, rate limit, exchange down) is retried API_RETRY_COUNT times, waiting
+        freqtrade's calculate_backoff before each retry, so one Kraken timeout no longer fails the hourly job
+        (ar-6380). Any other error raises at once. Once one fetch has run out of retries the exchange counts as
+        down for the rest of the run: later series get one try each, so an outage costs one backoff, not one per series."""
+        retries = 0 if exchange in self._down else API_RETRY_COUNT
+        for left in range(retries, -1, -1):
+            try:
+                return self._client(exchange).fetch_ohlcv(pair, timeframe)
+            except ccxt.NetworkError as e:
+                if not left:
+                    if retries:
+                        self._down.add(exchange)
+                    raise
+                wait = calculate_backoff(left - 1, API_RETRY_COUNT)
+                print(f"backfill: {exchange}: {pair} {timeframe}: {type(e).__name__}: {e}; retry in {wait}s, "
+                      f"{left} left", flush=True)
+                self._sleep(wait)
 
     def archive(self, exchange: str) -> zipfile.ZipFile | None:
         return zipfile.ZipFile(archive.RangeFile(archive.FULL)) if exchange == "kraken" else None
