@@ -424,6 +424,11 @@ def test_book_sets_a_strategy_beside_hold(conn, signed_in):
                          "0.25, 0.3, 5000, 12)", (basis, months, mid))
     body = signed_in[1].get("/book").text
     assert "Alpha" in body and "31%" in body and "12%" in body and "Not enough evidence" not in body
+    assert "Quarter-Kelly ceiling: unknown" in body
+    # 0.3 a year over 9 years at basket sigma 0.220605: 0.919699 of Stage 1's $500 (test_book's hand-computed case).
+    conn.execute("INSERT INTO book_edge (strategy, exchange, mu, years, sigma) VALUES ('Alpha', 'binanceus', 0.3, 9, 0.220605)")
+    body = signed_in[1].get("/book").text
+    assert "<td class=\"n\">$459</td>" in body and "from Alpha on binanceus" in body and "30.0% a year over 9.0 years" in body
     for needle in ("24% / 9%", "T-bills at 4.4%", "USDT", "No mixture yet"):
         assert needle in body, needle
     conn.execute("INSERT INTO mixtures (variant, name, spec, weighting, gated, baseline, sleeves, months, days, annual, lo, hi, "

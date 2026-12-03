@@ -39,6 +39,7 @@ SELECT w.strategy, w.exchange, min(w.fold_start), max(w.test_end)
 FROM walkforward w JOIN ({readiness.CRYPTO_ROWS}) c USING (strategy, exchange)
 WHERE c.score IS NOT NULL AND w.ok AND w.params IS NOT NULL AND w.test_end <= %s GROUP BY 1, 2
 """
+EDGE_COLS = ["strategy", "exchange", "mu", "years", "sigma"]
 DAILY = "SELECT strategy, exchange, day, ret FROM walkforward_daily WHERE variant = 'tuned' AND day < %s ORDER BY 1, 2, 3"
 
 
@@ -214,6 +215,22 @@ def basket_sigma(closes: pd.DataFrame) -> float:
     return float(daily.std() * math.sqrt(DAYS_PER_YEAR))
 
 
+def basket_closes(cfg: dict) -> pd.DataFrame:
+    """[book] kelly_basket's daily closes from the lab data, one column a coin; a coin with no file is left out."""
+    from lab.crypto import analyze  # analyze runs book as a step, so a top-level import would be circular
+
+    got = {coin: analyze.daily_close(coin) for coin in cfg["book"]["kelly_basket"]}
+    return pd.DataFrame({coin: c for coin, c in got.items() if not c.empty})
+
+
+def edge_rows(folds: dict, sigma: float, cfg: dict) -> list[dict]:
+    """Per scored strategy, what its Kelly ceiling rests on: mu, the annual edge, 12 x the mean tuned monthly return;
+    years, the record behind it, its fold months / 12; sigma, the basket's, None when it cannot be measured."""
+    sigma = sigma if math.isfinite(sigma) and sigma > 0 else None
+    return [{"strategy": s, "exchange": e, "mu": 12 * sum(x[2] for x in f) / len(f), "years": len(f) / 12, "sigma": sigma}
+            for (s, e), f in folds.items() if len(f) >= cfg["confidence"]["min_folds"]]
+
+
 def kelly_ceiling(capital: float, mu: float, sigma: float, years: float, cfg: dict) -> float:
     """The most a stage may hold in open trades: [book] kelly_fraction of continuous Kelly, mu / sigma^2, on the
     lower bound of the edge, mu - z sigma / sqrt(T). Zero until T > (z / Sharpe)^2; never above capital."""
@@ -242,7 +259,8 @@ def budget(cfg: dict, mu: float | None = None, sigma: float | None = None, years
     return {"stages": stages, "vps_year": vps, "cpa_once": c["cpa_once"]}
 
 
-def run(conn, cfg: dict | None = None) -> dict:
+def run(conn, cfg: dict | None = None, closes: pd.DataFrame | None = None) -> dict:
+    """closes: the basket's daily closes, one column a coin; read from the lab data when None."""
     cfg = cfg or suggest.load_config()
     folds: dict = {}
     for s, e, start, end, profit in conn.execute(FOLDS, (cfg["lockbox"]["start"],)):
@@ -257,16 +275,21 @@ def run(conn, cfg: dict | None = None) -> dict:
     for s, e, day, ret in conn.execute(DAILY, box):
         daily.setdefault((s, e), {})[day] = ret
     limits = day_rows(spans, {k: pd.Series(v) for k, v in daily.items()}, cfg)
+    basket = basket_closes(cfg) if closes is None else closes
+    edges = edge_rows(folds, basket_sigma(basket) if len(basket) > 2 else math.nan, cfg)
     with conn.transaction():
         conn.execute("DELETE FROM book")
         conn.execute("DELETE FROM book_stops")
         conn.execute("DELETE FROM book_days")
+        conn.execute("DELETE FROM book_edge")
         with conn.cursor() as cur:
             cur.executemany(f"INSERT INTO book ({', '.join(COLS)}) VALUES ({', '.join(f'%({k})s' for k in COLS)})", out)
             cur.executemany(f"INSERT INTO book_stops ({', '.join(STOP_COLS)}) VALUES ({', '.join(f'%({k})s' for k in STOP_COLS)})",
                             stops)
             cur.executemany(f"INSERT INTO book_days ({', '.join(DAY_COLS)}) VALUES ({', '.join(f'%({k})s' for k in DAY_COLS)})",
                             limits)
+            cur.executemany(f"INSERT INTO book_edge ({', '.join(EDGE_COLS)}) VALUES ({', '.join(f'%({k})s' for k in EDGE_COLS)})",
+                            edges)
     return {"book": len({(r["strategy"], r["exchange"]) for r in out})}
 
 
