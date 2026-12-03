@@ -59,6 +59,13 @@ def test_an_overlay_outside_the_allowed_settings_is_refused(tmp_path, params):
             variants.load(tmp_path / "v.toml")
 
 
+def test_two_overlays_sharing_an_id_are_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(variants, "variant_of", lambda params: "0" * 32)
+    (tmp_path / "v.toml").write_text("[overlays.two]\nmax_open_trades = [1, 5]\n")
+    with pytest.raises(ValueError, match="share the id"):
+        variants.load(tmp_path / "v.toml")
+
+
 def test_pairs_takes_the_first_of_the_whitelist_in_its_order():
     wl = ["BTC/USD", "ETH/USD", "SOL/USD", "XRP/USD"]
     assert variants.config({"pairs": 2, "max_open_trades": 1}, wl) == {"max_open_trades": 1,

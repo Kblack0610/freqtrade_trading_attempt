@@ -35,14 +35,15 @@ def check(params: dict) -> None:
 
 def load(path: Path | None = None) -> tuple[dict[str, dict], dict]:
     """(id -> {"group", "params"} in file order, [sweep]). An overlay two groups expand to is kept once, under the
-    first; one that sets nothing is the base and is dropped."""
+    first; one that sets nothing is the base and is dropped. Two different overlays whose ids collide are refused."""
     cfg = tomllib.loads((path or PATH).read_text())
     out: dict[str, dict] = {}
     for group, grid in cfg.get("overlays", {}).items():
         for params in variants(grid):
             check(params)
-            if params:
-                out.setdefault(variant_of(params)[:8], {"group": group, "params": params})
+            oid = variant_of(params)[:8]
+            if params and out.setdefault(oid, {"group": group, "params": params})["params"] != params:
+                raise ValueError(f"overlays {out[oid]['params']} and {params} share the id {oid}: change one")
     return out, cfg.get("sweep", {})
 
 

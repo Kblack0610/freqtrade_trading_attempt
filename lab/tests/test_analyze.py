@@ -266,6 +266,12 @@ FT_REFUSALS = [  # freqtrade 2026.10's output and exit code for each, from the 2
     (LOG + "No data found. Terminating.", 2, analyze.NO_DATA),
     (LOG + "ValueError: Informative dataframe for (ETH/BTC, 1h, spot) is empty. Can't populate informative indicators.", 1,
      "ValueError: Informative dataframe for (ETH/BTC, 1h, spot) is empty."),
+    # a timeframe overlay coarser than an informative timeframe: the messages in freqtrade 2026.10's strategy_helper.py
+    # and interface.py, not yet seen in a run
+    (LOG + "ValueError: Tried to merge a faster timeframe to a slower timeframe. This would create new rows", 1,
+     "Tried to merge a faster timeframe to a slower timeframe."),
+    (LOG + "Informative timeframe must be equal or higher than strategy timeframe!", 2,
+     "Informative timeframe must be equal or higher than strategy timeframe!"),
 ]
 
 

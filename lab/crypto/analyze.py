@@ -318,9 +318,10 @@ def pair_part(exchange: str) -> list:
 
 
 def chunk_key(file_hash: str, exchange: str, start: dt.date, end: dt.date, ft_version: str, candles: str,
-              overlay: dict | None = None) -> str:
-    """overlay is overlay_config()'s; an as-is chunk leaves it out, so its key is the one stored before overlays."""
-    parts = [file_hash, config_digest(exchange), ft_version, exchange, str(start), str(end), candles]
+              overlay: dict | None = None, digest: str | None = None) -> str:
+    """overlay is overlay_config()'s; an as-is chunk leaves it out, so its key is the one stored before overlays.
+    digest is config_digest(exchange), for a caller keying many chunks of one venue."""
+    parts = [file_hash, digest or config_digest(exchange), ft_version, exchange, str(start), str(end), candles]
     return sha256(json.dumps(parts + ([overlay] if overlay else []) + pair_part(exchange), sort_keys=True).encode())
 
 
@@ -412,6 +413,11 @@ NO_CANDLES_LEFT = "no candles left after the strategy's warm-up"
 WARMUP_REFUSED = re.compile(r"This strategy requires \d+ candles to start, which is more than \(\d+ candles\) the amount")
 
 
+# a timeframe overlay coarser than an informative timeframe the strategy merges: freqtrade refuses it on every chunk
+INFORMATIVE_FASTER = re.compile(r"Tried to merge a faster timeframe to a slower timeframe\.|"
+                                r"Informative timeframe must be equal or higher than strategy timeframe!")
+
+
 # an informative pair with no candles in the chunk's window: Kraken serves ~720 candles, so its older years (and a
 # venue's pre-listing years) hold none; the 2026-11-28 analysis failed 26 multi_tf chunks on it
 INFORMATIVE_EMPTY = re.compile(r"ValueError: Informative dataframe for \([^)]*\) is empty\.")
@@ -419,14 +425,15 @@ INFORMATIVE_EMPTY = re.compile(r"ValueError: Informative dataframe for \([^)]*\)
 
 def nothing_to_run(out: str) -> str | None:
     """Why a failed freqtrade backtest had nothing to run, when no retry changes it, else None: no candles in the
-    period, none left once the warm-up is taken from the data's start, an informative pair with no candles in the window, or a warm-up longer than the one OHLCV call a
+    period, none left once the warm-up is taken from the data's start, an informative pair with no candles in the window, an
+    informative timeframe finer than the one a timeframe overlay runs the strategy on, or a warm-up longer than the one OHLCV call a
     history-less venue serves, which freqtrade refuses before it loads any data. Each is freqtrade's whole message,
     since a crash can follow a per-pair "No data found for (pair, ...)" warning."""
     if "No data found. Terminating." in out:
         return NO_DATA
     if "No data left after adjusting for startup candles." in out:
         return NO_CANDLES_LEFT
-    if m := INFORMATIVE_EMPTY.search(out):
+    if m := INFORMATIVE_EMPTY.search(out) or INFORMATIVE_FASTER.search(out):
         return m.group(0)
     return _errors(out) if WARMUP_REFUSED.search(out) else None
 
@@ -736,7 +743,7 @@ def plan(conn, found: list[dict], first: dict, today: dt.date, ft_version: str, 
             if ml and not ml_venue(ex):
                 skipped.append(f"{s['name']} on {ex}: FreqAI needs OHLCV history this venue's API lacks")
                 continue
-            unfilled = set()
+            unfilled, digest = set(), config_digest(ex)
             for oid, o in [("", None), *([] if ml or (s["name"], ex) not in scored else (overlays or {}).items())]:
                 if oid and o["params"].get("timeframe") == s["timeframe"]:
                     continue
@@ -749,10 +756,12 @@ def plan(conn, found: list[dict], first: dict, today: dt.date, ft_version: str, 
                     continue
                 if (ex, tf) not in digests:
                     digests[ex, tf] = candle_digests(ex, tf, "chunk", today)
+                cfg = None if ml else overlay_config(ex, o and o["params"])  # the same for every chunk of the series
                 for start, end in (ml_chunks if ml else chunks)(tf_since.date(), today):
-                    cfg = chunk_config(s, ex, start, o and o["params"])
+                    if ml:
+                        cfg = chunk_config(s, ex, start)
                     candles = digests[ex, tf].get(digest_key(start, today), "")
-                    key = chunk_key(s["file_hash"], ex, start, end, ft_version, candles, cfg)
+                    key = chunk_key(s["file_hash"], ex, start, end, ft_version, candles, cfg, digest)
                     prior = done.get((s["name"], ex, oid, start))
                     if prior and prior[0] == key and (prior[1] or prior[2] >= MAX_ATTEMPTS):
                         cached += 1
