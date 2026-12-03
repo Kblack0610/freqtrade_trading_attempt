@@ -1051,6 +1051,24 @@ def test_an_unknown_trade_is_404_not_an_empty_page(conn, signed_in, path):
     assert signed_in[1].get(path).status_code == 404
 
 
+@pytest.mark.parametrize("path,back", [("/bots/nobody", '<a href="/">Back to Overview</a>'),
+                                       ("/trades/paper/999", '<a href="/">Back to Overview</a>'),
+                                       ("/strategies/Nope", '<a href="/strategies">Back to Strategies</a>'),
+                                       ("/runs/99", '<a href="/runs">Back to Runs</a>')])
+def test_a_missing_record_is_a_site_page_with_a_way_back(conn, signed_in, path, back):
+    r = signed_in[1].get(path)
+    assert r.status_code == 404 and r.headers["content-type"].startswith("text/html")
+    assert back in r.text and 'class="kb-nav"' in r.text and '{"detail"' not in r.text
+
+
+def test_a_missing_record_signed_out_or_polled_is_no_page(conn, signed_in):
+    _, client = signed_in
+    polled = client.get("/runs/99", headers={"HX-Request": "true"})
+    assert polled.status_code == 404 and "kb-nav" not in polled.text
+    client.cookies.clear()
+    assert client.get("/runs/99", follow_redirects=False).headers["location"] == "/login"
+
+
 def test_today_counts_the_days_orders_fills_and_what_did_not_trade(conn, signed_in):
     day = dt.datetime(2026, 1, 5, 12, tzinfo=dt.timezone.utc)
     seed(conn)
