@@ -56,6 +56,12 @@ dl.card dd { margin: 0; }
 pre { margin: 0; padding: 0.5rem 0.75rem; overflow-x: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; font-size: 0.85rem; }
 code { font-size: 0.9em; }
 
+/* Venues (/accounts): Money and To connect wrap to two lines, each check is one cut line; full text in title. */
+#venues td { vertical-align: top; }
+#venues td:not(:first-child) { white-space: normal; }
+#venues td:nth-child(2), #venues td:nth-child(5) { min-width: 10rem; }
+#venues .c1 { max-width: 40ch; }
+
 #research-setups { overflow-wrap: anywhere; }
 #research-setups [hidden] { display: none; }
 #saved-setups caption { text-align: left; padding: 0.5rem 0.75rem; }
