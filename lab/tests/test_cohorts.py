@@ -1,3 +1,4 @@
+import base64
 import datetime as dt
 import importlib.util
 import pathlib
@@ -99,6 +100,37 @@ def test_a_cohort_already_in_the_roster_is_never_reseeded_or_resized():
     roster, sts = cohort_roster.seed(ROSTER, STS, "aggressive", LINES)
     assert cohort_roster.seed(roster, sts, "aggressive", LINES + ["agg-okx-b okx B aggressive base"]) is None
     assert cohort_roster.seed(ROSTER, STS, "aggressive", []) is None
+
+
+def _forgejo(last):
+    """A fake bump_home_config.call over the roster files, answering the branch's last PR with last."""
+    writes = []
+
+    def call(method, path, body=None, ok_404=False):
+        if method != "GET":
+            writes.append((method, path))
+            return {"html_url": "pr-url"}
+        if "/contents/" in path:
+            text = ROSTER if cohort_roster.ROSTER in path else STS
+            return {"content": base64.b64encode(text.encode()).decode(), "sha": "x"}
+        if "/pulls/" in path:
+            return last
+        return None
+    return call, writes
+
+
+@pytest.mark.parametrize("last, opens", [(None, True), ({"state": "open", "html_url": "u"}, False),
+                                         ({"state": "closed", "merged": False, "html_url": "u"}, False),
+                                         ({"state": "closed", "merged": True, "html_url": "u"}, True)])
+def test_the_daily_run_opens_one_pr_and_never_reopens_a_declined_one(monkeypatch, capsys, last, opens):
+    call, writes = _forgejo(last)
+    monkeypatch.setattr(cohort_roster, "call", call)
+    monkeypatch.setattr(cohort_roster, "picks", lambda cohort: LINES)
+    monkeypatch.delenv("DRY_RUN", raising=False)
+    assert cohort_roster.main(["aggressive"]) == 0
+    assert [m for m, _ in writes] == (["POST", "POST"] if opens else [])
+    if last and last["state"] == "closed" and not last["merged"]:
+        assert capsys.readouterr().out.startswith("declined:")
 
 
 def test_a_statefulset_out_of_step_with_the_roster_is_refused():
