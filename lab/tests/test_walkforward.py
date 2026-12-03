@@ -240,6 +240,7 @@ def test_a_venue_whose_markets_fail_is_skipped_not_rerun(wlab, monkeypatch):
     monkeypatch.setattr(wf, "ONLY", {"Live"})
     assert wf.main(FakeRunner(), TODAY) == 0
     monkeypatch.setattr(analyze, "_load_dropped", lambda ex: (_ for _ in ()).throw(ConnectionError("down")))
+    monkeypatch.setattr(analyze, "_dropped", {})  # the next night's process
     runner = FakeRunner()
     assert wf.main(runner, TODAY) == 0 and runner.calls == []
     raw = wlab.execute("SELECT raw FROM runs WHERE kind = 'walkforward' ORDER BY id DESC LIMIT 1").fetchone()[0]
