@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Run {{ run.name }}{% endblock %}
 {% block body %}
-<h1>Analysis run {{ run.name }}</h1>
+{% from "_head.html" import page_head %}
+{{ page_head("Analysis run " ~ run.name) }}
 <p class="{{ 'up' if run.ok else ('down' if run.finished_at else 'muted') }}">{{ "ok" if run.ok else ("failed" if run.finished_at else "running") }}{% if run.took %}, took {{ (run.took.total_seconds() / 60) | num(0, " min") }}{% endif %}{% if run.raw.error %}: {{ run.raw.error }}{% endif %}</p>
 
 <section class="tiles">

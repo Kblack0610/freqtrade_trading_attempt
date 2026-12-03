@@ -3,7 +3,8 @@
 {% macro band(b) %}{% if b %}{{ b.p5 | pct(0) }} / <span class="{{ b.p50 | tone }}">{{ b.p50 | pct(0) }}</span> / {{ b.p95 | pct(0) }}{% else %}<span class="muted">not enough months</span>{% endif %}{% endmacro %}
 {% macro taxed(s, h) %}{{ s.after_tax | pct(0) if s else "-" }} / {{ h.after_tax | pct(0) if h else "-" }}{% endmacro %}
 {% block body %}
-<h1>Strategy book</h1>
+{% from "_head.html" import page_head %}
+{{ page_head("Strategy book") }}
 {% if survivors %}
 <p class="alert"><strong>Survivors only.</strong> {{ survivors | join(", ") }} {{ "is" if survivors | length == 1 else "are" }} tested on pairs picked from what is liquid today, so a coin that traded well in the early years and has since died is missing. Read every number for {{ "that venue" if survivors | length == 1 else "those venues" }} as an upper bound, and trust a strategy more where it also holds on a venue not marked here.{% for ex, u in survivors.items() %}{% if u.recorded %} {{ ex }}: {{ u.pairs }} pairs, volume floor ${{ "%.0f" | format(u.min_volume / 1e6) }}M a day, picked {{ u.as_of }}.{% else %} {{ ex }}: no pick record, {{ u.pairs }} pairs.{% endif %}{% endfor %}</p>
 {% endif %}

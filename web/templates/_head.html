@@ -1,0 +1,4 @@
+{# A page's head (ui.md rule 7): the title left, the one primary action right. Mirrors web-kit kbUi.pageHead. #}
+{% macro page_head(title, action="") -%}
+<div class="kb-phead"><h1 class="sec">{{ title }}</h1>{% if action %}<div class="kb-pact">{{ action }}</div>{% endif %}</div>
+{%- endmacro %}

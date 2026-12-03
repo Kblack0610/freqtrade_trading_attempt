@@ -1,8 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Walk-forward{% endblock %}
 {% block body %}
-<h1>Walk-forward</h1>
-<p class="muted">Does tuning help on data the tuner never saw? For each of the last whole months, hyperopt tunes the strategy on the months before it, then the month is backtested with the strategy as it is and with the tuned parameters. Pooled over every month, the interval is a 90% bootstrap of the mean profit per trade. Walk-forward efficiency is the tuned return per day out of sample over the same in sample: near 1 the tuning carries over, near 0 or below it was fitted to noise. Candidates are the league's strategies and the promote and watch suggestions.{% if last_run %} Last run {{ last_run.started_at | local }}, {{ "ok" if last_run.ok else ("failed" if last_run.finished_at else "running") }}{% if last_run.raw.folds_run is defined %}: {{ last_run.raw.folds_run }} folds run, {{ last_run.raw.folds_cached }} cached, {{ last_run.raw.folds_failed or 0 }} failed{% endif %}.{% endif %}</p>
+{% from "_head.html" import page_head %}
+{{ page_head("Walk-forward") }}
+{% if last_run %}<p class="muted">Last run {{ last_run.started_at | local }}, {{ "ok" if last_run.ok else ("failed" if last_run.finished_at else "running") }}{% if last_run.raw.folds_run is defined %}: {{ last_run.raw.folds_run }} folds run, {{ last_run.raw.folds_cached }} cached, {{ last_run.raw.folds_failed or 0 }} failed{% endif %}.</p>{% endif %}
 {% if board %}
 <div class="scroll">
 <table>

@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Guide{% endblock %}
 {% block body %}
-<h1>How to read this site</h1>
-<p class="muted">Read the pages in this order. Each one narrows what the one before it showed. Nothing here trades: every league is paper only.</p>
+{% from "_head.html" import page_head %}
+{{ page_head("How to read this site") }}
 <ol>
   <li><a href="/">Overview</a>: one card per lane (the crypto league, the event-contract league, replay accounts, calls, venues, the recorder, price data, research gates, money and the guard), the ones that need a look first. Each lane keeps its own paper profit, never a total across lanes; a few weeks of live prices is too short to judge a strategy on.</li>
   <li><a href="/cohorts">Cohorts</a>: the crypto league's bots grouped by the cohort each roster row names (league, aggressive, mixture and so on), with each cohort's profit, best and worst bot, and the setup overlay every bot runs under.</li>

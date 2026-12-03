@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Links{% endblock %}
 {% block body %}
-<h1>Cross-venue links</h1>
+{% from "_head.html" import page_head %}
+{{ page_head("Cross-venue links") }}
 {% include "_markets_nav.html" %}
-<p class="muted">A link says one outcome on one venue pays exactly when an outcome on another pays. Rules confirm the links they make; the LLM only proposes. Once both markets resolve, an agreeing link is confirmed and a disagreeing one rejected, a rule's included, so a broken rule shows up as rejections. Strategies use confirmed links only.</p>
 
 <h2 class="sec">By source</h2>
 {% if summary %}

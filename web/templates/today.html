@@ -1,8 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Today{% endblock %}
 {% block body %}
-<h1>Today <span class="muted">{{ day.isoformat() }} (UTC)</span></h1>
-<p class="muted">Every dry run of the day across crypto, stocks and event contracts. An order is a paper order sent that day, filled or not; a crypto or stock fill is its own order. Day P&amp;L is the paper profit of fills that closed that day. Paper money only. <a href="/today?day={{ prev.isoformat() }}">Previous day</a>{% if next %} - <a href="/today?day={{ next.isoformat() }}">Next day</a>{% endif %} - <a href="/leagues">Scorecards per account</a></p>
+{% from "_head.html" import page_head %}
+{% set act %}<span class="muted">{{ day.isoformat() }} (UTC)</span> <a href="/today?day={{ prev.isoformat() }}">Previous day</a>{% if next %} <a href="/today?day={{ next.isoformat() }}">Next day</a>{% endif %}{% endset %}
+{{ page_head("Today", act) }}
 <p><strong>{{ orders | num(0) }}</strong> orders - <strong>{{ fills | num(0) }}</strong> fills - <strong>{{ markets | num(0) }}</strong> markets - <strong>{{ venues }}</strong> venues</p>
 {% if table %}
 <div class="scroll">
