@@ -250,6 +250,10 @@ def test_overview_warns_when_a_bot_is_not_dry_run(conn, signed_in):
     assert "Not dry run: kraken-s001" in signed_in[1].get("/").text
 
 
+def test_pages_declare_no_icon_so_the_browser_skips_favicon_ico(signed_in):
+    assert '<link rel="icon" href="data:,">' in signed_in[1].get("/").text
+
+
 def test_kill_switch_lists_only_bots_the_watcher_still_reads(conn, signed_in):
     conn.execute("INSERT INTO watch (bot, checked_at, seen_at, state) VALUES ('live-bot', now(), now(), 'running'), "
                  "('retired-bot', now() - interval '3 days', now() - interval '3 days', 'running')")

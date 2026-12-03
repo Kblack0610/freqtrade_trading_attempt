@@ -12,6 +12,7 @@ Notable changes to the trader strategy repo, newest first. The image is built on
 
 ### Fixed
 
+- Site: every page declares an empty icon, so the browser no longer requests `/favicon.ico` and logs a 404 on loading Overview (ui-audit T9, tr-516).
 - Backtests: chunk and fold cache keys carry the whitelist pairs freqtrade leaves out because the venue no longer lists them, so KuCoin's XMR/USDT delisting (2026-11-30) reruns KuCoin's results instead of serving ones made with 18 pairs to runs that use 17 (`TraderReproMismatch`, reproduce run 166). A venue that drops nothing keeps its keys; one whose markets cannot load is skipped for the night (tr-503).
 - Data: the backfill's Kraken forward fetch retries a network error (timeout, rate limit) `API_RETRY_COUNT` times with freqtrade's `calculate_backoff`; once one fetch runs out of retries, the rest of that run tries Kraken once per series. One Kraken `RequestTimeout` (ETH/USD 4h) failed the whole hourly `freqtrade-backfill` run of 2026-12-02 03:20Z and fired `HomelabCronJobFailed` (ar-6380).
 - The analysis counts a chunk whose informative pair has no candles in its window (multi_tf on Kraken's older years, a venue's pre-listing years) as empty, not failed (tr-486).
