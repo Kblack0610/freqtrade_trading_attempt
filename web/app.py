@@ -19,7 +19,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 from urllib.parse import urljoin
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -60,6 +60,7 @@ STRATEGY_DIR = HERE.parent / "user_data" / "strategies"
 STRATEGY_CLASS = re.compile(r"^class (\w+)\((?:\w+, )*IStrategy\)", re.M)  # mixins first, e.g. (EntryInputs, IStrategy)
 UNTAGGED = "untagged"  # on disk, no line in lab/crypto/families.toml
 GONE = "gone"  # in the results only: a deleted strategy, or the trial register's "(dropped)" hyperopts
+COVERAGE_PAGE = 50  # Strategies rows per /coverage page: one list of every strategy drew a 10,000px phone page (ui-audit T6)
 # What /coverage joins to lab/crypto/families.toml, each one row per strategy x exchange.
 COVER = {
     "trades": "SELECT strategy, exchange, trades AS n FROM strategy_windows WHERE win = 'all'",
@@ -1068,7 +1069,7 @@ def coverage_board(tags: dict, families: list[str], on_disk: set[str], found: di
 
 
 @app.get("/coverage", response_class=HTMLResponse)
-def coverage(request: Request, signal_source: str = ""):
+def coverage(request: Request, signal_source: str = "", page_no: int = Query(1, alias="page")):
     user_of(request)
     toml = taxonomy.load(FAMILIES)
     if signal_source and signal_source not in toml["signal_sources"]:
@@ -1081,6 +1082,10 @@ def coverage(request: Request, signal_source: str = ""):
         board["matrix"] = [f for f in board["matrix"]
                            if f["family"] in toml["family_categories"]
                            and toml["family_categories"][f["family"]]["signal_source"] == signal_source]
+    pages = max(1, -(-len(board["strategies"]) // COVERAGE_PAGE))
+    if not 1 <= page_no <= pages:
+        raise HTTPException(404, f"No page {page_no}: the Strategies table has {pages}")
+    board["strategies"] = board["strategies"][(page_no - 1) * COVERAGE_PAGE:page_no * COVERAGE_PAGE]
     dcfg = diversity.config()
     family = {n: t["family"] for n, t in toml["strategies"].items()}
     found = rows(diversity.ROWS, (dcfg["window"], dcfg["min_trades"]))
@@ -1089,7 +1094,7 @@ def coverage(request: Request, signal_source: str = ""):
     clusters = [] if signal_source else diversity.cluster_table(rows("SELECT * FROM residual_clusters"), rows("SELECT * FROM residual_venues"),
                                        family, {(r["strategy"], r["exchange"]): r["sharpe_lo"] for r in found})
     archive = diversity.build(found, rows(diversity.CLIMATE_ROWS), family, dcfg)
-    return page(request, "coverage.html", signal_source=signal_source, stage_matrix=stage_coverage.matrix(count=lambda t, k: rows(stage_coverage.EVIDENCE[t], (k,))[0]["n"]), signal_sources=toml["signal_sources"],
+    return page(request, "coverage.html", signal_source=signal_source, page_no=page_no, pages=pages, stage_matrix=stage_coverage.matrix(count=lambda t, k: rows(stage_coverage.EVIDENCE[t], (k,))[0]["n"]), signal_sources=toml["signal_sources"],
                 family_categories=toml["family_categories"], untagged=UNTAGGED, **board, archive=archive, clusters=clusters, families={
         **toml["families"], UNTAGGED: "On disk, no line in lab/crypto/families.toml.", GONE: "In the results only, not on disk."})
 

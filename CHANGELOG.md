@@ -12,6 +12,7 @@ Notable changes to the trader strategy repo, newest first. The image is built on
 
 ### Fixed
 
+- Site at phone width: a field's text is 16px, so iOS no longer zooms on focus, and trader's own buttons and its links in tables, lists, navs and page heads are 44px tap targets; `/coverage` pages its Strategies table at 50 rows (`?page=N`), down from one 10,800px page at 390px to 5,700px (ui-audit T6, T7, tr-514).
 - Site: a missing record (`/bots/<name>`, `/trades/...`, `/strategies/<name>`, `/runs/<id>`) or refused filter shows a site page that names what is missing and links back to its section, not the bare JSON error; an htmx poll or a signed-out request still gets plain text (ui-audit T8, tr-515).
 - Site: every page declares an empty icon, so the browser no longer requests `/favicon.ico` and logs a 404 on loading Overview (ui-audit T9, tr-516).
 - Backtests: chunk and fold cache keys carry the whitelist pairs freqtrade leaves out because the venue no longer lists them, so KuCoin's XMR/USDT delisting (2026-11-30) reruns KuCoin's results instead of serving ones made with 18 pairs to runs that use 17 (`TraderReproMismatch`, reproduce run 166). A venue that drops nothing keeps its keys; one whose markets cannot load is skipped for the night (tr-503).

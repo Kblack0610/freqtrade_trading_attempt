@@ -547,6 +547,13 @@ def test_every_strategy_class_has_a_family():
     assert all(t["inputs"] for t in toml["strategies"].values())
 
 
+def coverage_pages(client, query: str = "") -> str:
+    """Every page of /coverage joined in order: the Strategies table is paged (COVERAGE_PAGE rows a page)."""
+    first = client.get(f"/coverage?{query}").text
+    pages = int(m.group(1)) if (m := re.search(r"Page 1 of (\d+)", first)) else 1
+    return first + "".join(client.get(f"/coverage?{query}{'&' if query else ''}page={n}").text for n in range(2, pages + 1))
+
+
 def test_coverage_joins_the_families_to_the_results(conn, signed_in):
     seed(conn)
     conn.execute("TRUNCATE trials")  # family totals must exclude migration seeds and earlier tests' trials
@@ -565,7 +572,7 @@ def test_coverage_joins_the_families_to_the_results(conn, signed_in):
         conn.execute("INSERT INTO readiness (market, strategy, venue, score, ready, passed, trades, gates) "
                      "VALUES ('crypto', 'Strategy001', %s, NULL, false, %s, %s, %s)", (exchange, passed, oos, Jsonb(gates)))
     trend = sum(t["family"] == "trend" for t in families()["strategies"].values())
-    body = signed_in[1].get("/coverage").text
+    body = coverage_pages(signed_in[1])
     for needle in (f'1 of {trend}<br><span class="muted">2 months, 2 trials</span>',  # binanceus: a failed fold is no month
                    f'1 of {trend}<br><span class="muted">0 months, 1 trials</span>',  # kraken
                    f'1 of {trend}<br><span class="muted">2 months, 3 trials</span>',  # all venues
@@ -578,7 +585,7 @@ def test_coverage_joins_the_families_to_the_results(conn, signed_in):
 
 
 def test_coverage_on_an_empty_database_has_no_untagged_row(conn, signed_in):
-    body = signed_in[1].get("/coverage").text
+    body = coverage_pages(signed_in[1])
     assert ">untagged<" not in body and ">Diamond</a>" in body and ">BustShort<" in body
 
 
@@ -589,7 +596,7 @@ def test_a_strategy_class_missing_from_the_toml_shows_untagged(conn, signed_in, 
     (tmp_path / "sub" / "Ghost.py").write_text("class Ghost(IStrategy):\n    pass\n\n\nclass Helper:\n    pass\n")
     monkeypatch.setattr(app_mod, "STRATEGY_DIR", tmp_path)
     assert app_mod.strategy_classes() == {"Strategy001", "Ghost"}
-    body = client.get("/coverage").text
+    body = coverage_pages(client)
     assert '<td class="down">untagged</td>' in body and ">Ghost</a>" in body and ">Helper<" not in body
 
 
@@ -885,8 +892,8 @@ def test_every_table_sits_in_a_scroll_box():
 
 def test_signal_filter_keeps_coverage_categories_separate(conn, signed_in):
     client = signed_in[1]
-    price = client.get("/coverage?signal_source=price").text
-    structural = client.get("/coverage?signal_source=structural").text
+    price = coverage_pages(client, "signal_source=price")
+    structural = coverage_pages(client, "signal_source=structural")
     assert ">Strategy001</a>" in price and ">HourBasedStrategy</a>" not in price
     assert ">HourBasedStrategy</a>" in structural and ">Strategy001</a>" not in structural
     assert "Signal source" in structural and "strategy-exit" in structural
@@ -894,6 +901,23 @@ def test_signal_filter_keeps_coverage_categories_separate(conn, signed_in):
     assert "Clear the signal source filter" in structural
     for path in ("/coverage", "/markets/book"):
         assert client.get(path + "?signal_source=unknown").status_code == 404
+
+
+def test_coverage_pages_the_strategies_table(conn, signed_in):
+    app_mod, client = signed_in
+    total = len(app_mod.strategy_classes())
+    pages = -(-total // app_mod.COVERAGE_PAGE)
+    assert pages > 1, "the repo's strategies no longer fill two pages: this test needs a smaller page"
+    first = client.get("/coverage").text
+    rows = first[first.index('id="strategies"'):].count("<tr>") - 1
+    assert rows == app_mod.COVERAGE_PAGE and f"Page 1 of {pages}" in first
+    assert f'href="?page=2#strategies">Next</a>' in first and ">Previous</a>" not in first
+    last = client.get(f"/coverage?page={pages}").text
+    assert ">Next</a>" not in last and f'href="?page={pages - 1}#strategies">Previous</a>' in last
+    filtered = client.get("/coverage?signal_source=price").text
+    assert 'href="?signal_source=price&amp;page=2#strategies"' in filtered
+    for bad in (0, pages + 1):
+        assert client.get(f"/coverage?page={bad}").status_code == 404
 
 
 def test_avenues_page_uses_the_canonical_register(conn, signed_in):
