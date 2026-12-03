@@ -1,6 +1,7 @@
 import datetime as dt
 import json
 import re
+import pathlib
 import urllib.parse
 
 import pytest
@@ -665,8 +666,10 @@ def test_accounts_shows_every_balance_and_kill_switch_read_only(conn, signed_in)
     assert "0.00000001" not in body  # only the newest wallet read
     assert body.index("paper-longshot-abcdef01") < body.index("kraken-s001")  # stopped before breached
     assert "alpaca_paper" not in client.get("/markets/book").text  # moved, not copied
-    assert body.count("<form") == 2 and 'action="/logout"' in body
-    assert 'id="setup-form"' in body  # research choices persist in the browser; no account-changing endpoint
+    assert body.count("<form") == 1 and 'action="/logout"' in body  # research choices persist in the browser; no account-changing endpoint
+    # ui.md rule 7: the setup form opens in the kit dialog from the head's button, never inline on the page
+    assert '<template id="setup-fields">' in body and 'id="create-setup" class="btn primary"' in body
+    assert 'id="setup-form"' not in body and "kbUi.dialogMount(\"setup\"" in (pathlib.Path(__file__).parents[2] / "web/static/account-setups.js").read_text()
 
 
 def test_book_lists_the_strategies_clearing_zero_in_each_climate(conn, signed_in):
@@ -867,7 +870,6 @@ def test_accounts_ranks_shadow_accounts_and_says_how_many_each_cohort_holds(conn
 
 def test_every_table_sits_in_a_scroll_box():
     """Cells never wrap (site.css), so a bare table widens the whole page past the viewport (tr-242: /accounts at 2325 px on a 1280 px window)."""
-    import pathlib
 
     bare = []
     for p in sorted((pathlib.Path(__file__).parents[2] / "web" / "templates").glob("*.html")):
