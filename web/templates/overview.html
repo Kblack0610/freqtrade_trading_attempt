@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Overview{% endblock %}
 {% block body %}
+{% from "_head.html" import page_head %}
+{{ page_head("Overview") }}
 {% if live_bots %}
 <p class="alert">Not dry run: {{ live_bots | join(", ") }}. The league must never trade real money; stop these bots.</p>
 {% endif %}

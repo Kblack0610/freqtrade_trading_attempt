@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Coverage{% endblock %}
 {% block body %}
-<h1>Coverage</h1>
+{% from "_head.html" import page_head %}
+{{ page_head("Coverage") }}
 {% include "_signal_filter.html" %}
 <h2 class="sec">Lifecycle stages</h2>
 <p class="muted">Each market's adapter declares the module that does each stage in <code>lab/stages.toml</code>. A red dash is a stage nothing implements yet: a gap to build, not a pass.</p>

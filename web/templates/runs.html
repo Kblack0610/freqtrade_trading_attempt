@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Runs{% endblock %}
 {% block body %}
-<h1>Analysis runs</h1>
-<p class="muted">One row per nightly analysis. A past year's backtest is cached, so most runs only redo the current year.</p>
+{% from "_head.html" import page_head %}
+{{ page_head("Analysis runs") }}
 {% if runs %}
 <div class="scroll">
 <table>

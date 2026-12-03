@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Calls{% endblock %}
 {% block body %}
-<h1>Calls</h1>
-<p class="muted">Every trade idea, recorded before its entry close and scored after it: return net of borrow and costs, and the return beyond the benchmark over the same sessions. Rows are never edited. Record one with <code>python -m lab.inputs.calls add</code>.</p>
+{% from "_head.html" import page_head %}
+{{ page_head("Calls") }}
 <h2 class="sec">Record</h2>
 {% if groups %}
 <div class="scroll">

@@ -2,7 +2,9 @@
 {% block title %}{{ source }} fill {{ fill.fill_id }}{% endblock %}
 {% block body %}
 {% set league = {"paper": "Event contracts", "freqtrade": "Crypto", "drill": "Order drill", "call": "Calls"}[source] if not position else "Stocks" %}
-<h1>Fill {{ fill.fill_id }} - {% if source == "freqtrade" %}<a href="/bots/{{ fill.account }}">{{ fill.account }}</a>{% else %}{{ fill.account }}{% endif %} <span class="tag">{{ league }}</span></h1>
+{% from "_head.html" import page_head %}
+{% set ttl %}Fill {{ fill.fill_id }} - {% if source == "freqtrade" %}<a href="/bots/{{ fill.account }}">{{ fill.account }}</a>{% else %}{{ fill.account }}{% endif %} <span class="tag">{{ league }}</span>{% endset %}
+{{ page_head(ttl) }}
 {% if order %}<p>{{ order.title or order.market_id }}{% if order.subtitle %} <span class="muted">{{ order.subtitle }}</span>{% endif %} <strong>{{ order.side }} {{ "%g" | format(order.contracts) }} @ {{ order.price | num(2) }}</strong></p>
 {% elif bot_trade %}<p>{{ bot_trade.pair }} <strong>{{ bot_trade.amount | num(6) }} @ {{ bot_trade.open_rate | num(4) }}</strong>, stake {{ bot_trade.stake_amount | num(2) }} on {{ fill.venue }}{% if fill.strategy %} <span class="muted">{{ fill.strategy }}</span>{% endif %}</p>
 {% elif drill %}<p>{{ drill.ticker }} <strong>{{ drill.count }} @ {{ drill.price | num(2) }}</strong> on {{ drill.venue }}, status {{ drill.status or "-" }}</p>

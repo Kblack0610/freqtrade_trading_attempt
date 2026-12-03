@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Accounts{% endblock %}
 {% block body %}
-<h1>Accounts</h1>
+{% from "_head.html" import page_head %}
+{{ page_head("Accounts") }}
 <p>Read only. Real-money guard: {% if guard_lifted %}<span class="pill bad">Lifted</span>{% else %}<span class="pill ok">On</span>{% endif %} (<code>lab/crypto/live.py</code>). Nothing on this site can place an order or move money: each table is the newest read a job wrote with a read-only key, a public key or a paper account.</p>
 
 {% include "_venues.html" %}

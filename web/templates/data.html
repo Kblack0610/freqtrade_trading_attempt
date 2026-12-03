@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Data coverage{% endblock %}
 {% block body %}
-<h1>Data coverage</h1>
-<p class="muted">The price history the hourly backfill job holds. A series is filled backwards until the exchange has nothing older, then kept current. Kraken serves no deep history, so its archive starts when collection began and grows from there.</p>
+{% from "_head.html" import page_head %}
+{{ page_head("Data coverage") }}
 
 <h2 class="sec">Perpetual swaps</h2>
 <p class="muted">Funding rates and daily open interest from the okx and kucoin swap of each spot pair, collected daily. The exchanges serve only a few months of either, so this history starts when collection began and grows from there.</p>

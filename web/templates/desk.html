@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Desk{% endblock %}
 {% block body %}
-<h1>Desk</h1>
-<p class="muted">Three things on one page: how lots and stakes work, the best dry run of each recent day, and the weather bets. Paper money only.</p>
+{% from "_head.html" import page_head %}
+{{ page_head("Desk") }}
 
 <h2 class="sec">Lot size notes</h2>
 {% for t in sizing %}<dl><dt><strong>{{ t.name }}</strong></dt><dd>{{ t.means }} <span class="muted">In the trader: {{ t.uses }}</span></dd></dl>

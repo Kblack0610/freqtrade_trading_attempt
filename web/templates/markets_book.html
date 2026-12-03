@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Backtests{% endblock %}
 {% block body %}
-<h1>Backtests</h1>
+{% from "_head.html" import page_head %}
+{{ page_head("Backtests") }}
 {% include "_markets_nav.html" %}
 {% include "_signal_filter.html" %}
 <p class="muted">The event-contract strategy families: every backtested variant and the gate that lets one into the event-contract league, then the demo orders. Paper money only: nothing here can reach a venue's order API.</p>

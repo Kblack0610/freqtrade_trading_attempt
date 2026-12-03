@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Avenues{% endblock %}
 {% block body %}
-<h1>Avenues</h1>
+{% from "_head.html" import page_head %}
+{{ page_head("Avenues") }}
 <p><a href="https://github.com/Kblack0610/freqtrade_trading_attempt/blob/master/docs/avenues.md">Evidence and research documents</a></p>
 <div class="scroll">
 <table>

@@ -1,8 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Strategies{% endblock %}
 {% block body %}
-<h1>Strategies</h1>
-<p class="muted">Every strategy backtested on each exchange's whole price history, rebuilt nightly. Ranked by the low end of the Sharpe interval, so a strategy has to look good on its unlucky draw too. Greyed rows have a bias finding or fewer than {{ min_trades }} trades in the window. Deflated Sharpe is the chance the Sharpe is more than the best one luck would give among the strategy and exchange pairs tested: {{ board[0].trials_raw or 0 if board else 0 }} of them, worth {{ (board[0].trials | num(1)) if board else 0 }} independent trials once their correlation is counted. Trades needed is how many the low end of the per-trade interval needs before it can clear zero, if the mean and spread hold. The estimates resample the last year of daily returns: they describe that year, they do not promise the next.</p>
+{% from "_head.html" import page_head %}
+{{ page_head("Strategies") }}
+<p class="muted">{{ board[0].trials_raw or 0 if board else 0 }} strategy and exchange pairs tested, worth {{ (board[0].trials | num(1)) if board else 0 }} independent trials. Greyed rows: a bias finding or fewer than {{ min_trades }} trades.</p>
 
 <nav class="tabs">{% for w in windows %}<a href="/strategies?win={{ w }}" {% if w == win %}aria-current="page"{% endif %}>{{ "whole history" if w == "all" else w }}</a>{% endfor %}</nav>
 
