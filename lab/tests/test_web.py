@@ -308,7 +308,7 @@ def test_the_event_contract_league_is_not_a_cohort_and_scores_beside_the_crypto_
 
 
 def test_pages_render_on_an_empty_database(conn, signed_in):
-    assert signed_in[1].get("/").text.count('<span class="tag">no data</span>') == 10  # every lane but the guard
+    assert signed_in[1].get("/").text.count('<span class="pill">No data</span>') == 10  # every lane but the guard
     for path in ("/", "/cohorts", "/data", "/runs", "/strategies", "/suggestions", "/walkforward", "/coverage", "/markets", "/links", "/markets/book", "/accounts", "/calls", "/leagues", "/today"):
         assert signed_in[1].get(path).status_code == 200, path
 
@@ -658,7 +658,7 @@ def test_accounts_shows_every_balance_and_kill_switch_read_only(conn, signed_in)
                  "('kraken-s001', now(), now(), true, 'running', 980.5, 1000, now())")
     client = signed_in[1]
     body = client.get("/accounts").text
-    for n in ("Real-money guard: <span class=\"up\">on</span>", "alpaca_paper", "100,012.50", "fidelity_individual_1234",
+    for n in ("Real-money guard: <span class=\"pill ok\">On</span>", "alpaca_paper", "100,012.50", "fidelity_individual_1234",
               "real, read only", "15,363.23", "trezor-savings", "0.12345678", "-0.00002000", "kraken-s001", "980.50",
               "paper-longshot-abcdef01"):
         assert n in body, n

@@ -2,7 +2,7 @@
 {% block title %}Accounts{% endblock %}
 {% block body %}
 <h1>Accounts</h1>
-<p>Read only. Real-money guard: {% if guard_lifted %}<span class="down">lifted</span>{% else %}<span class="up">on</span>{% endif %} (<code>lab/crypto/live.py</code>). Nothing on this site can place an order or move money: each table is the newest read a job wrote with a read-only key, a public key or a paper account.</p>
+<p>Read only. Real-money guard: {% if guard_lifted %}<span class="pill bad">Lifted</span>{% else %}<span class="pill ok">On</span>{% endif %} (<code>lab/crypto/live.py</code>). Nothing on this site can place an order or move money: each table is the newest read a job wrote with a read-only key, a public key or a paper account.</p>
 
 {% include "_venues.html" %}
 
@@ -54,7 +54,7 @@
 {% if shadow.rows %}
 <div class="scroll"><table><thead><tr><th>Account</th><th>Hold</th><th>State</th><th class="n">Days</th><th class="n">Return</th><th class="n">Drawdown</th><th>Promoted</th><th>Retired</th></tr></thead><tbody>
 {% for a in shadow.rows %}
-<tr><td><a href="/strategies/{{ a.strategy | urlencode }}?exchange={{ a.exchange | urlencode }}">{{ a.account }}</a></td><td>{{ a.cohort }}</td><td>{% if a.state == "winning" %}<span class="up">Winning</span>{% elif a.state == "retired" %}Retired{% else %}Trial{% endif %}</td><td class="n">{{ a.days or 0 }}</td><td class="n">{{ "%+.1f%%" | format((a.equity / a.capital - 1) * 100) }}</td><td class="n">{{ "%.1f%%" | format((1 - a.equity / a.peak) * 100) }}</td><td>{{ a.promoted_on }}</td><td>{% if a.retired_on %}{{ a.retired_on }}: {{ a.retired_why }}{% else %}-{% endif %}</td></tr>
+<tr><td><a href="/strategies/{{ a.strategy | urlencode }}?exchange={{ a.exchange | urlencode }}">{{ a.account }}</a></td><td>{{ a.cohort }}</td><td>{% if a.state == "winning" %}<span class="pill ok">Winning</span>{% elif a.state == "retired" %}<span class="pill">Retired</span>{% else %}<span class="pill">Trial</span>{% endif %}</td><td class="n">{{ a.days or 0 }}</td><td class="n">{{ "%+.1f%%" | format((a.equity / a.capital - 1) * 100) }}</td><td class="n">{{ "%.1f%%" | format((1 - a.equity / a.peak) * 100) }}</td><td>{{ a.promoted_on }}</td><td>{% if a.retired_on %}{{ a.retired_on }}: {{ a.retired_why }}{% else %}-{% endif %}</td></tr>
 {% endfor %}
 </tbody></table></div>
 {% else %}<p class="muted">No replay account yet: the nightly analysis opens them once a strategy clears the entry gates on /confidence.</p>{% endif %}
@@ -64,7 +64,7 @@
 {% if paper_accounts %}
 <div class="scroll"><table><thead><tr><th>Account</th><th>Strategy family</th><th>Venue</th><th>Mode</th><th>Last observation</th><th class="n">Equity (USD)</th><th>Status</th></tr></thead><tbody>
 {% for a in paper_accounts %}
-<tr><td><a href="/leagues#event-contracts">{{ a.account }}</a></td><td>{{ a.family }}</td><td>{{ a.venue }}</td><td>paper</td><td>{{ a.marked_at | local }}</td><td class="n">{{ a.equity | num(2) }}</td><td>{% if a.stopped_at %}<span class="down">Stopped</span>{% elif a.breached_at %}<span class="down">Loss limit hit</span>{% elif not a.marked_at %}Not observed{% elif a.marked_at < stale_before %}<span class="down">Stale observation</span>{% else %}{{ a.state or "Observed" }}{% endif %}</td></tr>
+<tr><td><a href="/leagues#event-contracts">{{ a.account }}</a></td><td>{{ a.family }}</td><td>{{ a.venue }}</td><td>paper</td><td>{{ a.marked_at | local }}</td><td class="n">{{ a.equity | num(2) }}</td><td>{% if a.stopped_at %}<span class="pill bad">Stopped</span>{% elif a.breached_at %}<span class="pill bad">Loss limit hit</span>{% elif not a.marked_at %}<span class="pill">Not observed</span>{% elif a.marked_at < stale_before %}<span class="pill warn">Stale observation</span>{% else %}<span class="pill">{{ (a.state or "Observed") | capitalize }}</span>{% endif %}</td></tr>
 {% endfor %}
 </tbody></table></div>
 {% else %}<p class="muted">No event-contract league accounts have been recorded yet.</p>{% endif %}
@@ -76,7 +76,7 @@
   <thead><tr><th>Broker</th><th>Money</th><th>Read</th><th>Status</th><th class="n">Equity</th><th class="n">Cash</th><th class="n">Positions</th><th>Error</th></tr></thead>
   <tbody>
   {% for b in brokers %}
-  <tr><td>{{ b.broker }}</td><td>{{ "paper" if b.paper else "real, read only" }}</td><td>{{ b.read_at | local }}</td><td>{{ b.status or "-" }}</td><td class="n">{{ b.equity | num(2) }}</td><td class="n">{{ b.cash | num(2) }}</td>
+  <tr><td>{{ b.broker }}</td><td>{{ "paper" if b.paper else "real, read only" }}</td><td>{{ b.read_at | local }}</td><td>{% if b.status %}<span class="pill">{{ b.status | capitalize }}</span>{% else %}-{% endif %}</td><td class="n">{{ b.equity | num(2) }}</td><td class="n">{{ b.cash | num(2) }}</td>
     <td class="n">{{ b.positions if b.positions is not none else "-" }}</td><td>{% if b.error %}<code class="down">{{ b.error }}</code>{% endif %}</td></tr>
   {% endfor %}
   </tbody>
@@ -106,7 +106,7 @@
   <thead><tr><th>Bot</th><th>Paper</th><th>State</th><th class="n">Equity</th><th class="n">Day open</th><th>Day limit hit</th><th>Stopped</th><th>Last read</th><th>Error</th></tr></thead>
   <tbody>
   {% for w in watch %}
-  <tr><td>{{ w.bot }}</td><td>{% if w.dry_run is false %}<span class="down">no</span>{% elif w.dry_run %}yes{% else %}-{% endif %}</td><td>{{ w.state or "-" }}</td>
+  <tr><td>{{ w.bot }}</td><td>{% if w.dry_run is false %}<span class="down">no</span>{% elif w.dry_run %}yes{% else %}-{% endif %}</td><td>{% if w.state %}<span class="pill {{ {"running": "ok", "paused": "warn", "stopped": "bad"}.get(w.state, "") }}">{{ w.state | capitalize }}</span>{% else %}-{% endif %}</td>
     <td class="n">{{ w.equity | num(2) }}</td><td class="n">{{ w.day_open | num(2) }}</td>
     <td>{% if w.breached_at %}<span class="down">{{ w.breached_at | local }}</span>{% else %}-{% endif %}</td>
     <td>{% if w.stopped_at %}<span class="down">{{ w.stopped_at | local }}</span>{% else %}-{% endif %}</td>
