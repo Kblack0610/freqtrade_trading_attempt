@@ -5,7 +5,7 @@
   <tbody>
   {% for v in venues %}
   <tr><td>{{ v.name }}</td><td><div class="c2" title="{{ v.money }}">{{ v.money }}</div></td>
-    <td>{% if v.status == "connected" %}<span class="up">connected</span>{% else %}<span class="down">{{ v.status }}</span>{% endif %}</td>
+    <td><span class="pill {{ "ok" if v.status == "connected" else "bad" }}">{{ v.status | capitalize }}</span></td>
     <td>{% for c in v.checks %}{% set line %}{{ c.source }} {{ c.match }}: {{ c.status }}{% if c.at %}, {{ c.at | ago }}{% endif %}{% endset %}<div class="c1" title="{{ line }}{% if c.error %}: {{ c.error }}{% endif %}">{{ line }}{% if c.error %} <code class="down">{{ c.error }}</code>{% endif %}</div>{% else %}-{% endfor %}</td>
     <td>{% if v.status != "connected" %}<div class="c2" title="{{ v.human }}">{{ v.human }}</div>{% else %}-{% endif %}</td></tr>
   {% endfor %}

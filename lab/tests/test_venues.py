@@ -55,3 +55,4 @@ def test_accounts_page_shows_the_venue_table(conn, signed_in):  # noqa: F811
     for name in (v["name"] for v in venues.load()):
         assert name in table, name
     assert "split the read and trade grants" in table and "Kraken" in table
+    assert '<span class="pill bad">Missing</span>' in table  # a state word is a soft pill (ui.md rule 4)
