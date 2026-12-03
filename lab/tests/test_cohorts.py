@@ -129,7 +129,7 @@ def test_the_daily_run_opens_one_pr_and_never_reopens_a_declined_one(monkeypatch
     monkeypatch.delenv("DRY_RUN", raising=False)
     assert cohort_roster.main(["aggressive"]) == 0
     assert [m for m, _ in writes] == (["POST", "POST"] if opens else [])
-    if last and last["state"] == "closed":
+    if last and last["state"] == "closed" and not last["merged"]:
         assert capsys.readouterr().out.startswith("declined:")
 
 
