@@ -72,7 +72,7 @@
 {% endfor %}
 {% if not clusters %}<p class="muted">No clusters yet: the nightly analysis fills them.</p>{% endif %}
 {% else %}<p class="muted">Clear the signal source filter to see residual clusters across all sources.</p>{% endif %}
-<h2 class="sec">Strategies</h2>
+<h2 class="sec" id="strategies">Strategies</h2>
 <p class="muted">Untagged means a strategy file under <code>user_data/strategies</code> with no line in <code>lab/crypto/families.toml</code>: add one. Gone means a name only the results still hold, such as a deleted strategy, whose trials still count. Best gates is the venue that passes the most confidence gates.</p>
 <div class="scroll">
 <table>
@@ -89,5 +89,8 @@
   </tbody>
 </table>
 </div>
+{% if pages > 1 %}{% set q = "signal_source=" ~ (signal_source | urlencode) ~ "&" if signal_source else "" %}
+<nav class="pager" aria-label="Strategies pages">Page {{ page_no }} of {{ pages }}{% if page_no > 1 %} <a href="?{{ q }}page={{ page_no - 1 }}#strategies">Previous</a>{% endif %}{% if page_no < pages %} <a href="?{{ q }}page={{ page_no + 1 }}#strategies">Next</a>{% endif %}</nav>
+{% endif %}
 <p class="muted">* the family is a judgement call; hover for why.</p>
 {% endblock %}

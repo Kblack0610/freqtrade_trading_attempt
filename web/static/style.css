@@ -113,3 +113,14 @@ code { font-size: 0.9em; }
 .pill.ok { --c: var(--up); }
 .pill.warn { --c: var(--warn); }
 .pill.bad { --c: var(--down); }
+/* Phone (ui.md rule 14), at the kit's phone width (kit/ui.css, 760px): field text 16px or iOS zooms on focus,
+   and a tap target 44px. The kit's own parts (menu button, brand, dialog) are the kit's to size. A link
+   in a table, list, nav or page head takes a real 44px box, so rows never share a tap; a link in running text keeps its
+   line and widens its tap area with padding the negative margin takes back (ui-audit T6, T7). */
+@media (max-width: 760px) {
+  .kb-main :is(input:not([type=checkbox], [type=radio]), select, textarea) { font-size: var(--fs-lg); min-height: 44px; }
+  .kb-main button { min-height: 44px; min-width: 44px; }
+  .kb-main :is(td, li, nav, .kb-pact) a, .lane-title { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+  .kb-main p a { display: inline-block; padding: 14px 5px; margin: -14px -5px; }
+}
+.pager { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 8px 0; }
