@@ -6,6 +6,8 @@ Runs on the fleet machine, from this repo's origin/master. It asks the deployed 
 apps/freqtrade/roster.tsv with the StatefulSet's replicas raised to the row count, and opens the PR. It never merges:
 a roster row costs a PVC, so a person does. It seeds only an empty cohort: once the roster has any row of that cohort
 it does nothing, since resizing or replacing a cohort is a human edit (the roster is append-only, README, Cohorts).
+Nor does it reopen a PR a person closed unmerged: the agentctl runner trader-research-sync runs `winners` every morning,
+and a closed PR is that person's no until they delete its branch.
 
 Usage: python ci/cohort_roster.py <cohort>
 Env: FORGEJO_TOKEN (repo scope on home-config), KUBE_CONTEXT (default home-k3s), DRY_RUN=1 to print only.
@@ -96,10 +98,12 @@ def main(argv: list[str]) -> int:
     if os.environ.get("DRY_RUN") == "1":
         print(title, *lines, sep="\n  ")
         return 0
-    open_prs = call("GET", f"/repos/{REPO}/pulls?state=open&limit=50")
-    mine = next((p for p in open_prs if p["head"]["ref"] == branch), None)
-    if mine:
-        print(f"already open: {mine['html_url']}")
+    last = call("GET", f"/repos/{REPO}/pulls/{BASE}/{branch}", ok_404=True)
+    if last and last["state"] == "open":
+        print(f"already open: {last['html_url']}")
+        return 0
+    if last and not last.get("merged"):
+        print(f"declined: a person closed {last['html_url']}; delete branch {branch} to propose this cohort again")
         return 0
     if call("GET", f"/repos/{REPO}/branches/{branch}", ok_404=True) is None:
         call("POST", f"/repos/{REPO}/contents", {
