@@ -43,6 +43,7 @@
   if (!metadata) return;
   const research = JSON.parse(metadata.textContent);
   const byId = (id) => document.getElementById(id);
+  kbUi.dialogMount("setup", "Create setup", byId("setup-fields").innerHTML, {submit: "Save setup"});
   const form = byId("setup-form");
   const fields = Object.fromEntries(["name", "account", "strategy", "exchange", "budget", "drawdown"].map((key) => [key, byId("setup-" + key)]));
   const key = "trader.research-setups.v1." + encodeURIComponent(research.user);
@@ -62,9 +63,22 @@
   research.accounts.forEach((a) => option(fields.account, a.id, a.label));
   research.strategies.forEach((s) => option(fields.strategy, s.name, s.name));
   byId("setup-editor").hidden = false;
+  byId("create-setup").hidden = false;
 
   function status(message) {
     byId("setup-status").textContent = message;
+  }
+
+  function lockSave() {
+    const strategy = research.strategies.find((s) => s.name === fields.strategy.value);
+    byId("setup-go").disabled = corrupted || Boolean(strategy && !strategy.venues.length);
+  }
+
+  // dialogSay re-enables the submit button, so the lock is put back after each message.
+  function say(message) {
+    if (!byId("setup").open) return status(message);
+    kbUi.dialogSay("setup", message, false);
+    lockSave();
   }
 
   function obsoleteOption(select, value) {
@@ -132,7 +146,7 @@
     fields.exchange.replaceChildren();
     option(fields.exchange, "", "Choose a venue");
     const strategy = research.strategies.find((s) => s.name === fields.strategy.value);
-    byId("save-setup").disabled = corrupted || Boolean(strategy && !strategy.venues.length);
+    lockSave();
     if (strategy) strategy.venues.forEach((venue) => option(fields.exchange, venue, venue));
     if (selected) obsoleteOption(fields.exchange, selected);
     else if (strategy && strategy.venues.length === 1) fields.exchange.value = strategy.venues[0];
@@ -143,32 +157,30 @@
     editing = null;
     clearObsolete();
     form.reset();
-    byId("setup-form-heading").textContent = "Create setup";
-    byId("setup-errors").textContent = "";
+    byId("setup-t").textContent = "Create setup";
+    kbUi.dialogOpen("setup");
     venues();
-    fields.name.focus();
   }
 
   function edit(setup) {
     clearObsolete();
     editing = setup.id;
-    byId("setup-form-heading").textContent = "Edit setup";
-    byId("setup-errors").textContent = "";
+    byId("setup-t").textContent = "Edit setup";
     ["name", "budget", "drawdown"].forEach((field) => { fields[field].value = setup[field]; });
     obsoleteOption(fields.account, setup.account);
     obsoleteOption(fields.strategy, setup.strategy);
+    kbUi.dialogOpen("setup");
     venues(setup.exchange);
-    fields.name.focus();
   }
 
   function persist(next, message) {
     if (corrupted) {
-      byId("setup-errors").textContent = "Saved data is malformed. Remove saved data explicitly before saving a setup.";
+      say("Saved data is malformed. Remove saved data explicitly before saving a setup.");
       return false;
     }
     try {
       if (!storageUnchanged(raw, localStorage.getItem(key))) {
-        byId("setup-errors").textContent = "Reload to load current saved setups before saving. Your edited fields have been preserved.";
+        say("Reload to load current saved setups before saving. Your edited fields have been preserved.");
         return false;
       }
       const serialized = JSON.stringify(next);
@@ -179,7 +191,7 @@
       status(message);
       return true;
     } catch (error) {
-      byId("setup-errors").textContent = "Browser storage is unavailable or full. This setup is unsaved; keep this page open and allow storage before trying Save setup again.";
+      say("Browser storage is unavailable or full. This setup is unsaved; keep this page open and allow storage before trying Save setup again.");
       return false;
     }
   }
@@ -208,7 +220,7 @@
       removeButton.textContent = "Delete";
       removeButton.setAttribute("aria-label", "Delete " + setup.name);
       removeButton.addEventListener("click", () => {
-        if (persist(setups.filter((s) => s.id !== setup.id), "Setup deleted from this browser.") && editing === setup.id) create();
+        persist(setups.filter((s) => s.id !== setup.id), "Setup deleted from this browser.");
       });
       actions.append(editButton, removeButton);
       tr.append(actions);
@@ -222,13 +234,10 @@
       strategy: fields.strategy.value, exchange: fields.exchange.value,
       budget: Number(fields.budget.value), drawdown: Number(fields.drawdown.value)};
     const error = validate(setup, research);
-    byId("setup-errors").textContent = error;
+    say(error);
     if (error) return;
     const next = editing ? setups.map((s) => s.id === editing ? setup : s) : [...setups, setup];
-    if (persist(next, "Setup saved in this browser. Running accounts are unchanged.")) {
-      editing = setup.id;
-      byId("setup-form-heading").textContent = "Edit setup";
-    }
+    if (persist(next, "Setup saved in this browser. Running accounts are unchanged.")) kbUi.dialogClose("setup");
   });
   byId("create-setup").addEventListener("click", create);
   fields.strategy.addEventListener("change", () => venues());
@@ -245,8 +254,6 @@
       corrupted = false;
       setups = [];
       byId("remove-saved-setups").hidden = true;
-      byId("save-setup").disabled = false;
-      byId("setup-errors").textContent = "";
       render();
       status("Malformed saved data removed from this browser. You can save a new setup.");
     } catch (error) {
@@ -267,7 +274,6 @@
       corrupted = true;
       status("Saved research data is malformed and has been preserved. Use Remove saved data to discard it before saving again.");
       byId("remove-saved-setups").hidden = false;
-      byId("save-setup").disabled = true;
     }
   }
   render();

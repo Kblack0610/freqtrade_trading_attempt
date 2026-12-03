@@ -7,7 +7,7 @@
 {% include "_venues.html" %}
 
 <section id="research-setups" aria-labelledby="research-heading">
-<h2 class="sec" id="research-heading">Research setups</h2>
+<div class="kb-phead"><h2 class="sec" id="research-heading">Research setups</h2><div class="kb-pact"><button id="create-setup" class="btn primary" type="button" hidden>Create setup</button></div></div>
 <p>Choose a strategy and a hypothetical budget to compare with its historical results. Saved setups do not change running accounts, orders, or kill switches.</p>
 <noscript><p class="alert">Enable JavaScript to edit browser-local research setups. Account observations below remain available.</p></noscript>
 {% if not research.strategies %}<p class="muted">No strategies have been analyzed yet. The editor can save a setup once analysis records a strategy and venue.</p>{% endif %}
@@ -16,24 +16,24 @@
 <button id="remove-saved-setups" type="button" hidden>Remove saved data</button>
 <div class="scroll"><table id="saved-setups"><caption>Setups saved in this browser</caption><thead><tr><th>Name</th><th>Strategy</th><th>Venue</th><th>Actions</th></tr></thead><tbody id="setup-rows"></tbody></table></div>
 <p id="setup-empty" class="muted">No setups saved in this browser. Create one to compare a strategy with your research preferences.</p>
-<p><button id="create-setup" type="button">Create setup</button></p>
-<form id="setup-form" class="card" novalidate>
-<h3 id="setup-form-heading">Create setup</h3>
-<div class="setup-fields">
+</div>
+<template id="setup-fields">
+<div class="kb-dlg-row">
 <label for="setup-name">Setup name<input id="setup-name" name="name" maxlength="80" required autocomplete="off"></label>
 <label for="setup-account">Observed account (optional)<select id="setup-account" name="account"><option value="">No account reference</option></select></label>
+</div>
+<div class="kb-dlg-row">
 <label for="setup-strategy">Strategy<select id="setup-strategy" name="strategy" required><option value="">Choose a strategy</option></select></label>
 <label for="setup-exchange">Venue<select id="setup-exchange" name="exchange" required><option value="">Choose a venue</option></select></label>
+</div>
+<div class="kb-dlg-row">
 <label for="setup-budget">Hypothetical budget (USD)<input id="setup-budget" name="budget" type="number" min="0" step="any" required inputmode="decimal"></label>
 <label for="setup-drawdown">Maximum acceptable drawdown (%)<input id="setup-drawdown" name="drawdown" type="number" min="0" max="100" step="any" required inputmode="decimal"></label>
 </div>
-<p id="setup-errors" class="err" role="alert"></p>
-<button id="save-setup" type="submit">Save setup</button>
+<div id="setup-method" hidden><h3>Strategy method</h3><p id="setup-description"></p><p id="setup-inputs" class="muted"></p><p id="setup-note"></p><a id="setup-strategy-link">View strategy evidence</a></div>
+<div><h3>Historical evidence</h3><p id="setup-evidence" aria-live="polite">Choose a strategy and venue to see historical results.</p><p id="setup-risk" class="down"></p><p class="muted">Historical results do not predict future returns. Your drawdown preference does not cap losses.</p></div>
 <p class="muted">Saved in this browser. Does not change running accounts. The budget is a research preference; it does not run a backtest.</p>
-</form>
-<div id="setup-method" class="card" hidden><h3>Strategy method</h3><p id="setup-description"></p><p id="setup-inputs" class="muted"></p><p id="setup-note"></p><a id="setup-strategy-link">View strategy evidence</a></div>
-<div class="card"><h3>Historical evidence</h3><p id="setup-evidence" aria-live="polite">Choose a strategy and venue to see historical results.</p><p id="setup-risk" class="down"></p><p class="muted">Historical results do not predict future returns. Your drawdown preference does not cap losses.</p></div>
-</div>
+</template>
 <script id="research-data" type="application/json">{{ research | tojson }}</script>
 <script src="/static/account-setups.js" defer></script>
 </section>
