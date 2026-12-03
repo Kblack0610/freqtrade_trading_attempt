@@ -266,6 +266,12 @@ FT_REFUSALS = [  # freqtrade 2026.10's output and exit code for each, from the 2
     (LOG + "No data found. Terminating.", 2, analyze.NO_DATA),
     (LOG + "ValueError: Informative dataframe for (ETH/BTC, 1h, spot) is empty. Can't populate informative indicators.", 1,
      "ValueError: Informative dataframe for (ETH/BTC, 1h, spot) is empty."),
+    # a timeframe overlay coarser than an informative timeframe: the messages in freqtrade 2026.10's strategy_helper.py
+    # and interface.py, not yet seen in a run
+    (LOG + "ValueError: Tried to merge a faster timeframe to a slower timeframe. This would create new rows", 1,
+     "Tried to merge a faster timeframe to a slower timeframe."),
+    (LOG + "Informative timeframe must be equal or higher than strategy timeframe!", 2,
+     "Informative timeframe must be equal or higher than strategy timeframe!"),
 ]
 
 
@@ -613,6 +619,44 @@ def test_refreshing_the_current_year_rotates_through_every_overlay_series(lab, t
         nights.append({b[:2] + (json.dumps(b[3], sort_keys=True),) for b in r.backtests if len(b) == 4})
     # 12 overlay series each have a stale current month; 4 a night, none twice in three nights
     assert all(len(n) == 4 for n in nights) and len(nights[0] | nights[1] | nights[2]) == 12
+
+
+def test_a_timeframe_overlay_runs_on_the_venue_candles_at_it_once_backfilled(lab, tmp_path, monkeypatch):
+    scored(lab, monkeypatch, *EVERY)
+    found = [strat("Good"), strat("Other")]
+    assert analyze.main(FakeRunner(found), TODAY) == 0
+    (tmp_path / "variants.toml").write_text('[sweep]\nmax_chunks = 1000\n\n[overlays.tf]\ntimeframe = ["5m", "1h"]\n')
+    r = FakeRunner(found)
+    assert analyze.main(r, TODAY) == 0
+    # 5m is each strategy's own (the as-is backtest again) and 1h is not backfilled yet: nothing runs
+    assert r.backtests == []
+    raw = one(lab, "SELECT raw FROM runs WHERE kind = 'analysis' ORDER BY id DESC LIMIT 1")
+    assert "Good on binanceus: 1h overlays wait, 1h not fully backfilled" in raw["skipped"]
+
+    for i, pair in enumerate(sorted(analyze.whitelist("binanceus"))):
+        lab.execute("INSERT INTO data_coverage (exchange, pair, timeframe, first_ts, last_ts, rows, oldest_reached) "
+                    "VALUES ('binanceus', %s, '1h', '2025-06-01'::timestamptz + %s * interval '1 day', now(), 1, true)", (pair, i))
+    r = FakeRunner(found)
+    assert analyze.main(r, TODAY) == 0
+    # from the 1h history's first year, not the 5m one's: 2025 whole, then 11 months, per strategy, binanceus only
+    assert len(r.backtests) == 24 and {b[:2] for b in r.backtests} == {("Good", "binanceus"), ("Other", "binanceus")}
+    assert {b[3]["timeframe"] for b in r.backtests} == {"1h"} and min(b[2] for b in r.backtests) == dt.date(2025, 1, 1)
+
+
+def test_a_grid_of_many_overlays_keeps_only_the_capped_chunks_in_line(lab, tmp_path, monkeypatch):
+    scored(lab, monkeypatch, *EVERY)
+    found = [strat("Good"), strat("Other")]
+    assert analyze.main(FakeRunner(found), TODAY) == 0
+    best = lab.execute("SELECT strategy, exchange FROM strategy_windows WHERE win = '365d' "
+                       "ORDER BY sharpe_lo DESC LIMIT 1").fetchone()
+    # 40 overlays x 50 chunks is 2,000 waiting, past the point the queue is cut back to the cap
+    (tmp_path / "variants.toml").write_text("[sweep]\nmax_chunks = 3\n\n[overlays.wide]\n"
+                                            f"stake_amount = {list(range(10, 410, 10))}\n")
+    r = FakeRunner(found)
+    assert analyze.main(r, TODAY) == 0
+    assert len(r.backtests) == 3 and {b[:2] for b in r.backtests} == {tuple(best)}
+    raw = one(lab, "SELECT raw FROM runs WHERE kind = 'analysis' ORDER BY id DESC LIMIT 1")
+    assert raw["overlays"] == 40 and raw["overlay_chunks_run"] == 3 and raw["overlay_chunks_waiting"] == 1997
 
 
 def test_detail_requires_complete_candles_for_every_whitelisted_pair(tmp_path, monkeypatch):

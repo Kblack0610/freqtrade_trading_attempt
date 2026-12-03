@@ -10,6 +10,8 @@
 #   stoploss         a negative ratio, for example -0.10
 #   minimal_roi      a table of minutes -> ratio, for example { "0" = 0.05 }
 #   pairs            trade only the first N pairs of the venue's whitelist, in its file order
+#   timeframe        the candle size the strategy trades on, for example "1h"; a chunk runs once the venue is fully
+#                    backfilled at it (lab/crypto/backfill.py TIMEFRAMES), and one equal to the strategy's own is skipped
 # Anything else, dry_run and exchange keys included, is refused (lab/crypto/variants.py ALLOWED).
 #
 # The grid is also the spawn of shadow paper accounts (lab/crypto/shadow.py): every overlay series with a 365-day window is a
@@ -55,3 +57,13 @@ stoploss = [-0.05, -0.10]
 [overlays.ride]
 ride = { minimal_roi = { "0" = 10 } }
 stoploss = [-0.10, -0.20]
+
+# Every setting crossed: 4 slot counts x 4 books x 5 stops x 5 exits x 5 timeframes, each axis's {} keeping the strategy
+# or config value, is 2,000 overlays less the one that sets nothing. The 10-pair analysis whitelists make 7 pairs the
+# widest book short of the whole list. An overlay this grid shares with a group above keeps that group's name.
+[overlays.cross]
+slots = [{}, { max_open_trades = 1 }, { max_open_trades = 5 }, { max_open_trades = 8 }]
+book = [{}, { pairs = 3 }, { pairs = 5 }, { pairs = 7 }]
+stop = [{}, { stoploss = -0.03 }, { stoploss = -0.05 }, { stoploss = -0.10 }, { stoploss = -0.20 }]
+take = [{}, { minimal_roi = { "0" = 0.01 } }, { minimal_roi = { "0" = 0.03 } }, { minimal_roi = { "0" = 0.08 } }, { minimal_roi = { "0" = 10 } }]
+candles = [{}, { timeframe = "5m" }, { timeframe = "15m" }, { timeframe = "1h" }, { timeframe = "4h" }]
