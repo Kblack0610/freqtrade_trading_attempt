@@ -325,14 +325,16 @@ edge = [0.03, 0.06]
 
 [families.weather]
 # A Kalshi daily high market against the NWS forecast high of its station (lab/inputs/inputs.toml nws_high), run on the bars
-# like the others but only on whole months with a forecast read every day. sd is how far off a same-day NWS high
-# runs, in degrees F; 2 to 3 is a guess until `python -m lab.inputs.nws sd` has enough days of forecast against the CLI high
-# to replace it with the measured spread. Kalshi closes a day's market
-# about 1 am local the next day, so 24 h is the day itself.
+# like the others but only on whole months with a forecast read every day. Kalshi closes a day's market about 1 am local
+# the next day, so 24 h is the day itself. sd is how far off a same-day NWS high runs, in degrees F, measured by
+# `python -m lab.inputs.nws sd` (the morning forecast against the CLI high): 361 station-days on 2026-12-03, 14 to 18 at
+# each of the 23 stations, pooled sd 2.27 around a bias of +0.33, so 2.3 off the forecast itself. Each station runs
+# 0.93 (KPHX) to 3.12 (KSEA). It replaced the guessed grid [2.0, 3.0], whose four accounts lost 15.3% over 1,038
+# settled bets (docs/markets.md, Paper league): the measured spread sits inside that grid, so the guess was not the loss.
 stake = 10
 max_spread = 0.05
 hours = 24
-sd = [2.0, 3.0]
+sd = [2.3]
 edge = [0.05, 0.10]
 
 [families.observed]
