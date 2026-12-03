@@ -60,6 +60,7 @@ def chunk_sample(conn, rng: random.Random, n: int, ft_version: str, today: dt.da
             analyze.dropped_pairs(ex)
         except analyze.MarketsUnavailable:  # its key cannot be told, so it cannot be sampled
             continue
+        tf = analyze.chunk_timeframe(tf, overlay)
         if (ex, tf) not in digests:
             digests[ex, tf] = analyze.candle_digests(ex, tf, "chunk", today)
         cfg = analyze.chunk_config({"name": name, "file": file, "file_hash": file_hash}, ex, start, overlay)

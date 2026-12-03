@@ -36,13 +36,17 @@ RUN = {"bca857b8", "89287667", "98de77f2", "dba07a1d", "76524a07", "e90ae5ce"}
 def test_the_shipped_grid_keeps_every_overlay_already_run_and_spawns_wider_than_one_axis_at_a_time():
     overlays, sweep = variants.load()
     assert RUN <= overlays.keys() and sweep["max_chunks"] > 0
-    assert len(overlays) >= 20
+    assert len(overlays) >= 1000
     # the spawn crosses settings: overlays that set more than one, and take-profit exits both short and absent
     assert sum(len(o["params"]) > 1 for o in overlays.values()) >= 10
     assert {o["params"]["minimal_roi"]["0"] for o in overlays.values() if "minimal_roi" in o["params"]} >= {0.01, 10}
+    # timeframe overlays, alone and crossed with the account settings
+    assert {o["params"]["timeframe"] for o in overlays.values() if "timeframe" in o["params"]} >= {"5m", "1h", "4h"}
+    assert {"timeframe": "1h"} in [o["params"] for o in overlays.values()]
 
 
-@pytest.mark.parametrize("params", [{"dry_run": False}, {"exchange": {"key": "k"}}, {"timeframe": "1h"},
+@pytest.mark.parametrize("params", [{"dry_run": False}, {"exchange": {"key": "k"}}, {"timeframe": "1 hour"},
+                                    {"timeframe": 60}, {"timeframe": "0m"},
                                     {"pairs": 0}, {"stoploss": 0.1}, {"stake_amount": "all"}])
 def test_an_overlay_outside_the_allowed_settings_is_refused(tmp_path, params):
     with pytest.raises(ValueError):
@@ -60,3 +64,9 @@ def test_pairs_takes_the_first_of_the_whitelist_in_its_order():
     assert variants.config({"pairs": 2, "max_open_trades": 1}, wl) == {"max_open_trades": 1,
                                                                         "exchange": {"pair_whitelist": wl[:2]}}
     assert variants.config({"stake_amount": 100}, wl) == {"stake_amount": 100}
+
+
+def test_a_timeframe_overlay_sets_the_candle_size_freqtrade_runs_the_strategy_on():
+    variants.check({"timeframe": "15m"})
+    assert variants.config({"timeframe": "4h", "pairs": 1}, ["BTC/USD", "ETH/USD"]) == {
+        "timeframe": "4h", "exchange": {"pair_whitelist": ["BTC/USD"]}}

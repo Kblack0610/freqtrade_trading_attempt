@@ -1,19 +1,21 @@
 """Setup overlays from lab/crypto/variants.toml: the account settings a strategy is backtested under besides its own.
 
 load() expands each [overlays.<group>] grid (lab/core/grid.py) and refuses any key outside ALLOWED, so an overlay can
-change how a backtest sizes and exits trades but never dry_run, the exchange or its keys. An overlay's id is the
+change how a backtest sizes and exits trades, and the candle size it trades on, but never dry_run, the exchange or its keys. An overlay's id is the
 first 8 hex digits of its params' content hash: the trial register, backtest_chunks.overlay and overlay_windows all
 use it. config() turns one into the freqtrade config layered last, over config.base.json and the venue's file.
 """
 
 import os
+import re
 import tomllib
 from pathlib import Path
 
 from lab.core.grid import variant_of, variants
 
 PATH = Path(os.environ.get("ANALYZE_VARIANTS", Path(__file__).with_name("variants.toml")))
-ALLOWED = {"max_open_trades", "stake_amount", "stoploss", "minimal_roi", "pairs"}
+ALLOWED = {"max_open_trades", "stake_amount", "stoploss", "minimal_roi", "pairs", "timeframe"}
+TIMEFRAME = re.compile(r"[1-9][0-9]*[mhdwM]")  # freqtrade's form: 5m, 1h, 1d
 
 
 def check(params: dict) -> None:
@@ -24,6 +26,8 @@ def check(params: dict) -> None:
         raise ValueError(f"pairs is a count of whitelist pairs, not {params['pairs']!r}")
     if "stoploss" in params and not -1 < params["stoploss"] < 0:
         raise ValueError(f"stoploss is a negative ratio above -1, not {params['stoploss']!r}")
+    if "timeframe" in params and not (isinstance(params["timeframe"], str) and TIMEFRAME.fullmatch(params["timeframe"])):
+        raise ValueError(f"timeframe is a candle size like 1h, not {params['timeframe']!r}")
     stake = params.get("stake_amount", "unlimited")
     if stake != "unlimited" and not (isinstance(stake, (int, float)) and stake > 0):
         raise ValueError(f"stake_amount is a positive amount or \"unlimited\", not {stake!r}")

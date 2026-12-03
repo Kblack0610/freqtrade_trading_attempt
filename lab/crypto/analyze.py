@@ -63,6 +63,7 @@ check and prints one BIAS_RESULT line; the main run calls it as a subprocess per
 
 import datetime as dt
 import hashlib
+import heapq
 import importlib.util
 import itertools
 import json
@@ -203,6 +204,11 @@ def ml_venue(exchange: str) -> bool:
 
 def ml_start(today: dt.date) -> dt.date:
     return (today - dt.timedelta(days=ML_DAYS)).replace(day=1)
+
+
+def chunk_timeframe(timeframe: str | None, params: dict | None) -> str | None:
+    """The candle size a chunk runs on: its overlay's timeframe when it sets one, else the strategy's own."""
+    return (params or {}).get("timeframe") or timeframe
 
 
 def chunk_config(s: dict, exchange: str, start: dt.date, params: dict | None = None) -> dict | None:
@@ -695,7 +701,10 @@ def plan(conn, found: list[dict], first: dict, today: dt.date, ft_version: str, 
     those never run, best prior score (the as-is 365-day Sharpe low end) first and each series' newest chunk first, then
     stored ones whose key moved, the one stored longest ago first, so refreshing the current year rotates through
     every series instead of holding the cap on the best few. An overlay series with an open shadow account
-    (lab/crypto/shadow.py) runs uncapped like an as-is one: its account is marked from the days its current chunk adds."""
+    (lab/crypto/shadow.py) runs uncapped like an as-is one: its account is marked from the days its current chunk adds.
+    An overlay that sets a timeframe runs on that venue's candles at it once they are fully backfilled; one that sets the
+    strategy's own timeframe is the same backtest as the overlay without it, so it never runs. Only the max_overlay
+    first of the waiting overlay chunks are kept as they are found: a grid of thousands puts millions in line."""
     done = {(s, e, o, c): (k, ok, n, at) for s, e, o, c, k, ok, n, at in conn.execute(
         "SELECT strategy, exchange, overlay, chunk_start, cache_key, ok, attempts, chunk_end FROM backtest_chunks")}
     score = {(s, e): lo for s, e, lo in conn.execute(
@@ -703,8 +712,13 @@ def plan(conn, found: list[dict], first: dict, today: dt.date, ft_version: str, 
     scored = {(s, e) for s, e in conn.execute("SELECT strategy, venue FROM readiness WHERE market = 'crypto' AND score IS NOT NULL")}
     shadowed = set(conn.execute("SELECT strategy, exchange, overlay FROM shadow_accounts "
                                 "WHERE overlay <> '' AND state <> 'retired'").fetchall())
-    todo, over, cached, skipped = [], [], 0, []
+    todo, over, cached, skipped, waiting = [], [], 0, [], 0
     digests: dict[tuple[str, str], dict[int, str]] = {}
+
+    def order(t):
+        return (t["stored"] is not None, t["stored"] or dt.date.min, -score.get((t["strategy"], t["exchange"]), -math.inf),
+                t["strategy"], t["exchange"], t["overlay"], -t["start"].toordinal())
+
     for s in found:
         if s["load_error"] or (ONLY and s["name"] not in ONLY):
             continue
@@ -718,32 +732,46 @@ def plan(conn, found: list[dict], first: dict, today: dt.date, ft_version: str, 
             except MarketsUnavailable as e:
                 skipped.append(f"{s['name']} on {ex}: {e}")
                 continue
-            if (ex, s["timeframe"]) not in digests:
-                digests[ex, s["timeframe"]] = candle_digests(ex, s["timeframe"], "chunk", today)
             ml = freqai_fragment(s["file"]) is not None
             if ml and not ml_venue(ex):
                 skipped.append(f"{s['name']} on {ex}: FreqAI needs OHLCV history this venue's API lacks")
                 continue
+            unfilled = set()
             for oid, o in [("", None), *([] if ml or (s["name"], ex) not in scored else (overlays or {}).items())]:
-                for start, end in (ml_chunks if ml else chunks)(since.date(), today):
+                if oid and o["params"].get("timeframe") == s["timeframe"]:
+                    continue
+                tf = chunk_timeframe(s["timeframe"], o and o["params"])
+                tf_since = first.get((ex, tf))
+                if tf_since is None:
+                    if tf not in unfilled:
+                        unfilled.add(tf)
+                        skipped.append(f"{s['name']} on {ex}: {tf} overlays wait, {tf} not fully backfilled")
+                    continue
+                if (ex, tf) not in digests:
+                    digests[ex, tf] = candle_digests(ex, tf, "chunk", today)
+                for start, end in (ml_chunks if ml else chunks)(tf_since.date(), today):
                     cfg = chunk_config(s, ex, start, o and o["params"])
-                    candles = digests[ex, s["timeframe"]].get(digest_key(start, today), "")
+                    candles = digests[ex, tf].get(digest_key(start, today), "")
                     key = chunk_key(s["file_hash"], ex, start, end, ft_version, candles, cfg)
                     prior = done.get((s["name"], ex, oid, start))
                     if prior and prior[0] == key and (prior[1] or prior[2] >= MAX_ATTEMPTS):
                         cached += 1
                         continue
                     attempts = prior[2] if prior and prior[0] == key and not prior[1] else 0
-                    (over if oid and (s["name"], ex, oid) not in shadowed else todo).append(
-                        {"strategy": s["name"], "exchange": ex, "start": start, "end": end, "key": key,
-                         "attempts": attempts, "candles": candles, "overlay": oid, "config": cfg,
-                         "stored": prior and prior[3]})
+                    task = {"strategy": s["name"], "exchange": ex, "start": start, "end": end, "key": key,
+                            "attempts": attempts, "candles": candles, "overlay": oid, "config": cfg, "timeframe": tf,
+                            "stored": prior and prior[3]}
+                    if not oid or (s["name"], ex, oid) in shadowed:
+                        todo.append(task)
+                        continue
+                    over.append(task)
+                    waiting += 1
+                    if len(over) >= 2 * max_overlay + 1000:
+                        over = heapq.nsmallest(max_overlay, over, key=order)
     # the newest chunks first: they feed every window, so a run cut short still updates the page
     todo.sort(key=lambda t: (-t["start"].toordinal(), t["strategy"], t["exchange"]))
-    over.sort(key=lambda t: (t["stored"] is not None, t["stored"] or dt.date.min,
-                             -score.get((t["strategy"], t["exchange"]), -math.inf), t["strategy"], t["exchange"],
-                             t["overlay"], -t["start"].toordinal()))
-    return todo + over[:max_overlay], cached, skipped, max(len(over) - max_overlay, 0)
+    over = heapq.nsmallest(max_overlay, over, key=order)
+    return todo + over, cached, skipped, waiting - len(over)
 
 
 def prune_ml(conn, found: list[dict], today: dt.date) -> None:
@@ -1134,7 +1162,7 @@ def main(runner: Runner | None = None, today: dt.date | None = None) -> int:
                     return fn(*args)
 
             def bt(t):
-                gb = task_gb(t["exchange"], tf.get(t["strategy"]), (t["end"] - t["start"]).days)
+                gb = task_gb(t["exchange"], t.get("timeframe") or tf.get(t["strategy"]), (t["end"] - t["start"]).days)
                 return held, gb, runner.backtest, t["strategy"], t["exchange"], t["start"], t["end"], t.get("config")
 
             with ThreadPoolExecutor(max_workers=WORKERS) as pool:
