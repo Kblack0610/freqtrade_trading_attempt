@@ -26,6 +26,7 @@ from fastapi.templating import Jinja2Templates
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from lab.crypto import book as book_lab
 from lab.money import guard as guard_lab
@@ -360,6 +361,22 @@ def _sign_in(request: Request, _exc: SignIn):
     if request.headers.get("HX-Request"):  # a poll: htmx loads /login as a page instead of swapping it into the table
         return Response(status_code=204, headers={"HX-Redirect": "/login"})
     return RedirectResponse("/login", status_code=303)
+
+
+@app.exception_handler(StarletteHTTPException)
+def _refused(request: Request, exc: StarletteHTTPException):
+    """A refused page request (a 404 record, a bad filter) renders in the site with a link back to its section (ui-audit T8).
+
+    An htmx poll gets plain text, since a page swapped into a table is worse than none, and so does a signed-out
+    request: the site's pages need a sign-in, and a sign-in error (/oauth/callback) says what to do in its text."""
+    user = auth.read_session(cfg, request.cookies.get(auth.COOKIE))
+    if not user or request.headers.get("HX-Request"):
+        return PlainTextResponse(str(exc.detail), status_code=exc.status_code, headers=exc.headers)
+    back = next((t for g in nav.groups(request.url.path) for t in g["tabs"] if t["current"]),
+                {"title": "Overview", "path": "/"})
+    ctx = {"user": user, "detail": exc.detail, "back": back, "status": exc.status_code,
+           "title": "Not found" if exc.status_code == 404 else "Not available"}
+    return templates.TemplateResponse(request, "missing.html", ctx, status_code=exc.status_code, headers=exc.headers)
 
 
 def user_of(request: Request) -> str:
