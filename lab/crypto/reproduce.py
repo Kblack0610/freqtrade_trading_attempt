@@ -2,7 +2,7 @@
 """Nightly reproduce check: re-run a random sample of cached results and compare them with what is stored.
 
 A cached backtest chunk or walk-forward fold is trusted because its cache key (strategy file, configs, Freqtrade
-version, dates, candle digest, hyperopt settings) still matches. That trust holds only if the same inputs give the
+version, dates, candle digest, hyperopt settings, the pairs the venue no longer lists) still matches. That trust holds only if the same inputs give the
 same output. This step picks REPRO_CHUNKS chunks and REPRO_FOLDS folds whose stored key equals the key their
 inputs give today, runs each again with the real runner, and compares:
 - a chunk by its trades (every stored column, sorted by open date and pair) and its final balance;
@@ -56,6 +56,10 @@ def chunk_sample(conn, rng: random.Random, n: int, ft_version: str, today: dt.da
     for cid, strategy, ex, start, end, key, final, name, file, file_hash, tf, oid, overlay in rows:
         if len(out) >= n:
             break
+        try:
+            analyze.dropped_pairs(ex)
+        except analyze.MarketsUnavailable:  # its key cannot be told, so it cannot be sampled
+            continue
         if (ex, tf) not in digests:
             digests[ex, tf] = analyze.candle_digests(ex, tf, "chunk", today)
         cfg = analyze.chunk_config({"name": name, "file": file, "file_hash": file_hash}, ex, start, overlay)
@@ -82,6 +86,10 @@ def fold_sample(conn, rng: random.Random, n: int, ft_version: str) -> list[dict]
         if len(out) >= n:
             break
         fold = (train_start, fold_start, test_end)
+        try:
+            analyze.dropped_pairs(ex)
+        except analyze.MarketsUnavailable:  # its key cannot be told, so it cannot be sampled
+            continue
         candles = walkforward.fold_candles(ex, tf, fold, days)
         tune = walkforward.tuning(strategy, file, metrics.seed_of(strategy, ex, fold_start))
         if walkforward.fold_key(file_hash, ex, fold, ft_version, candles, tune) == key:

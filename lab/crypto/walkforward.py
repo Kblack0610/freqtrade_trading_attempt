@@ -174,7 +174,8 @@ def tuning(strategy: str, file: str, seed: int) -> dict:
 def fold_key(file_hash: str, exchange: str, fold: tuple, ft_version: str, candles: str, tune: dict) -> str:
     return analyze.sha256(json.dumps([file_hash, analyze.config_digest(exchange), ft_version, exchange,
                                       [str(d) for d in fold], tune, LOSS, MIN_TRADES, EMBARGO_DAYS, candles,
-                                      robustness.settings(suggest.load_config()["confidence"])]).encode())
+                                      robustness.settings(suggest.load_config()["confidence"])]
+                                     + analyze.pair_part(exchange)).encode())
 
 
 def sampler_override(strategy: str, sampler: str) -> str:
@@ -393,6 +394,11 @@ def plan(conn, found: list[dict], first: dict, today: dt.date, ft_version: str) 
             if since is None:
                 skipped.append(f"{s['name']} on {ex}: {s['timeframe']} not fully backfilled")
                 continue
+            try:
+                analyze.dropped_pairs(ex)
+            except analyze.MarketsUnavailable as e:
+                skipped.append(f"{s['name']} on {ex}: {e}")
+                continue
             for fold in folds(today, lockbox=lockbox, since=since.date()):
                 candles = fold_candles(ex, s["timeframe"], fold, days)
                 seed = metrics.seed_of(s["name"], ex, fold[1])
@@ -562,6 +568,10 @@ def replay_plan(conn, pairs: set[tuple], ft_version: str) -> list[dict]:
             continue
         fold = (train_start, fold_start, test_end)
         tune = tuning(name, file, metrics.seed_of(name, ex, fold_start))
+        try:
+            analyze.dropped_pairs(ex)
+        except analyze.MarketsUnavailable:  # plan() already reported the venue as skipped
+            continue
         if fold_key(file_hash, ex, fold, ft_version, fold_candles(ex, timeframe, fold, days), tune) == key:
             out.append({"name": name, "exchange": ex, "file": file, "timeframe": timeframe, "fold": fold,
                         "key": key, "params": params})

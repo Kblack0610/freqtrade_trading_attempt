@@ -267,11 +267,55 @@ def config_digest(exchange: str) -> str:
     return "".join(sha256(p.read_bytes()) for p in config_files(exchange))
 
 
+class MarketsUnavailable(Exception):
+    """The venue's markets could not be loaded, so the pairs a run would use are unknown."""
+
+
+_dropped: dict[str, tuple[str, ...] | MarketsUnavailable] = {}
+
+
+def _load_dropped(exchange: str) -> tuple[str, ...]:
+    """The whitelist pairs freqtrade's pairlist leaves out over the venue's live markets, through the same
+    PairListManager a backtest builds."""
+    from freqtrade.configuration import Configuration
+    from freqtrade.enums import RunMode
+    from freqtrade.plugins.pairlistmanager import PairListManager
+    from freqtrade.resolvers import ExchangeResolver
+
+    cfg = Configuration.from_files([str(p) for p in config_files(exchange)])
+    cfg["runmode"] = RunMode.BACKTEST
+    pl = PairListManager(ExchangeResolver.load_exchange(cfg, validate=False, load_leverage_tiers=False), cfg)
+    pl.refresh_pairlist()
+    return tuple(sorted(whitelist(exchange) - set(pl.whitelist)))
+
+
+def dropped_pairs(exchange: str) -> tuple[str, ...]:
+    """The whitelist pairs a run on this venue leaves out because the venue no longer lists them (KuCoin's XMR/USDT
+    from 2026-11-30, tr-503). Loaded once per process; a failure is kept too, so a venue that is down is asked once,
+    and raises MarketsUnavailable on every call."""
+    if exchange not in _dropped:
+        try:
+            _dropped[exchange] = _load_dropped(exchange)
+        except Exception as e:
+            _dropped[exchange] = MarketsUnavailable(f"{exchange} markets: {type(e).__name__}: {e}")
+    got = _dropped[exchange]
+    if isinstance(got, MarketsUnavailable):
+        raise got
+    return got
+
+
+def pair_part(exchange: str) -> list:
+    """The key part for the pairs a run leaves out: none when it runs the whole whitelist, so those keys are the
+    ones stored before this part existed (config_digest already pins the whitelist)."""
+    dropped = dropped_pairs(exchange)
+    return [{"dropped": list(dropped)}] if dropped else []
+
+
 def chunk_key(file_hash: str, exchange: str, start: dt.date, end: dt.date, ft_version: str, candles: str,
               overlay: dict | None = None) -> str:
     """overlay is overlay_config()'s; an as-is chunk leaves it out, so its key is the one stored before overlays."""
     parts = [file_hash, config_digest(exchange), ft_version, exchange, str(start), str(end), candles]
-    return sha256(json.dumps(parts + [overlay] if overlay else parts, sort_keys=True).encode())
+    return sha256(json.dumps(parts + ([overlay] if overlay else []) + pair_part(exchange), sort_keys=True).encode())
 
 
 def candle_digests(exchange: str, timeframe: str, by: str, today: dt.date | None = None) -> dict:
@@ -668,6 +712,11 @@ def plan(conn, found: list[dict], first: dict, today: dt.date, ft_version: str, 
             since = first.get((ex, s["timeframe"]))
             if since is None:
                 skipped.append(f"{s['name']} on {ex}: {s['timeframe']} not fully backfilled")
+                continue
+            try:
+                dropped_pairs(ex)
+            except MarketsUnavailable as e:
+                skipped.append(f"{s['name']} on {ex}: {e}")
                 continue
             if (ex, s["timeframe"]) not in digests:
                 digests[ex, s["timeframe"]] = candle_digests(ex, s["timeframe"], "chunk", today)
