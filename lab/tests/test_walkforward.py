@@ -236,6 +236,18 @@ def test_every_backfilled_venue_gets_its_own_folds(wlab, monkeypatch):
     assert not any("okx" in r for r in raw["skipped"]), "a month before a venue's first training span is no fold, not a skip"
 
 
+def test_a_venue_whose_markets_fail_is_skipped_not_rerun(wlab, monkeypatch):
+    monkeypatch.setattr(wf, "ONLY", {"Live"})
+    assert wf.main(FakeRunner(), TODAY) == 0
+    monkeypatch.setattr(analyze, "_load_dropped", lambda ex: (_ for _ in ()).throw(ConnectionError("down")))
+    monkeypatch.setattr(analyze, "_dropped", {})  # the next night's process
+    runner = FakeRunner()
+    assert wf.main(runner, TODAY) == 0 and runner.calls == []
+    raw = wlab.execute("SELECT raw FROM runs WHERE kind = 'walkforward' ORDER BY id DESC LIMIT 1").fetchone()[0]
+    assert "Live on binanceus: binanceus markets: ConnectionError: down" in raw["skipped"]
+    assert wlab.execute("SELECT count(*) FROM walkforward WHERE strategy = 'Live'").fetchone()[0] == 3, "stored folds stay"
+
+
 def test_full_history_reaches_back_to_the_first_training_span_and_stops_at_the_lockbox():
     got = wf.folds(TODAY, 0, 180, lockbox=dt.date(2026, 9, 1), since=dt.date(2025, 11, 15))
     assert [f[1] for f in got] == [dt.date(2026, 6, 1), dt.date(2026, 7, 1), dt.date(2026, 8, 1)]

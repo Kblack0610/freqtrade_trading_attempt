@@ -39,3 +39,13 @@ def pytest_collection_modifyitems(config, items):
     keep = set(kept)
     config.hook.pytest_deselected(items=[i for i in items if i not in keep])
     items[:] = kept
+
+
+@pytest.fixture(autouse=True)
+def venue_lists_every_pair(monkeypatch):
+    """Tests do not reach a venue: every whitelist pair is listed, so cache keys carry no dropped-pairs part
+    (analyze.dropped_pairs). A test of a delisting sets analyze._load_dropped itself."""
+    from lab.crypto import analyze
+
+    monkeypatch.setattr(analyze, "_dropped", {})
+    monkeypatch.setattr(analyze, "_load_dropped", lambda exchange: ())
