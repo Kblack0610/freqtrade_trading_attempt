@@ -995,7 +995,12 @@ def book(request: Request):
     bands = {(r["strategy"], r["exchange"], r["basis"], r["horizon_months"]): {**r, "after_tax": book_lab.median_after_tax(r, cfg)}
              for r in rows("SELECT * FROM book")}
     board = rows(BOOK)
-    return page(request, "book.html", survivors=survivor_venues(), board=board, bands=bands, pop=None if board else population(cfg["confidence"]), budget=book_lab.budget(cfg),
+    # The ceiling rests on the record of the strategy a step would run: the top of the board.
+    edge = (rows("SELECT * FROM book_edge WHERE strategy = %s AND exchange = %s",
+                 (board[0]["strategy"], board[0]["exchange"])) or [None])[0] if board else None
+    kelly = {k: edge[k] for k in ("mu", "sigma", "years")} if edge else {}
+    return page(request, "book.html", survivors=survivor_venues(), board=board, bands=bands, pop=None if board else population(cfg["confidence"]),
+                budget=book_lab.budget(cfg, **kelly), edge=edge,
                 hurdle=book_lab.hurdle(cfg), yield_=cfg["book"]["tbill_yield"], tax=cfg["book"]["tax_short"],
                 mixtures=rows(MIXTURES, (cfg["mixtures"]["show"] + 1,)), climates=climate_table(rows(CLIMATES)),
                 vol=rows("SELECT * FROM vol_verdict ORDER BY exchange, baseline"),

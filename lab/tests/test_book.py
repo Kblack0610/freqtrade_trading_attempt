@@ -127,6 +127,13 @@ def test_a_coin_listed_later_still_counts_from_its_first_day():
     assert book.basket_sigma(closes) == pytest.approx(pd.Series([0.01, 100 / 101 - 1, (0.01 + 0.02) / 2]).std() * 365 ** 0.5)
 
 
+def test_edge_rows_annualize_the_scored_months_and_drop_an_unmeasured_sigma():
+    f = {PAIR: folds([0.02, -0.01] * 4), ("Short", "okx"): folds([0.05])}
+    (one,) = book.edge_rows(f, 0.6, CFG)
+    assert (one["strategy"], one["mu"], one["years"], one["sigma"]) == ("Good", pytest.approx(0.06), pytest.approx(8 / 12), 0.6)
+    assert [r["sigma"] for r in book.edge_rows(f, float("nan"), CFG) + book.edge_rows(f, 0.0, CFG)] == [None, None]
+
+
 def test_day_rows_count_zero_padded_days_scaled_to_the_stage_risk():
     cfg = {**CFG, "watcher": {**CFG["watcher"], "day_loss": 0.05},
            "book": {**CFG["book"], "stages": [{"name": "A", "capital": 100.0, "stake": 10.0, "max_open": 2},
@@ -150,14 +157,18 @@ def test_run_stores_only_scored_pairs_and_replaces_the_last(conn):
                          (name, start, start, end, r))
     for d, c in closes().items():
         conn.execute("INSERT INTO regimes (day, btc_close) VALUES (%s, %s)", (d.date(), float(c)))
-    assert book.run(conn, CFG) == {"book": 1} == book.run(conn, CFG)
+    basket = pd.DataFrame({"BTC": closes(), "ETH": closes(0.02)})
+    assert book.run(conn, CFG, basket) == {"book": 1} == book.run(conn, CFG, basket)
     assert conn.execute("SELECT count(*), min(strategy) FROM book").fetchone() == (4, "Good")
+    mu, years, sigma = conn.execute("SELECT mu, years, sigma FROM book_edge").fetchone()
+    assert (mu, years, sigma) == pytest.approx((0.06, 8 / 12, book.basket_sigma(basket)))
     assert conn.execute("SELECT count(*), min(strategy) FROM book_stops").fetchone() == (len(CFG["book"]["stages"]), "Good")
     assert conn.execute("SELECT count(*), min(days) > 0 FROM book_days").fetchone() == (len(CFG["book"]["stages"]), True)
     book.run(conn, {**CFG, "lockbox": {"start": dt.date(2000, 1, 1)}})
     assert conn.execute("SELECT count(*) FROM book").fetchone() == (0,)
     assert conn.execute("SELECT count(*) FROM book_stops").fetchone() == (0,)
     assert conn.execute("SELECT count(*) FROM book_days").fetchone() == (0,)
+    assert conn.execute("SELECT count(*) FROM book_edge").fetchone() == (0,)
 
 
 def series(values, start="2020-01-01"):

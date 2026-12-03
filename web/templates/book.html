@@ -123,14 +123,19 @@
 <p class="muted">Proposed amounts, from <code>lab/crypto/suggest.toml</code> [book]. No money is in use. The server and accountant figures are guesses until there is a quote.</p>
 <div class="scroll">
 <table>
-  <thead><tr><th>Stage</th><th class="n">Capital</th><th class="n">Per trade</th><th class="n">Most in open trades</th><th class="n">Daily limit stops entries at</th><th class="n">Hard stop exits at</th><th class="n">Server cost as a share of capital, per year</th></tr></thead>
+  <thead><tr><th>Stage</th><th class="n">Capital</th><th class="n">Per trade</th><th class="n">Most in open trades</th><th class="n">Daily limit stops entries at</th><th class="n">Hard stop exits at</th><th class="n">Server cost as a share of capital, per year</th><th class="n">Quarter-Kelly ceiling</th></tr></thead>
   <tbody>
   {% for s in budget.stages %}
-  <tr><td>{{ s.name }}</td><td class="n">${{ s.capital | int }}</td><td class="n">${{ s.stake | int }}</td><td class="n">${{ s.at_risk | int }}</td><td class="n">-${{ s.day_loss | int }}</td><td class="n">-${{ s.hard_stop | int }}</td><td class="n">{{ s.vps_share | pct(1) }}</td></tr>
+  <tr><td>{{ s.name }}</td><td class="n">${{ s.capital | int }}</td><td class="n">${{ s.stake | int }}</td><td class="n">${{ s.at_risk | int }}</td><td class="n">-${{ s.day_loss | int }}</td><td class="n">-${{ s.hard_stop | int }}</td><td class="n">{{ s.vps_share | pct(1) }}</td><td class="n">{% if s.kelly_ceiling is none %}unknown{% else %}${{ s.kelly_ceiling | int }}{% if s.over_kelly %} <strong>(open trades above it)</strong>{% endif %}{% endif %}</td></tr>
   {% endfor %}
   </tbody>
 </table>
 </div>
+{% if edge %}
+<p>Quarter-Kelly ceiling on the one-sided lower bound of the edge (lab <code>docs/risk.md</code> section 4), from {{ edge.strategy }} on {{ edge.exchange }}, the top of the board: edge {{ edge.mu | pct(1) }} a year over {{ "%.1f" | format(edge.years) }} years of out-of-sample months, basket volatility {{ edge.sigma | pct(1) }}. It stays at $0 until the record is long enough for the lower bound to clear zero.</p>
+{% else %}
+<p class="muted">Quarter-Kelly ceiling: unknown until a scored strategy has its edge stored by the next analysis run.</p>
+{% endif %}
 {% if bankroll %}
 <p>Bankroll, every venue together: {{ bankroll.accounts }} money accounts hold ${{ bankroll.capital | int }} of the ${{ bankroll.cap | int }} ceiling, equity ${{ bankroll.equity | int }}{% if bankroll.day_stop %}, day stop ${{ bankroll.day_stop | int }}{% endif %}, checked {{ bankroll.checked_at | ago }}.
 {% if bankroll.breached_at %}<strong>Stopped {{ bankroll.breached_at | ago }}: {{ bankroll.reason }}.</strong> Entries stay stopped until a human clears it.{% else %}Not stopped.{% endif %}</p>

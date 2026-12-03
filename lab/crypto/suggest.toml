@@ -175,6 +175,9 @@ tbill_yield = 0.044
 # this z (lab docs/risk.md section 4): quarter Kelly keeps 44% of the growth. lab/crypto/book.py kelly_ceiling.
 kelly_fraction = 0.25
 kelly_z = 1.645
+# The coins whose equal-weight daily closes give that sigma, from REGIME_EXCHANGE's 1d candles: the bots are one bet
+# (lab docs/risk.md section 2), measured on these four there.
+kelly_basket = ["BTC", "ETH", "SOL", "XRP"]
 
 # One bankroll across every lane that holds money (docs/pipeline.md, The real-money bar). Set by the human 2026-11-30.
 # lab/money/watcher.py enforces it: past any of these, every money account's entries stop, a bot's resting entry orders
