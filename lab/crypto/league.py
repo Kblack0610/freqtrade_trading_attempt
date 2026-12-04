@@ -162,7 +162,7 @@ def main() -> None:
 
     print(f"league: row {i} -> {name}: {strategy} on {exchange}, cohort {cohort}, overlay {overlay or BASE} (dry run)",
           flush=True)
-    args = ["freqtrade", "trade", "--userdir", str(USER_DATA), "--recursive-strategy-search",
+    args = [sys.executable, "-m", "lab.crypto.bot", "trade", "--userdir", str(USER_DATA), "--recursive-strategy-search",
             "--strategy", strategy, "--db-url", f"sqlite:///{STATE}/tradesv3.sqlite"]
     for c in configs:
         args += ["--config", str(c)]

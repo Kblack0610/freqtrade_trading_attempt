@@ -1,5 +1,6 @@
 import json
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -213,7 +214,7 @@ class _Ctx(Conn):
 def test_lifted_and_clean_starts_with_keys_last(monkeypatch, tmp_path, capsys):
     (args,) = run_lifted(monkeypatch, tmp_path, ready=True, stopped=None)
     configs = [args[i + 1] for i, a in enumerate(args) if a == "--config"]
-    assert configs[-1].endswith("keys.json") and args[:2] == ["freqtrade", "trade"]
+    assert configs[-1].endswith("keys.json") and args[:4] == [sys.executable, "-m", "lab.crypto.bot", "trade"]
     assert (tmp_path / "state" / "live.json").stat().st_mode & 0o077 == 0
     assert "k-value" not in capsys.readouterr().out
 

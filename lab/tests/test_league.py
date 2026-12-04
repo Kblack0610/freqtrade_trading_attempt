@@ -1,5 +1,6 @@
+import gc
 import json
-from pathlib import Path
+import sys
 
 import pytest
 from freqtrade.configuration import Configuration
@@ -104,8 +105,30 @@ def test_an_overlay_cannot_set_dry_run_or_a_key(tmp_path, toml, params, capsys):
     assert "refusing to start" in capsys.readouterr().err
 
 
-def test_an_exit_that_never_fills_is_bounded_and_the_image_caps_malloc_arenas():
-    # tr-395: unlimited exit re-placement left trades with hundreds of canceled orders, and reading them leaked native memory.
+def test_an_exit_that_never_fills_is_bounded():
+    # tr-395: unlimited exit re-placement left trades with hundreds of canceled orders.
     cfg = json.loads((league.USER_DATA / "config.base.json").read_text())
     assert 0 < cfg["unfilledtimeout"]["exit_timeout_count"] <= 5
-    assert "ENV MALLOC_ARENA_MAX=2" in (Path(__file__).parents[2] / "Dockerfile").read_text()
+
+
+def test_the_bot_runs_freqtrade_with_pythons_old_generation_gc_thresholds(pod, monkeypatch):
+    # tr-508: freqtrade's gc.set_threshold(50000, 500, 1000) starves Python 3.14's incremental GC, so every API read of
+    # trades and orders stayed resident and league bots grew into their 768Mi limit.
+    import freqtrade.main as ft
+    from lab.crypto import bot
+
+    started, fixture_exec = [], league.os.execvp
+    monkeypatch.setattr(league.os, "execvp", lambda cmd, args: (started.append(args), fixture_exec(cmd, args)))
+    pod("k-s kraken SampleStrategy")
+    assert started[0][:4] == [sys.executable, "-m", "lab.crypto.bot", "trade"]
+
+    seen = []
+    monkeypatch.setattr(ft, "main", lambda argv: (ft.gc_set_threshold(), seen.append((argv, gc.get_threshold()))))
+    monkeypatch.setattr(sys, "argv", ["bot", "trade", "--dry-run"])
+    before = gc.get_threshold()
+    try:
+        bot.main()
+    finally:
+        gc.set_threshold(*before)
+    assert seen == [(["trade", "--dry-run"], (50_000, *bot.OLD))]
+    assert bot.OLD[0] < 500

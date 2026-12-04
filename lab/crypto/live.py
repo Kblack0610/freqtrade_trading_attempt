@@ -157,7 +157,7 @@ def main() -> None:
         die("refusing to start: the strategy, its params or the config changed while the bot holds open trades (docs/operating-rules.md)")
 
     print(f"live: {name}: {strategy} on {exchange}, REAL MONEY, {live['stage']}", flush=True)
-    args = ["freqtrade", "trade", "--userdir", str(USER_DATA), "--recursive-strategy-search",
+    args = [sys.executable, "-m", "lab.crypto.bot", "trade", "--userdir", str(USER_DATA), "--recursive-strategy-search",
             "--strategy", strategy, "--db-url", f"sqlite:///{STATE}/tradesv3.sqlite"]
     for c in configs:
         args += ["--config", str(c)]
