@@ -51,6 +51,8 @@ Measured 2026-11-06, 3 minutes per venue against the live APIs: Kalshi walked 34
 
 Live 2026-11-15, the first 21 hours on #171 (tr-250, deployed 2026-11-14 23:12 UTC): every bars and trades run moved its cursor, and every bars Job completed (before #171 they were Failed). A bars run gets about 17 minutes a venue. In that time Kalshi fetches about 3,200 markets, Polymarket US about 3,800 and Polymarket global about 1,350. Trades finished four Kalshi dates in six runs. Kalshi bars is the slow job: at about 25k markets a day against 17k to 36k a date and 1,077 dates left, it finishes about one date a day, as fast as new dates settle, so it does not catch up while older dates are that size.
 
+Kalshi trades drained on 2026-12-03 (tr-539): the trades CronJob read 22 dates left on 2026-11-28 and 4 on 2026-12-01, at about one date a run, and job 29939520 reported `left: 0`. A Kalshi trades date of about 6,300 markets can take two runs (`done: False`, then `True`), so from here each new settle date shows as `left: 1` for one or two runs, then 0.
+
 What the venues serve:
 
 - Kalshi: `/historical/cutoff` was 2026-09-06 for both markets and trades. The archive reaches back to 2021-06, and markets settled in the few hours around the cutoff appear on both sides. Archive candles use bare field names (`yes_bid.close`), live ones the `_dollars` and `_fp` names; the adapter reads both. One request returns at most 5,000 candles, so a long market is read in windows.
