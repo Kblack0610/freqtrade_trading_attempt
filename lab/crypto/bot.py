@@ -18,6 +18,15 @@ def set_threshold() -> None:
     gc.set_threshold(YOUNG, *OLD)
 
 
+def command(user_data, strategy: str, state, configs) -> list[str]:
+    """The `freqtrade trade` command league.py and live.py exec, run through this module."""
+    args = [sys.executable, "-m", "lab.crypto.bot", "trade", "--userdir", str(user_data), "--recursive-strategy-search",
+            "--strategy", strategy, "--db-url", f"sqlite:///{state}/tradesv3.sqlite"]
+    for c in configs:
+        args += ["--config", str(c)]
+    return args
+
+
 def main() -> None:
     import freqtrade.main as ft
 

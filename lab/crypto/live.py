@@ -18,7 +18,7 @@ from pathlib import Path
 
 from lab.money import guard
 from lab.core import readiness
-from lab.crypto import suggest
+from lab.crypto import bot, suggest
 from lab.core.db import connect
 
 USER_DATA = Path(os.environ.get("FT_USER_DATA", "/repo/user_data"))
@@ -157,10 +157,7 @@ def main() -> None:
         die("refusing to start: the strategy, its params or the config changed while the bot holds open trades (docs/operating-rules.md)")
 
     print(f"live: {name}: {strategy} on {exchange}, REAL MONEY, {live['stage']}", flush=True)
-    args = [sys.executable, "-m", "lab.crypto.bot", "trade", "--userdir", str(USER_DATA), "--recursive-strategy-search",
-            "--strategy", strategy, "--db-url", f"sqlite:///{STATE}/tradesv3.sqlite"]
-    for c in configs:
-        args += ["--config", str(c)]
+    args = bot.command(USER_DATA, strategy, STATE, configs)
     os.execvp(args[0], args)
 
 
