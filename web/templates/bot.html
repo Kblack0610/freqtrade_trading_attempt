@@ -5,11 +5,11 @@
 {{ page_head(bot.name) }}
 <p class="muted">{{ bot.strategy }} on {{ bot.exchange }}, {{ "dry run" if bot.dry_run else "NOT DRY RUN" }}{% if bot.error %}, unreachable at the last update: {{ bot.error }}{% endif %}</p>
 
-<section class="tiles">
-  <div class="tile"><span class="label">Profit</span><span class="value {{ 'up' if (bot.profit_all_pct or 0) >= 0 else 'down' }}">{{ bot.profit_all_pct | num(2, "%") }}</span></div>
-  <div class="tile"><span class="label">Balance</span><span class="value">{{ bot.balance_total | num(2, " USD") }}</span></div>
-  <div class="tile"><span class="label">Win rate</span><span class="value">{{ bot.winrate_pct | num(0, "%") }}</span></div>
-  <div class="tile"><span class="label">Max drawdown</span><span class="value">{{ bot.max_drawdown_pct | num(2, "%") }}</span></div>
+<section class="kb-tiles">
+  <div class="kb-tile"><span class="tl">Profit</span><span class="tv {{ 'up' if (bot.profit_all_pct or 0) >= 0 else 'down' }}">{{ bot.profit_all_pct | num(2, "%") }}</span></div>
+  <div class="kb-tile"><span class="tl">Balance</span><span class="tv">{{ bot.balance_total | num(2, " USD") }}</span></div>
+  <div class="kb-tile"><span class="tl">Win rate</span><span class="tv">{{ bot.winrate_pct | num(0, "%") }}</span></div>
+  <div class="kb-tile"><span class="tl">Max drawdown</span><span class="tv">{{ bot.max_drawdown_pct | num(2, "%") }}</span></div>
 </section>
 
 <h2 class="sec">Profit over time</h2>

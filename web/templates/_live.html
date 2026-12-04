@@ -1,8 +1,8 @@
-<section class="tiles">
-  <div class="tile"><span class="label">Open positions</span><span class="value">{{ positions }}</span></div>
-  <div class="tile"><span class="label">Unrealized</span><span class="value {{ unrealized | tone }}">{{ unrealized | num(2, " USD") }}</span></div>
-  <div class="tile"><span class="label">At stake</span><span class="value">{{ stake | num(2, " USD") }}</span></div>
-  <div class="tile"><span class="label">Newest snapshot</span><span class="value {{ 'down' if stale(newest) }}">{{ newest | ago }}</span></div>
+<section class="kb-tiles">
+  <div class="kb-tile"><span class="tl">Open positions</span><span class="tv">{{ positions }}</span></div>
+  <div class="kb-tile"><span class="tl">Unrealized</span><span class="tv {{ unrealized | tone }}">{{ unrealized | num(2, " USD") }}</span></div>
+  <div class="kb-tile"><span class="tl">At stake</span><span class="tv">{{ stake | num(2, " USD") }}</span></div>
+  <div class="kb-tile"><span class="tl">Newest snapshot</span><span class="tv {{ 'down' if stale(newest) }}">{{ newest | ago }}</span></div>
 </section>
 {% if bots %}
 <div class="scroll">

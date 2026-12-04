@@ -5,13 +5,13 @@
 {{ page_head("Analysis run " ~ run.name) }}
 <p class="{{ 'up' if run.ok else ('down' if run.finished_at else 'muted') }}">{{ "ok" if run.ok else ("failed" if run.finished_at else "running") }}{% if run.took %}, took {{ (run.took.total_seconds() / 60) | num(0, " min") }}{% endif %}{% if run.raw.error %}: {{ run.raw.error }}{% endif %}</p>
 
-<section class="tiles">
-  <div class="tile"><span class="label">Strategies</span><span class="value">{{ run.raw.strategies or 0 }}</span></div>
-  <div class="tile"><span class="label">Years backtested</span><span class="value">{{ run.raw.chunks_run or 0 }}</span></div>
-  <div class="tile"><span class="label">Years cached</span><span class="value">{{ run.raw.chunks_cached or 0 }}</span></div>
-  <div class="tile"><span class="label">Years failed</span><span class="value {{ 'down' if run.raw.chunks_failed }}">{{ run.raw.chunks_failed or 0 }}</span></div>
-  <div class="tile"><span class="label">Bias checks</span><span class="value">{{ run.raw.bias_run or 0 }}</span></div>
-  <div class="tile"><span class="label">Windows measured</span><span class="value">{{ run.raw.windows or 0 }}</span></div>
+<section class="kb-tiles">
+  <div class="kb-tile"><span class="tl">Strategies</span><span class="tv">{{ run.raw.strategies or 0 }}</span></div>
+  <div class="kb-tile"><span class="tl">Years backtested</span><span class="tv">{{ run.raw.chunks_run or 0 }}</span></div>
+  <div class="kb-tile"><span class="tl">Years cached</span><span class="tv">{{ run.raw.chunks_cached or 0 }}</span></div>
+  <div class="kb-tile"><span class="tl">Years failed</span><span class="tv {{ 'down' if run.raw.chunks_failed }}">{{ run.raw.chunks_failed or 0 }}</span></div>
+  <div class="kb-tile"><span class="tl">Bias checks</span><span class="tv">{{ run.raw.bias_run or 0 }}</span></div>
+  <div class="kb-tile"><span class="tl">Windows measured</span><span class="tv">{{ run.raw.windows or 0 }}</span></div>
 </section>
 <p class="muted">Freqtrade {{ run.raw.freqtrade or "-" }} on {{ (run.raw.exchanges or []) | join(", ") }}{% if run.raw.only %}, only {{ run.raw.only | join(", ") }}{% endif %}. {{ run.raw.load_failed or 0 }} strategies failed to load; {{ run.raw.bias_failed or 0 }} bias checks could not run.</p>
 

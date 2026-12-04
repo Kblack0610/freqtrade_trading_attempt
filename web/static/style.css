@@ -1,5 +1,5 @@
 /* Palette, fonts, type scale, the shell and the shared parts (section head, error block, fold, clamped
-   cell, record list: kit/ui.css) come from the pinned web-kit (static/kit, web/kit.lock). This file
+   cell, record list: kit/ui.css; card and tiles: kit/components.css) come from the pinned web-kit (static/kit, web/kit.lock). This file
    keeps trader's own colours and its page and component rules, loaded after the kit. */
 :root {
   --up: #1a7f4b;
@@ -22,10 +22,10 @@ h1 { font-size: 1.4rem; margin: 0.5rem 0; }
 .up { color: var(--up); }
 .down { color: var(--down); }
 .alert { background: var(--alert-bg); color: var(--down); padding: 0.75rem 1rem; border-radius: 8px; font-weight: 600; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 0.75rem; margin: 1rem 0; }
-.tile { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 0.75rem 1rem; display: flex; flex-direction: column; }
-.tile .label { color: var(--muted); font-size: 0.8rem; }
-.tile .value { font-size: 1.3rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* Trader's variants of the kit's components.css (kb-tiles, kb-card): spacing, a gain or loss hue on a tile value, the card's inner parts. */
+.kb-tiles { margin: 1rem 0; }
+.kb-tile .tv.up { --c: var(--up); }
+.kb-tile .tv.down { --c: var(--down); }
 .scroll { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
 th, td { padding: 0.45rem 0.75rem; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--line); }
@@ -44,15 +44,12 @@ nav.tabs { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; margin: 0.5rem 0 1
 nav.tabs a { white-space: nowrap; }
 nav.tabs a[aria-current="page"] { color: var(--ink); font-weight: 600; }
 tr.muted td { color: var(--muted); }
-a.tile { color: var(--ink); }
-a.tile:hover { text-decoration: none; border-color: var(--accent); }
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 0.75rem 1rem; margin: 0 0 0.75rem; }
-.card h3 { margin: 0 0 0.25rem; font-size: 1rem; }
-.card p { margin: 0.25rem 0 0.5rem; }
-.card details > summary { cursor: pointer; margin: 0.5rem 0; }
-dl.card { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; }
-dl.card dt { color: var(--muted); }
-dl.card dd { margin: 0; }
+.kb-card h3 { margin: 0 0 0.25rem; font-size: 1rem; }
+.kb-card p { margin: 0.25rem 0 0.5rem; }
+.kb-card details > summary { cursor: pointer; margin: 0.5rem 0; }
+dl.kb-card { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; }
+dl.kb-card dt { color: var(--muted); }
+dl.kb-card dd { margin: 0; }
 pre { margin: 0; padding: 0.5rem 0.75rem; overflow-x: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; font-size: 0.85rem; }
 code { font-size: 0.9em; }
 

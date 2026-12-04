@@ -31,7 +31,7 @@
 <p class="muted">Each variant's windows before the lockbox, pooled and held to the <code>lab/crypto/suggest.toml</code> [confidence] gates with the betting lane's own trial count; the lockbox months are read only for a variant that passes every other gate. The event-contract league trades exactly the ready variants. A variant entering or leaving this set, or a paper account drifting from its backtest, is filed on the agent board by the nightly research loop.</p>
 <p>{{ readiness | selectattr("ready") | list | length }} of {{ readiness | length }} variants are ready for paper.</p>
 {% for r in readiness %}
-<details class="card">
+<details class="kb-card">
   <summary><strong>{{ r.family }}</strong> <span title="{{ r.params | tojson }}">{{ r.variant[:8] }}</span> on {{ r.venue }}: {% if r.ready %}<span class="up">ready</span>{% else %}<span class="down">not ready: {{ (r.gates | rejectattr("pass") | first).gate }}</span>{% endif %} <span class="muted">{{ r.passed }} of {{ r.gates | length }} gates, {{ r.windows }} windows, {{ "{:,}".format(r.trades) }} trades, per trade {{ r.expectancy | pct(2) }} ({{ r.expectancy_lo | pct(2) }} to {{ r.expectancy_hi | pct(2) }}), {{ r.trials }} trials, judged {{ r.computed_at | ago }}</span></summary>
   {% set gates = r.gates %}{% include "_gates.html" %}
 </details>
