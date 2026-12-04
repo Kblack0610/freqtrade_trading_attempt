@@ -14,6 +14,10 @@ The repo README is the reference for layout, the analysis and the site. These pa
 - [Telemetry](telemetry.md): the events the lab records, as the `## Usage events` table `event-catalogue` reads.
 - [Anytime-valid gates](anytime-gates.md): proposed confidence-sequence replacements for the drift and dry run gates, option a chosen, build queued.
 
+## Plans
+
+- [plans/](plans/2026-11-30_trader_ui_audit.md): the trader.kblab.me UI audit of 2026-11-30, per route.
+
 ## Scope and legal
 
 - [scope/trader/](scope/trader/prd.md): the PRD and TSD, with the acceptance criteria each test checks.
