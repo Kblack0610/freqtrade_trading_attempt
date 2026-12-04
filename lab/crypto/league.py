@@ -18,6 +18,8 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
+from lab.crypto import bot
+
 USER_DATA = Path(os.environ.get("FT_USER_DATA", "/repo/user_data"))
 ROSTER = Path(os.environ.get("LEAGUE_ROSTER", "/etc/freqtrade-league/roster.tsv"))
 STATE = Path(os.environ.get("LEAGUE_STATE", "/freqtrade/state"))
@@ -162,10 +164,7 @@ def main() -> None:
 
     print(f"league: row {i} -> {name}: {strategy} on {exchange}, cohort {cohort}, overlay {overlay or BASE} (dry run)",
           flush=True)
-    args = ["freqtrade", "trade", "--userdir", str(USER_DATA), "--recursive-strategy-search",
-            "--strategy", strategy, "--db-url", f"sqlite:///{STATE}/tradesv3.sqlite"]
-    for c in configs:
-        args += ["--config", str(c)]
+    args = bot.command(USER_DATA, strategy, STATE, configs)
     os.execvp(args[0], args)
 
 
