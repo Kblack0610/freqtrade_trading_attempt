@@ -1,4 +1,4 @@
-<article class="card">
+<article class="kb-card">
   <h3>{% if sg.strategy %}<a href="/strategies/{{ sg.strategy }}{% if sg.exchange and sg.kind != 'demote' %}?exchange={{ sg.exchange }}{% endif %}">{{ sg.strategy }}</a>{% endif %}{% if sg.exchange %} on {{ sg.exchange }}{% endif %}{% if sg.bot %}, bot <a href="/bots/{{ sg.bot }}">{{ sg.bot }}</a>{% endif %}</h3>
   <p>{{ sg.summary }}</p>
   <pre>{{ sg.action }}</pre>

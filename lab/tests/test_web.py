@@ -729,6 +729,7 @@ def test_nav_groups_render_in_order(signed_in):
     assert heads == ["Now", "Evidence", "Pipeline"]
     assert 'class="kb-nav"' in html and '<kb-shell>' in html and "/static/kit/kb-shell.js" in html
     assert "/static/kit/ui.css" in html and "/static/kit/kb-ui.js" in html
+    assert html.index("/static/kit/components.css") < html.index("/static/style.css")
 
 
 @pytest.mark.parametrize("path,tab", [("/", "Overview"), ("/bots/kraken-s001", "Overview"), ("/strategies/Strategy001", "Strategies"),
@@ -758,6 +759,16 @@ def test_kit_files_match_the_lock():
         f = web / "static" / "kit" / name
         assert f.exists(), f"{name} missing: run python ~/.dotfiles/.local/src/web-kit/fetch-kit.py web/kit.lock web/static/kit"
         assert hashlib.sha256(f.read_bytes()).hexdigest() == want
+
+
+def test_card_and_tiles_come_from_the_kit_only():
+    from pathlib import Path
+
+    # The kit's components.css owns card and tiles (kb-card, kb-tiles, kb-tile); trader draws only those names.
+    web = Path(__file__).parents[2] / "web"
+    old = re.compile(r'class="([^"]*\s)?(card|tiles?|label|value)[\s"]|\.(card|tiles?)(?![\w-])')
+    for f in [*(web / "templates").glob("*.html"), web / "static" / "style.css"]:
+        assert not old.search(f.read_text()), f"{f.name} draws or styles an old card/tile name"
 
 
 def test_account_setup_catalog_uses_typed_refs_and_latest_observations(conn, signed_in):
