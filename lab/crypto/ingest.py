@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Ingest, run every 5 minutes: every league bot's REST API, plus the lab files, into the trader database.
 
-Per bot: closed trades (/trades, paged) and open trades (/status) are upserted by
-(bot, trade_id, open_date), and one bot_snapshots row is written from /profit, /balance and
+Per bot: closed trades (/trades, paged newest close first, see closed_trades) and open trades (/status) are
+upserted by (bot, trade_id, open_date), and one bot_snapshots row is written from /profit, /balance and
 /show_config, with the newest candle time of each open trade's pair (/pair_candles) for /live.
 Each trade the bot recorded its entry candle for (lab/entry_inputs.py, Freqtrade custom data) gets one `crypto`
 decision in the same transaction, read from /trades/open/custom-data, and one by one for a trade that closed
@@ -34,13 +34,17 @@ from lab.core.util import utc
 ROSTER = Path(os.environ.get("LEAGUE_ROSTER", "/etc/freqtrade-league/roster.tsv"))
 # Pod N of the StatefulSet answers at <set>-N.<service>; both names default to freqtrade-league.
 HOST_FMT = os.environ.get("LEAGUE_HOST_FMT", "freqtrade-league-{i}.freqtrade-league:8080")
-PAGE = 500  # the most /trades returns per call
+# Trades per /trades call. A run reads only the few that closed lately, and each read allocates in the bot (tr-551),
+# so a page is small; a bot's first run pages through its whole history once.
+PAGE = 50
 # bot_snapshots keeps every row this long, then the last of each hour, then the last of each day for good.
 SNAPSHOT_FULL_DAYS = 7
 SNAPSHOT_HOURLY_DAYS = 90
 
 LEAGUE = "crypto"  # decisions.league
 # A trade that opened and closed between two runs is read one by one, if it closed this recently and has no decision.
+# It is also how far before the newest stored close each run re-reads /trades (read_back_to): raising it raises
+# every run's read, and the bot memory each read costs.
 TRACE_CLOSED_HOURS = 6
 
 Fetch = Callable[..., object]
@@ -55,13 +59,17 @@ def http_fetch(i: int, path: str, method: str = "GET") -> object:
         return json.load(resp)
 
 
+def closed_at(t: dict):
+    return utc(t.get("close_timestamp")) or utc(t.get("close_date"))
+
+
 def trade_row(t: dict) -> dict:
     return {
         "trade_id": t["trade_id"],
         "open_date": utc(t.get("open_timestamp")) or utc(t["open_date"]),
         "pair": t["pair"],
         "is_open": bool(t["is_open"]),
-        "close_date": utc(t.get("close_timestamp")) or utc(t.get("close_date")),
+        "close_date": closed_at(t),
         "open_rate": t.get("open_rate"),
         "close_rate": t.get("close_rate"),
         "amount": t.get("amount"),
@@ -105,14 +113,28 @@ def snapshot_row(cfg: dict, prof: dict, bal: dict) -> dict:
     }
 
 
-def closed_trades(fetch: Fetch, i: int) -> list[dict]:
+def closed_trades(fetch: Fetch, i: int, since: dt.datetime | None) -> list[dict]:
+    """The bot's closed trades, newest close first, down to the first page that reaches back before `since`;
+    None reads them all. Re-reading every trade each run made the bots' memory grow with their history (tr-551)."""
     out, offset = [], 0
     while True:
-        page = fetch(i, f"trades?limit={PAGE}&offset={offset}&order_by_id=true")
+        page = fetch(i, f"trades?limit={PAGE}&offset={offset}&order_by_id=false")  # newest close first
         out += page["trades"]
         offset += len(page["trades"])
         if not page["trades"] or offset >= page["total_trades"]:
             return out
+        oldest = closed_at(page["trades"][-1])
+        if since is not None and oldest is not None and oldest < since:
+            return out
+
+
+def read_back_to(conn, bot: str) -> dt.datetime | None:
+    """How far back closed_trades reads: TRACE_CLOSED_HOURS before the newest close stored. Every trade that closed
+    since the last run, a trade that run read open included, closed after that close; the overlap absorbs a close
+    stamped a little before it was recorded and keeps a recent close in the trace window. None, reading every trade,
+    while the bot has no closed trade stored. A closed trade is written once: freqtrade does not change it later."""
+    newest = conn.execute("SELECT max(close_date) FROM bot_trades WHERE bot = %s AND NOT is_open", (bot,)).fetchone()[0]
+    return None if newest is None else utc(newest) - dt.timedelta(hours=TRACE_CLOSED_HOURS)
 
 
 def traced(conn, bot: str, trades: list[dict]) -> set[tuple]:
@@ -207,11 +229,12 @@ def ingest_bot(conn, fetch: Fetch, i: int, row: Row, now: dt.datetime) -> dict:
     snap: dict = {k: None for k in SNAPSHOT_COLS}
     trades: list[dict] = []
     decisions: list[dict] = []
+    since = read_back_to(conn, name)  # a database fault raises here, not as the bot's error
     try:
         cfg, prof, bal = fetch(i, "show_config"), fetch(i, "profit"), fetch(i, "balance")
         snap.update(snapshot_row(cfg, prof, bal))
         status = list(fetch(i, "status"))
-        trades = [trade_row(t) for t in closed_trades(fetch, i) + status]
+        trades = [trade_row(t) for t in closed_trades(fetch, i, since) + status]
         snap["raw"].obj.update(timeframe=cfg.get("timeframe"),
                                candles=candles(fetch, i, cfg.get("timeframe"), {t["pair"] for t in status}))
     except Exception as e:  # one dead bot must not hide the others
