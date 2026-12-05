@@ -6,6 +6,7 @@ Notable changes to the trader strategy repo, newest first. The image is built on
 
 ### Added
 
+- Markets: the nightly families walk-forward backtests every venue the bars backfill covers. Kalshi keeps its families; Polymarket US and Polymarket global run `longshot` and `calibration` (`[family_venues]` in `lab/events/markets.toml`), sharing `budget_min`, so the Polymarket US paper league's forward check has backtest rows to read (tr-38).
 - Markets: an OddsPapi table tennis totals adapter (`lab/sports/oddspapi.py`, venue `oddspapi`) in the odds_api totals shape tt_totals reads, resolving a match to its total points from the per-game scores; no job sweeps it until its key is in SOPS. Event backtests now score calibration beside CLV: each order carries the rule's probability, and `market_backtests.metrics` gains `brier`, `brier_book`, `prob_mean`, `prob_hit` and `prob_n` (tr-272).
 - `/desk` page: lot-size notes, the best dry run of each recent day and the weather bets on one page (ar-3306).
 - Beta stage documents: this changelog, privacy and terms (`docs/legal/`), a PRD and TSD (`docs/scope/trader/`), and a `.githooks/pre-push` that runs Ruff.

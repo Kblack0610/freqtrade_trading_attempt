@@ -207,14 +207,14 @@ def test_load_links_takes_every_rule_link_and_no_llm_or_ambiguous_one(conn):
     assert got == {"K1": ("G1", "Home"), "K2": ("G1", "Away")}
 
 
-def write_bars(fs, root, d, rows):
+def write_bars(fs, root, d, rows, venue="kalshi"):
     """rows of (market_id, ts, bid, ask), ts an hour offset from T0 or a timestamp."""
-    key = f"{root}/venue=kalshi/date={d}.parquet"
+    key = f"{root}/venue={venue}/date={d}.parquet"
     fs.create_dir(key.rsplit("/", 1)[0], recursive=True)
     cols = {f.name: [] for f in SCHEMAS["bars"]}
     for mid, h, bid, ask in rows:
         ts = h if isinstance(h, pd.Timestamp) else at(h)
-        for k, v in zip(cols, ("kalshi", mid, ts, 3600, bid, ask, None, None, None, None, 1000.0, None)):
+        for k, v in zip(cols, (venue, mid, ts, 3600, bid, ask, None, None, None, None, 1000.0, None)):
             cols[k].append(v)
     pq.write_table(pa.table(cols, schema=SCHEMAS["bars"]), key, filesystem=fs)
 
@@ -241,12 +241,13 @@ def test_a_training_book_that_reaches_into_its_window_raises_lookahead():
 FIRST, TODAY = dt.date(2026, 3, 1), dt.date(2026, 11, 14)  # March to September test, October the lockbox
 
 
-def walkforward_book(conn, fs, yes_rate):
+def walkforward_book(conn, fs, yes_rate, venue="kalshi"):
     """Three markets a day, one event, all yes or all no, each quoted at 0.84 / 0.86 half a day before it settles:
     a yes buyer at 0.86 earns when more than about 87% resolve yes. Every settle date is backfilled."""
     root = f"{CFG['recorder']['bucket']}/{CFG['history']['prefix']}/bars"
-    conn.execute("DELETE FROM trials WHERE exchange = 'kalshi'")  # the fixture keeps the register's seeded rows
-    conn.execute("INSERT INTO venues (venue, title, kind) VALUES ('kalshi', 'kalshi', 'exchange') ON CONFLICT DO NOTHING")
+    conn.execute("DELETE FROM trials WHERE exchange = %s", (venue,))  # the fixture keeps the register's seeded rows
+    conn.execute("INSERT INTO venues (venue, title, kind) VALUES (%s, %s, 'exchange') ON CONFLICT DO NOTHING",
+                 (venue, venue))
     days = [FIRST + dt.timedelta(days=i) for i in range((dt.date(2026, 11, 1) - FIRST).days)]
     markets, res = [], []
     for i, d in enumerate(days):
@@ -254,17 +255,17 @@ def walkforward_book(conn, fs, yes_rate):
         yes = (i * yes_rate) % 1 + yes_rate >= 1 or yes_rate == 1  # an even spread of yes days at the rate
         ids = [f"D{i}-{k}" for k in range(3)]
         for m in ids:
-            markets.append(("kalshi", m, f"E{i}", m, close - pd.Timedelta(days=2), close))
-            res.append(("kalshi", m, "yes" if yes else "no", 1.0 if yes else 0.0, close))
-        write_bars(fs, root, d, [(m, close - pd.Timedelta(hours=12), 0.84, 0.86) for m in ids])
+            markets.append((venue, m, f"E{i}", m, close - pd.Timedelta(days=2), close))
+            res.append((venue, m, "yes" if yes else "no", 1.0 if yes else 0.0, close))
+        write_bars(fs, root, d, [(m, close - pd.Timedelta(hours=12), 0.84, 0.86) for m in ids], venue)
     with conn.cursor() as cur:
         cur.executemany("INSERT INTO markets (venue, market_id, event_id, series_id, title, market_type, status, "
                         "open_time, close_time, first_seen, updated_at) VALUES (%s, %s, %s, 'S', %s, 'binary', "
                         "'settled', %s, %s, now(), now())", markets)
         cur.executemany("INSERT INTO resolutions (venue, market_id, result, value, settled_at) "
                         "VALUES (%s, %s, %s, %s, %s)", res)
-        cur.executemany("INSERT INTO market_backfill (venue, job, unit, done) VALUES ('kalshi', 'bars', %s, true)",
-                        [(d.isoformat(),) for d in days])
+        cur.executemany("INSERT INTO market_backfill (venue, job, unit, done) VALUES (%s, 'bars', %s, true)",
+                        [(venue, d.isoformat()) for d in days])
 
 
 def readiness(conn):
@@ -349,6 +350,30 @@ def test_no_edge_fails_the_gate_and_never_reads_the_lockbox(conn, tmp_path):
     traded = conn.execute("SELECT gates FROM readiness WHERE family = 'longshot' AND trades > 0").fetchall()
     assert traded and all(next(g for g in r[0] if g["gate"].startswith("expectancy"))["pass"] is False for r in traded)
     assert conn.execute("SELECT count(*) FROM market_backtests WHERE start_at >= '2026-10-01'").fetchone()[0] == 0
+
+
+def test_no_venue_walks_every_venue_of_family_venues_with_its_own_families(conn, tmp_path):
+    fs = pafs.SubTreeFileSystem(str(tmp_path), pafs.LocalFileSystem())
+    walkforward_book(conn, fs, 0.86)
+    walkforward_book(conn, fs, 0.86, "polymarket_us")
+    try:
+        assert families.main([], fs=fs, today=TODAY) == 0
+        ran = dict(conn.execute("SELECT venue, array_agg(DISTINCT family ORDER BY family) FROM market_backtests "
+                                "GROUP BY venue").fetchall())
+        # Kalshi runs its whole list; polymarket_us only longshot and calibration, the families that read no Kalshi
+        # series or links; polymarket (global) has no backfilled month, so it is skipped and writes no readiness
+        assert ran["polymarket_us"] == ["calibration", "longshot"]
+        assert {"calibration", "longshot"} <= set(ran["kalshi"])
+        venues = {r[0] for r in conn.execute("SELECT DISTINCT venue FROM readiness WHERE market = 'events'")}
+        assert venues == {"kalshi", "polymarket_us"}
+        n = len(grid.variants(CFG["families"]["longshot"]))
+        assert conn.execute("SELECT count(*) FROM market_backtests WHERE venue = 'polymarket_us' AND family = "
+                            "'longshot'").fetchone()[0] == 7 * n
+        assert families.main(["--family", "weather"], fs=fs, today=TODAY) == 0  # a family a venue does not list
+        assert conn.execute("SELECT count(*) FROM market_backtests WHERE venue = 'polymarket_us' AND family = "
+                            "'weather'").fetchone()[0] == 0
+    finally:
+        conn.execute("DELETE FROM trials WHERE exchange = 'polymarket_us'")
 
 
 # tt_totals: a sportsbook's totals lines and the pair's earlier finals
