@@ -4,6 +4,9 @@ each family's grid forward over the settled months, then gates each variant on t
 
   python -m lab.events.families [--venue V] [--family F ...] [--rerun]
 
+With no --venue it walks every venue of markets.toml [family_venues] with the families listed there, each venue
+given an equal share of what is left of `budget_min` when it starts.
+
 Walk-forward: a window is one whole calendar month before the current one whose every settle date the history
 backfill has finished (market_backfill, bars done), and its book is the bars of the markets that settled in it.
 Each variant runs on each window as configured, through backtest.run(), which registers the window as a trial before
@@ -994,35 +997,50 @@ def gate(conn, loader: Loader, names, test, lockbox, done: set, cfg: dict, ccfg:
 
 def main(argv: list[str] | None = None, fs=None, today: dt.date | None = None) -> int:
     ap = argparse.ArgumentParser(prog="markets.families")
-    ap.add_argument("--venue", default="kalshi")
-    ap.add_argument("--family", nargs="*", choices=COMMANDS + LINES, help="default: every family the venue's kind runs")
+    ap.add_argument("--venue", help="default: every venue of [family_venues]")
+    ap.add_argument("--family", nargs="*", choices=COMMANDS + LINES,
+                    help="default: the venue's [family_venues] list, else every family its kind runs")
     ap.add_argument("--rerun", action="store_true", help="run every window again, stored or not")
     a = ap.parse_args(argv)
     cfg, ccfg = load_config(), suggest.load_config()["confidence"]
     fam = cfg["families"]
     if set(categories()) != {name for name, grid in fam.items() if isinstance(grid, dict)}:
         raise ValueError("every market family needs a category")
-    sportsbook = cfg["venues"][a.venue].get("kind") == "sportsbook"
-    fits = LINES if sportsbook else COMMANDS
-    a.family = a.family or list(fits)
-    if set(a.family) - set(fits):
-        ap.error(f"{a.venue} runs {', '.join(fits)}: a sportsbook runs line families, an exchange the others")
+    plan = {}  # venue -> the families it runs this time
+    for venue in [a.venue] if a.venue else list(cfg["family_venues"]):
+        fits = LINES if cfg["venues"][venue].get("kind") == "sportsbook" else COMMANDS
+        listed = cfg["family_venues"].get(venue, list(fits))
+        if a.venue and a.family and set(a.family) - set(fits):
+            ap.error(f"{venue} runs {', '.join(fits)}: a sportsbook runs line families, an exchange the others")
+        names = (a.family if a.venue else [f for f in listed if f in a.family]) if a.family else listed
+        if names:
+            plan[venue] = names
     today = today or dt.datetime.now(UTC).date()
-    stop = time.monotonic() + fam["budget_min"] * 60
+    deadline = time.monotonic() + fam["budget_min"] * 60
     fs = fs or s3_from_env()
     with connect(autocommit=True) as conn:
-        done = recorded_dates(fs, cfg, a.venue) if sportsbook else done_dates(conn, a.venue)
-        windows = months(done, today)
-        cut = max(len(windows) - fam["lockbox_months"], 0)
-        test, lockbox = windows[:cut], windows[cut:]
-        print(f"families: {a.venue}: {len(test)} test windows, lockbox {[str(s) for s, _ in lockbox]}", flush=True)
-        loader = Loader(conn, fs, a.venue, cfg)
-        ran = walk(conn, loader, a.family, test, done, cfg, a.rerun, stop=stop)
-        passed = gate(conn, loader, a.family, test, lockbox, done, cfg, ccfg,
-                      dt.datetime.combine(today, dt.time(), UTC))
-    print(json.dumps({"venue": a.venue, "windows": len(test), "lockbox": len(lockbox), "ran": ran, "ready": passed}),
-          flush=True)
+        for i, (venue, names) in enumerate(plan.items()):
+            stop = time.monotonic() + max(deadline - time.monotonic(), 0) / (len(plan) - i)  # an equal share of what is left
+            run_venue(conn, fs, venue, names, cfg, ccfg, today, a.rerun, stop)
     return 0
+
+
+def run_venue(conn, fs, venue: str, names: list, cfg: dict, ccfg: dict, today: dt.date, rerun: bool,
+              stop: float) -> None:
+    """Walk one venue's families forward and gate them; a venue with no backfilled month is reported and skipped."""
+    sportsbook = cfg["venues"][venue].get("kind") == "sportsbook"
+    done = recorded_dates(fs, cfg, venue) if sportsbook else done_dates(conn, venue)
+    windows = months(done, today)
+    cut = max(len(windows) - cfg["families"]["lockbox_months"], 0)
+    test, lockbox = windows[:cut], windows[cut:]
+    print(f"families: {venue}: {len(test)} test windows, lockbox {[str(s) for s, _ in lockbox]}", flush=True)
+    ran, passed = 0, {}
+    if windows:
+        loader = Loader(conn, fs, venue, cfg)
+        ran = walk(conn, loader, names, test, done, cfg, rerun, stop=stop)
+        passed = gate(conn, loader, names, test, lockbox, done, cfg, ccfg, dt.datetime.combine(today, dt.time(), UTC))
+    print(json.dumps({"venue": venue, "windows": len(test), "lockbox": len(lockbox), "ran": ran, "ready": passed}),
+          flush=True)
 
 
 if __name__ == "__main__":

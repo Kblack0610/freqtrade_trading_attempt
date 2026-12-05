@@ -273,8 +273,18 @@ lockbox_months = 1
 # PBO splits the family's daily returns into this many blocks, as the mixtures do (suggest.toml [mixtures]).
 pbo_blocks = 8
 # A run starts no window after this long; the next run resumes. The CronJob's deadline leaves room for the window
-# in hand and the gate.
+# in hand and the gate. A run over several venues splits it as [history] does: each venue gets an equal share of what
+# is left when it starts.
 budget_min = 150
+
+[family_venues]
+# What python -m lab.events.families walks with no --venue, and the families each venue runs: every venue the bars
+# backfill covers ([history] bars_venues). weather and observed read Kalshi series and gap reads the kalshi_game rule's
+# links, so they stay on Kalshi. Polymarket global is backtest only: a US resident may not trade it, so it has no paper
+# league. A sportsbook (odds_api) runs its line families by --venue once it records a sport they can trade.
+kalshi = ["longshot", "calibration", "gap", "weather", "observed"]
+polymarket_us = ["longshot", "calibration"]
+polymarket = ["longshot", "calibration"]
 
 [families.longshot]
 # Favourite-longshot bias: longshots are bought too dear and favourites too cheap. Buy one side of every market
