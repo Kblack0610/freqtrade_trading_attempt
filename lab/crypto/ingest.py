@@ -43,6 +43,8 @@ SNAPSHOT_HOURLY_DAYS = 90
 
 LEAGUE = "crypto"  # decisions.league
 # A trade that opened and closed between two runs is read one by one, if it closed this recently and has no decision.
+# It is also how far before the newest stored close each run re-reads /trades (read_back_to): raising it raises
+# every run's read, and the bot memory each read costs.
 TRACE_CLOSED_HOURS = 6
 
 Fetch = Callable[..., object]
@@ -121,7 +123,8 @@ def closed_trades(fetch: Fetch, i: int, since: dt.datetime | None) -> list[dict]
         offset += len(page["trades"])
         if not page["trades"] or offset >= page["total_trades"]:
             return out
-        if since is not None and closed_at(page["trades"][-1]) < since:
+        oldest = closed_at(page["trades"][-1])
+        if since is not None and oldest is not None and oldest < since:
             return out
 
 
@@ -129,7 +132,7 @@ def read_back_to(conn, bot: str) -> dt.datetime | None:
     """How far back closed_trades reads: TRACE_CLOSED_HOURS before the newest close stored. Every trade that closed
     since the last run, a trade that run read open included, closed after that close; the overlap absorbs a close
     stamped a little before it was recorded and keeps a recent close in the trace window. None, reading every trade,
-    while the bot has no closed trade stored."""
+    while the bot has no closed trade stored. A closed trade is written once: freqtrade does not change it later."""
     newest = conn.execute("SELECT max(close_date) FROM bot_trades WHERE bot = %s AND NOT is_open", (bot,)).fetchone()[0]
     return None if newest is None else utc(newest) - dt.timedelta(hours=TRACE_CLOSED_HOURS)
 
@@ -226,11 +229,12 @@ def ingest_bot(conn, fetch: Fetch, i: int, row: Row, now: dt.datetime) -> dict:
     snap: dict = {k: None for k in SNAPSHOT_COLS}
     trades: list[dict] = []
     decisions: list[dict] = []
+    since = read_back_to(conn, name)  # a database fault raises here, not as the bot's error
     try:
         cfg, prof, bal = fetch(i, "show_config"), fetch(i, "profit"), fetch(i, "balance")
         snap.update(snapshot_row(cfg, prof, bal))
         status = list(fetch(i, "status"))
-        trades = [trade_row(t) for t in closed_trades(fetch, i, read_back_to(conn, name)) + status]
+        trades = [trade_row(t) for t in closed_trades(fetch, i, since) + status]
         snap["raw"].obj.update(timeframe=cfg.get("timeframe"),
                                candles=candles(fetch, i, cfg.get("timeframe"), {t["pair"] for t in status}))
     except Exception as e:  # one dead bot must not hide the others
