@@ -102,7 +102,6 @@ Every cohort in `lab/crypto/cohorts.toml` states its question, pick rule, bot co
 |---|---|---|---|
 | `league` | how do the hand-picked starters run live | by hand | 12 |
 | `aggressive` | do the near-misses hold up live | top 4 by Sharpe low end, best overlay each, on 3 venues | 12 |
-| `mixture` | does the best 1/N mixture hold up live | the best ungated 1/N mixture by low end, one bot per sleeve | 2 |
 | `strategies` | what does every strategy leave out of its backtest (fills, fees, live candles) | every tradable strategy on binanceus | 49 |
 | `diverse` | does each different way of making money hold up live | `kind = "archive"`: one diverse pick per filled cell on binanceus, 1 h or slower, at most 16 | up to 16 |
 

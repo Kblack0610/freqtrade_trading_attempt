@@ -3,9 +3,7 @@
 
 `python -m lab.crypto.cohorts pick <cohort>` prints a JSON list of roster lines. A strategy cohort (aggressive) is the top
 strategies by the low end of the Sharpe interval in the cohort's window, each with the setup overlay that scored best
-for it, one row per venue; lookahead-biased or unloadable strategies are left out, since their backtests are void. A
-mixture cohort (`kind = "mixture"`) is the sleeves of the best mixture lab/crypto/mixtures.py scored that bots can run as
-specified, one row per sleeve on its own exchange. An all cohort (`kind = "all"`) is every lookahead-clean, loadable
+for it, one row per venue; lookahead-biased or unloadable strategies are left out, since their backtests are void. An all cohort (`kind = "all"`) is every lookahead-clean, loadable
 strategy outside its skipped families, one row per venue, refused when its candle calls would pass the venue's
 budget. An archive cohort (`kind = "archive"`) is one elite per filled cell of the diversity archive (lab/crypto/diversity.py)
 on its venues and timeframe floor, best Sharpe low end first, keeping one only when its edge before fees is above 0
@@ -19,7 +17,6 @@ merges.
 """
 
 import json
-import math
 import os
 import statistics
 import sys
@@ -87,23 +84,6 @@ def pick(rows: list[tuple], cfg: dict, known: set[str]) -> list[str]:
     order = sorted(best, key=lambda s: (-best[s][0], s))[:cfg["top"]]
     return [f"{cfg['prefix']}-{v}-{s.lower()} {v} {s} {cfg['cohort']} {best[s][1] or BASE}"
             for s in order for v in cfg["venues"]]
-
-
-def mixture_rows(conn, weighting: str, gated: bool, min_days: int) -> list[tuple]:
-    """(variant, sleeves, lo, sharpe) of every mixture of that weighting and gate with an interval over min_days."""
-    return list(conn.execute(
-        "SELECT variant, spec->'sleeves', lo, sharpe FROM mixtures "
-        "WHERE weighting = %s AND gated = %s AND days >= %s AND lo IS NOT NULL",
-        (weighting, gated, min_days)))
-
-
-def pick_mixture(rows: list[tuple], cfg: dict) -> list[str]:
-    """Pure: roster lines for the best mixture by the low end of its interval (then Sharpe, then variant), one per
-    sleeve on the sleeve's own exchange, each under the base overlay: sleeves are walk-forward returns, not overlays."""
-    if not rows:
-        return []
-    _, sleeves, _, _ = min(rows, key=lambda r: (-r[2], -(r[3] if r[3] is not None else -math.inf), r[0]))
-    return [f"{cfg['prefix']}-{e}-{s.lower()} {e} {s} {cfg['cohort']} {BASE}" for s, e in sleeves]
 
 
 def winner_rows(conn) -> list[tuple]:
@@ -275,8 +255,6 @@ def main(argv: list[str]) -> int:
         elif cfg.get("kind") == "shadow":
             known, _ = variants.load()
             lines = pick_winners(winner_rows(conn), cfg, set(known))
-        elif cfg.get("kind") == "mixture":
-            lines = pick_mixture(mixture_rows(conn, cfg["weighting"], cfg["gated"], cfg["min_days"]), cfg)
         else:
             known, _ = variants.load()
             lines = pick(score_rows(conn, cfg["window"], cfg["rank_venues"], cfg["min_trades"]), cfg, set(known))
