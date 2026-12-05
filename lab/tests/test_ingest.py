@@ -7,12 +7,14 @@ from lab.crypto.league import Row
 T0 = dt.datetime(2026, 11, 4, 12, tzinfo=dt.timezone.utc)
 
 
-def trade(tid: int, is_open: bool, profit: float = 0.01) -> dict:
+def trade(tid: int, is_open: bool, profit: float = 0.01, closed_min: int | None = None) -> dict:
+    """Trade tid; a closed one closes `closed_min` minutes after 2026-11-04 14:43:53 (default tid)."""
     t = {"trade_id": tid, "pair": "BTC/USD", "is_open": is_open, "open_date": "2026-11-04 12:20:14",
          "open_timestamp": 1793794814763 + tid, "open_rate": 78000.0, "amount": 0.004, "stake_amount": 330.0,
          "profit_ratio": profit, "profit_abs": 330 * profit, "enter_tag": "", "exit_reason": None if is_open else "roi"}
     if not is_open:
-        t.update(close_date="2026-11-04 14:43:53", close_timestamp=1793803433830, close_rate=79000.0)
+        t.update(close_date="2026-11-04 14:43:53", close_rate=79000.0,
+                 close_timestamp=1793803433830 + 60_000 * (tid if closed_min is None else closed_min))
     return t
 
 
@@ -23,6 +25,7 @@ class FakeBots:
         self.bots = list(bots)
         self.candle_paths: list[str] = []
         self.custom_paths: list[str] = []
+        self.trade_paths: list[str] = []
 
     def __call__(self, i: int, path: str):
         b = self.bots[i]
@@ -50,10 +53,13 @@ class FakeBots:
             ids = [t["trade_id"] for t in b["open"]] if tid == "open" else [int(tid)]
             return [{"trade_id": i, "custom_data": [{"key": "entry_inputs", "type": "dict", "value": b["custom"][i]}]}
                     for i in ids if i in b.get("custom", {})]
-        if path.startswith("trades?"):
+        if path.startswith("trades?"):  # freqtrade orders by id unless order_by_id=false: newest close first
+            self.trade_paths.append(path)
             q = dict(kv.split("=") for kv in path.split("?")[1].split("&"))
             off, lim = int(q["offset"]), int(q["limit"])
-            return {"trades": b["closed"][off:off + lim], "total_trades": len(b["closed"])}
+            closed = b["closed"] if q.get("order_by_id", "true") == "true" else sorted(
+                b["closed"], key=lambda t: -t["close_timestamp"])
+            return {"trades": closed[off:off + lim], "total_trades": len(b["closed"])}
         raise KeyError(path)
 
 
@@ -85,6 +91,22 @@ def test_rerun_adds_no_duplicates_and_tracks_closes(conn, monkeypatch, ws_off):
     bots.bots[0]["open"] = []  # trade 5 timed out unfilled and the bot dropped it
     ingest.ingest_bot(conn, bots, 0, Row("k-s", "kraken", "S"), T0 + dt.timedelta(hours=3))
     assert count(conn, "SELECT count(*) FROM bot_trades") == 4
+
+
+def test_a_rerun_reads_only_the_trades_that_closed_lately(conn, monkeypatch):
+    monkeypatch.setattr(ingest, "PAGE", 2)
+    later = 60 * (ingest.TRACE_CLOSED_HOURS + 1)  # minutes
+    old = [trade(tid, False, closed_min=tid) for tid in range(1, 6)]  # closed more than the overlap before the rest
+    bots = FakeBots({"closed": old + [trade(tid, False, closed_min=later + tid) for tid in range(6, 9)], "open": []})
+    ingest.ingest_bot(conn, bots, 0, Row("k-s", "kraken", "S"), T0)
+    assert len(bots.trade_paths) == 4 and count(conn, "SELECT count(*) FROM bot_trades") == 8  # first run: all
+
+    bots.trade_paths.clear()
+    bots.bots[0]["closed"].append(trade(9, False, closed_min=later + 9))
+    snap = ingest.ingest_bot(conn, bots, 0, Row("k-s", "kraken", "S"), T0 + dt.timedelta(minutes=5))
+    # 9, 8 | 7, 6 | 5, 4: the third page closed before the overlap, so the older ones are not read again
+    assert bots.trade_paths == [f"trades?limit=2&offset={o}&order_by_id=false" for o in (0, 2, 4)] and snap["trade_rows"] == 6
+    assert count(conn, "SELECT count(*) FROM bot_trades WHERE NOT is_open") == 9
 
 
 def test_snapshot_keeps_the_newest_candle_of_each_open_pair(conn):
