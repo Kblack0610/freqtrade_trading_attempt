@@ -7,6 +7,10 @@
 <p class="alert">Not dry run: {{ live_bots | join(", ") }}. The league must never trade real money; stop these bots.</p>
 {% endif %}
 
+<section class="kb-tiles" aria-label="Headline numbers">
+{% for t in kpis %}<div class="kb-tile"{% if t.tone %} data-tone="{{ t.tone }}"{% endif %}><span class="tl">{{ t.label }}</span><span class="tv">{{ t.value }}</span>{% if t.sub %}<span class="ts1">{{ t.sub }}</span>{% endif %}</div>
+{% endfor %}</section>
+
 {% include "_lanes.html" %}
 
 <h2 class="sec">Cohorts</h2>
