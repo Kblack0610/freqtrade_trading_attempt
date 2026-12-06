@@ -6,9 +6,10 @@ from pandas import DataFrame
 # --------------------------------
 
 import talib.abstract as ta
+from lab.exit_hold import ExitHold
 
 
-class MACDStrategy(IStrategy):
+class MACDStrategy(ExitHold, IStrategy):
     """
     author@: Gert Wohlgemuth
 

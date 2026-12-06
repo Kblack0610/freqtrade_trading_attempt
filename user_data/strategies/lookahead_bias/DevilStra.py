@@ -23,6 +23,7 @@ import math
 from pandas import DataFrame
 
 from lab.god_genes import condition_generator
+from lab.exit_hold import ExitHold
 
 # ########################## SETTINGS ##############################
 # pairlist lenght(use exact count of pairs you used in whitelist size+1):
@@ -328,7 +329,7 @@ def spell_finder(index, space):
     return SPELLS[index][space+"_params"]
 
 
-class DevilStra(IStrategy):
+class DevilStra(ExitHold, IStrategy):
     # #################### RESULT PASTE PLACE ####################
     # 16/16:    108 trades. 75/18/15 Wins/Draws/Losses. Avg profit   7.77%. Median profit   8.89%. Total profit  0.08404983 BTC (  84.05Σ%). Avg duration 3 days, 6:49:00 min. Objective: -11.22849
 

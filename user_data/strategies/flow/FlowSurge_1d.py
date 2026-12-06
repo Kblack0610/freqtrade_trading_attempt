@@ -8,9 +8,10 @@ from lab import channels
 from pandas import DataFrame
 
 from freqtrade.strategy import IStrategy
+from lab.exit_hold import ExitHold
 
 
-class FlowSurge_1d(IStrategy):
+class FlowSurge_1d(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "1d"
     can_short = False

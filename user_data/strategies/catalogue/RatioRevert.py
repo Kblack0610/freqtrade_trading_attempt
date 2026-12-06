@@ -8,9 +8,10 @@ from pandas import DataFrame
 
 from freqtrade.strategy import IStrategy
 from lab import channels
+from lab.exit_hold import ExitHold
 
 
-class RatioRevert(IStrategy):
+class RatioRevert(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "1h"
     can_short = False

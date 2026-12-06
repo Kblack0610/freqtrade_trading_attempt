@@ -13,9 +13,10 @@ import talib.abstract as ta
 import freqtrade.vendor.qtpylib.indicators as qtpylib
 from datetime import datetime
 from freqtrade.persistence import Trade
+from lab.exit_hold import ExitHold
 
 
-class CustomStoplossWithPSAR(IStrategy):
+class CustomStoplossWithPSAR(ExitHold, IStrategy):
     """
     this is an example class, implementing a PSAR based trailing stop loss
     you are supposed to take the `custom_stoploss()` and `populate_indicators()`

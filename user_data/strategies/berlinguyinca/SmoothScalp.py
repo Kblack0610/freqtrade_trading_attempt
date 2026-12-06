@@ -13,9 +13,10 @@ from pandas import DataFrame, DatetimeIndex, merge
 import talib.abstract as ta
 import freqtrade.vendor.qtpylib.indicators as qtpylib
 import numpy  # noqa
+from lab.exit_hold import ExitHold
 
 
-class SmoothScalp(IStrategy):
+class SmoothScalp(ExitHold, IStrategy):
     """
         this strategy is based around the idea of generating a lot of potentatils buys and make tiny profits on each trade
 

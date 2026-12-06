@@ -15,8 +15,9 @@ from pandas import DataFrame, DatetimeIndex, merge
 import talib.abstract as ta
 import freqtrade.vendor.qtpylib.indicators as qtpylib
 import numpy  # noqa
+from lab.exit_hold import ExitHold
 
-class ReinforcedQuickie(IStrategy):
+class ReinforcedQuickie(ExitHold, IStrategy):
     """
 
     author@: Gert Wohlgemuth

@@ -8,9 +8,10 @@ from lab import patterns
 from pandas import DataFrame
 
 from freqtrade.strategy import IStrategy
+from lab.exit_hold import ExitHold
 
 
-class ChartAscendingTriangle_4h(IStrategy):
+class ChartAscendingTriangle_4h(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "4h"
     can_short = False

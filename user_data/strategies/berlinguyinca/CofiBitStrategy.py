@@ -4,12 +4,13 @@ import talib.abstract as ta
 from freqtrade.strategy import IStrategy
 from freqtrade.strategy import IntParameter
 from pandas import DataFrame
+from lab.exit_hold import ExitHold
 
 
 # --------------------------------
 
 
-class CofiBitStrategy(IStrategy):
+class CofiBitStrategy(ExitHold, IStrategy):
     """
         taken from slack by user CofiBit
     """

@@ -48,9 +48,10 @@ from pandas import DataFrame
 import talib.abstract as ta
 from functools import reduce
 import freqtrade.vendor.qtpylib.indicators as qtpylib
+from lab.exit_hold import ExitHold
 
 
-class Diamond(IStrategy):
+class Diamond(ExitHold, IStrategy):
     # ###################### RESULT PLACE ######################
     #    Config: 5 x UNLIMITED STOCK costume pair list,
     #    hyperopt : 5000 x SortinoHyperOptLossDaily,

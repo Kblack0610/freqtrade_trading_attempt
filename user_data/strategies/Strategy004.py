@@ -7,9 +7,10 @@ from pandas import DataFrame
 # --------------------------------
 
 import talib.abstract as ta
+from lab.exit_hold import ExitHold
 
 
-class Strategy004(IStrategy):
+class Strategy004(ExitHold, IStrategy):
 
     """
     Strategy 004

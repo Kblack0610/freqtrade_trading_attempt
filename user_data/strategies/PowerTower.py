@@ -16,9 +16,10 @@ from freqtrade.strategy import (BooleanParameter, CategoricalParameter, DecimalP
 import talib.abstract as ta
 import pandas_ta as pta
 from technical import qtpylib
+from lab.exit_hold import ExitHold
 
 
-class PowerTower(IStrategy):
+class PowerTower(ExitHold, IStrategy):
     # By: Masoud Azizi (@mablue)
     # Power Tower is a complitly New Strategy(or Candlistic Pattern or Indicator) to finding strongly rising coins.
     # much effective than "Three black Crows" but based on Idea of this candlestick pattern, but with different rules!

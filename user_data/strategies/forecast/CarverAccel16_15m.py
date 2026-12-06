@@ -7,9 +7,10 @@ from pandas import DataFrame
 
 from freqtrade.strategy import IStrategy
 from lab import channels, forecasts
+from lab.exit_hold import ExitHold
 
 
-class CarverAccel16_15m(IStrategy):
+class CarverAccel16_15m(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "15m"
     can_short = False

@@ -8,9 +8,10 @@ from lab import patterns
 from pandas import DataFrame
 
 from freqtrade.strategy import IStrategy
+from lab.exit_hold import ExitHold
 
 
-class ChartResistanceBreak_15m(IStrategy):
+class ChartResistanceBreak_15m(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "15m"
     can_short = False

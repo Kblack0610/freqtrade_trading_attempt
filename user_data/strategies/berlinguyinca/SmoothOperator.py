@@ -8,11 +8,12 @@ from pandas import DataFrame
 import talib.abstract as ta
 import freqtrade.vendor.qtpylib.indicators as qtpylib
 import numpy  # noqa
+from lab.exit_hold import ExitHold
 
 # DO NOT USE, just playing with smooting and graphs!
 
 
-class SmoothOperator(IStrategy):
+class SmoothOperator(ExitHold, IStrategy):
     """
 
     author@: Gert Wohlgemuth

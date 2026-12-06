@@ -2,9 +2,10 @@ from pandas import DataFrame
 from technical.indicators import cmf
 
 from freqtrade.strategy import IStrategy
+from lab.exit_hold import ExitHold
 
 
-class TechnicalExampleStrategy(IStrategy):
+class TechnicalExampleStrategy(ExitHold, IStrategy):
     INTERFACE_VERSION: int = 3
     minimal_roi = {
         "0": 0.01

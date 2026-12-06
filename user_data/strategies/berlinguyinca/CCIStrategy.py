@@ -7,9 +7,10 @@ from pandas import DataFrame, Series, DatetimeIndex, merge
 
 import talib.abstract as ta
 import freqtrade.vendor.qtpylib.indicators as qtpylib
+from lab.exit_hold import ExitHold
 
 
-class CCIStrategy(IStrategy):
+class CCIStrategy(ExitHold, IStrategy):
     INTERFACE_VERSION: int = 3
     # Minimal ROI designed for the strategy.
     # This attribute will be overridden if the config file contains "minimal_roi"

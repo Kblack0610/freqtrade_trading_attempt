@@ -16,9 +16,10 @@ import talib.abstract as ta
 import freqtrade.vendor.qtpylib.indicators as qtpylib
 import numpy  # noqa
 from lab.entry_inputs import EntryInputs
+from lab.exit_hold import ExitHold
 
 
-class ClucMay72018(EntryInputs, IStrategy):
+class ClucMay72018(ExitHold, EntryInputs, IStrategy):
     """
 
     author@: Gert Wohlgemuth

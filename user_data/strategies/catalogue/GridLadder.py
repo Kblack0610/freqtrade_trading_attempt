@@ -5,9 +5,10 @@ last fill, the last layer included. Long only, spot. A trend down walks it to th
 from pandas import DataFrame
 
 from freqtrade.strategy import IStrategy
+from lab.exit_hold import ExitHold
 
 
-class GridLadder(IStrategy):
+class GridLadder(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "1h"
     can_short = False

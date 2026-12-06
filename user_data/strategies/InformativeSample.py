@@ -8,9 +8,10 @@ from pandas import DataFrame
 
 import talib.abstract as ta
 import freqtrade.vendor.qtpylib.indicators as qtpylib
+from lab.exit_hold import ExitHold
 
 
-class InformativeSample(IStrategy):
+class InformativeSample(ExitHold, IStrategy):
     """
     Sample strategy implementing Informative Pairs - compares stake_currency with USDT.
     Not performing very well - but should serve as an example how to use a referential pair against USDT.

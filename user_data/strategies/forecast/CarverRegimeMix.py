@@ -7,9 +7,10 @@ from pandas import DataFrame
 
 from freqtrade.strategy import IStrategy
 from lab import channels, forecasts
+from lab.exit_hold import ExitHold
 
 
-class CarverRegimeMix(IStrategy):
+class CarverRegimeMix(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "1d"
     can_short = False

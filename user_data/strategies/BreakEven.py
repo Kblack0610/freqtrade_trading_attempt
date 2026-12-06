@@ -1,11 +1,12 @@
 # --- Do not remove these libs ---
 from freqtrade.strategy import IStrategy
 from pandas import DataFrame
+from lab.exit_hold import ExitHold
 
 # --------------------------------
 
 
-class BreakEven(IStrategy):
+class BreakEven(ExitHold, IStrategy):
     """
     author@: lenik
 

@@ -44,9 +44,10 @@ from datetime import timedelta
 from pandas import DataFrame
 
 from freqtrade.strategy import IStrategy
+from lab.exit_hold import ExitHold
 
 
-class {name}(IStrategy):
+class {name}(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "{timeframe}"
     can_short = False
@@ -79,9 +80,10 @@ from pandas import DataFrame
 
 from freqtrade.strategy import IStrategy
 from lab import channels
+from lab.exit_hold import ExitHold
 
 
-class {name}(IStrategy):
+class {name}(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "{timeframe}"
     can_short = False
@@ -120,9 +122,10 @@ from pandas import DataFrame
 
 from freqtrade.strategy import IStrategy
 from lab import channels, forecasts
+from lab.exit_hold import ExitHold
 
 
-class {name}(IStrategy):
+class {name}(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "{timeframe}"
     can_short = False
@@ -163,9 +166,10 @@ from pandas import DataFrame
 
 from freqtrade.strategy import IStrategy, merge_informative_pair
 from lab import channels, metrics
+from lab.exit_hold import ExitHold
 
 
-class {name}(IStrategy):
+class {name}(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "{timeframe}"
     can_short = False

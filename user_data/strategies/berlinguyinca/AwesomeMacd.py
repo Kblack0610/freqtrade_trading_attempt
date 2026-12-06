@@ -3,12 +3,13 @@ from freqtrade.strategy import IStrategy
 from pandas import DataFrame
 import talib.abstract as ta
 import freqtrade.vendor.qtpylib.indicators as qtpylib
+from lab.exit_hold import ExitHold
 
 
 # --------------------------------
 
 
-class AwesomeMacd(IStrategy):
+class AwesomeMacd(ExitHold, IStrategy):
     """
 
     author@: Gert Wohlgemuth

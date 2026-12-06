@@ -17,6 +17,7 @@ from pandas import DataFrame
 import talib.abstract as ta
 import freqtrade.vendor.qtpylib.indicators as qtpylib
 import numpy
+from lab.exit_hold import ExitHold
 
 
 
@@ -33,7 +34,7 @@ rsiSellTP = 45
 rsiSellVal = 88
 
 
-class SwingHighToSky(IStrategy):
+class SwingHighToSky(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
 
     timeframe = '15m'

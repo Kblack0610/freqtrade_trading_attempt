@@ -6,9 +6,10 @@ benchmarks, with the literature's 200 days. Walk-forward runs it as written and 
 from pandas import DataFrame
 
 from freqtrade.strategy import IntParameter, IStrategy
+from lab.exit_hold import ExitHold
 
 
-class BtcTrend200(IStrategy):
+class BtcTrend200(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "1d"
     can_short = False

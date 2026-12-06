@@ -10,9 +10,10 @@ from pandas import DataFrame
 
 import talib.abstract as ta
 import freqtrade.vendor.qtpylib.indicators as qtpylib
+from lab.exit_hold import ExitHold
 
 
-class Strategy001_custom_exit(IStrategy):
+class Strategy001_custom_exit(ExitHold, IStrategy):
 
     """
     Strategy 001_custom_exit

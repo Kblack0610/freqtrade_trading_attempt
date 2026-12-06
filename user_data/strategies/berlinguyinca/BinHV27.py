@@ -15,9 +15,10 @@ import talib.abstract as ta
 import freqtrade.vendor.qtpylib.indicators as qtpylib
 import numpy  # noqa
 from lab.entry_inputs import EntryInputs
+from lab.exit_hold import ExitHold
 
 
-class BinHV27(EntryInputs, IStrategy):
+class BinHV27(ExitHold, EntryInputs, IStrategy):
     """
 
         strategy sponsored by user BinH from slack

@@ -9,9 +9,10 @@ from pandas import DataFrame
 
 from freqtrade.strategy import IStrategy, merge_informative_pair
 from lab import channels, metrics
+from lab.exit_hold import ExitHold
 
 
-class RangeZ24_1d(IStrategy):
+class RangeZ24_1d(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "1d"
     can_short = False

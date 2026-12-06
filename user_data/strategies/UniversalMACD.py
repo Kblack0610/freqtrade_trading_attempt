@@ -16,9 +16,10 @@ from freqtrade.strategy import (BooleanParameter, CategoricalParameter, DecimalP
 import talib.abstract as ta
 import pandas_ta as pta
 from technical import qtpylib
+from lab.exit_hold import ExitHold
 
 
-class UniversalMACD(IStrategy):
+class UniversalMACD(ExitHold, IStrategy):
     # By: Masoud Azizi (@mablue)
     # Tradingview Page: https://www.tradingview.com/script/xNEWcB8s-Universal-Moving-Average-Convergence-Divergence/
 

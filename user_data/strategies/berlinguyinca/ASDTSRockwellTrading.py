@@ -8,9 +8,10 @@ from pandas import DataFrame
 
 import talib.abstract as ta
 import freqtrade.vendor.qtpylib.indicators as qtpylib
+from lab.exit_hold import ExitHold
 
 
-class ASDTSRockwellTrading(IStrategy):
+class ASDTSRockwellTrading(ExitHold, IStrategy):
     """
     trading strategy based on the concept explained at https://www.youtube.com/watch?v=mmAWVmKN4J0
     author@: Gert Wohlgemuth

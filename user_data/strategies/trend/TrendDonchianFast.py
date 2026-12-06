@@ -6,9 +6,10 @@ from pandas import DataFrame
 
 from freqtrade.strategy import IStrategy
 from lab import channels
+from lab.exit_hold import ExitHold
 
 
-class TrendDonchianFast(IStrategy):
+class TrendDonchianFast(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "1d"
     can_short = False

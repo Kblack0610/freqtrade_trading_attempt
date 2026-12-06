@@ -7,9 +7,10 @@ from pandas import DataFrame
 
 import talib.abstract as ta
 import freqtrade.vendor.qtpylib.indicators as qtpylib
+from lab.exit_hold import ExitHold
 
 
-class Quickie(IStrategy):
+class Quickie(ExitHold, IStrategy):
     """
 
     author@: Gert Wohlgemuth

@@ -7,9 +7,10 @@ from pandas import DataFrame
 import talib.abstract as ta
 import freqtrade.vendor.qtpylib.indicators as qtpylib
 import numpy  # noqa
+from lab.exit_hold import ExitHold
 
 
-class EMASkipPump(IStrategy):
+class EMASkipPump(ExitHold, IStrategy):
 
     """
         basic strategy, which trys to avoid pump and dump market conditions. Shared from the tradingview

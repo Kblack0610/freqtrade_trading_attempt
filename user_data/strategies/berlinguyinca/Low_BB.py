@@ -14,11 +14,12 @@ from pandas import DataFrame, DatetimeIndex, merge
 
 import talib.abstract as ta
 import freqtrade.vendor.qtpylib.indicators as qtpylib
+from lab.exit_hold import ExitHold
 
 
 # import numpy as np # noqa
 
-class Low_BB(IStrategy):
+class Low_BB(ExitHold, IStrategy):
     """
 
     author@: Thorsten
