@@ -20,7 +20,7 @@ def test_every_league_row_has_the_same_columns():
                                  "realized": 90, "open_positions": 1, "fills": 4, "settled": 3, "retired_at": None,
                                  "stopped_at": None, "breached_at": None, "state": "running", "marked_at": None}],
                                {"a": [50, 40]}, paper.rule_of)[0]
-    bot = {"name": "b", "strategy": "S", "ts": 1, "balance_total": 1050.0, "profit_all_abs": 50.0, "profit_closed_abs": 40.0,
+    bot = {"name": "b", "strategy": "S", "exchange": "kraken", "ts": 1, "balance_total": 1050.0, "profit_all_abs": 50.0, "profit_closed_abs": 40.0,
            "open_trades": 1, "closed_trades": 2, "max_drawdown_pct": 3.0}
     crypto = leagues.crypto_rows([bot], {"b": {"breached_at": 1}}, lambda s: s)[0]
     assert tuple(k for k in event if k != "href") == tuple(k for k in crypto if k != "href") == leagues.COLUMNS

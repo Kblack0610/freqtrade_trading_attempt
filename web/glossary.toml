@@ -72,6 +72,12 @@ means = "Largest fall from a peak. Crypto: Freqtrade's own figure. Event contrac
 name = "Watch"
 means = "The kill-switch state (lab/money/watcher.py): running, day limit hit, stopped or retired."
 [[column]]
+name = "Tier"
+means = "Crypto only: the rung of the paper ladder the strategy and venue stand on (lab/crypto/tiers.py): replay (a replay account in trial), candidate (a replay account judged winning, which the winners cohort picks from), league (a league pod) or retired."
+[[column]]
+name = "Last move"
+means = "Crypto only: the strategy and venue's newest tier move, its day and why."
+[[column]]
 name = "Marked"
 means = "When the account was last marked."
 
