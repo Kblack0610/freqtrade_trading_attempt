@@ -7,7 +7,7 @@ so the definition of Return, Max drawdown and Watch lives here and not in three 
 import numpy as np
 
 COLUMNS = ("account", "rule", "capital", "equity", "ret", "realized", "open", "fills", "closed", "max_drawdown",
-           "watch", "marked_at")
+           "watch", "tier", "last_move", "marked_at")
 
 
 def drawdown(capital: float, profits: list[float]) -> float | None:
@@ -21,10 +21,11 @@ def drawdown(capital: float, profits: list[float]) -> float | None:
 
 def row(account: str, href: str, rule: str, capital: float | None, equity: float | None, realized: float | None,
         open_: int | None, fills: int | None, closed: int | None, max_drawdown: float | None, watch: str,
-        marked_at) -> dict:
+        marked_at, tier: str | None = None, last_move: dict | None = None) -> dict:
+    """tier and last_move are the paper tier (lab/crypto/tiers.py) and its newest move, crypto only."""
     ret = None if equity is None or not capital else equity / capital - 1
     return dict(zip(COLUMNS, (account, rule, capital, equity, ret, realized, open_, fills, closed, max_drawdown, watch,
-                              marked_at), strict=True)) | {"href": href}
+                              tier, last_move, marked_at), strict=True)) | {"href": href}
 
 
 def watch_state(retired_at=None, stopped_at=None, breached_at=None, state: str | None = None) -> str:
@@ -47,11 +48,13 @@ def event_rows(accounts: list[dict], profits: dict[str, list[float]], rule_of) -
             for a in accounts]
 
 
-def crypto_rows(bots: list[dict], watching: dict[str, dict], rule_of) -> list[dict]:
-    """The crypto league: each bot's newest snapshot, the kill-switch row of its name, and a function from strategy
-    to the rule in words. Capital is the balance less all profit, the balance the bot started with."""
-    out = []
+def crypto_rows(bots: list[dict], watching: dict[str, dict], rule_of, tiers: dict[tuple, dict] | None = None) -> list[dict]:
+    """The crypto league: each bot's newest snapshot, the kill-switch row of its name, a function from strategy
+    to the rule in words, and the `tiers` view row of each (strategy, exchange). Capital is the balance less all
+    profit, the balance the bot started with."""
+    out, tiers = [], tiers or {}
     for b in bots:
+        t = tiers.get((b["strategy"], b["exchange"]))
         reported = b["ts"] is not None and b["balance_total"] is not None
         w = watching.get(b["name"], {})
         dd = b["max_drawdown_pct"]
@@ -61,5 +64,5 @@ def crypto_rows(bots: list[dict], watching: dict[str, dict], rule_of) -> list[di
                        b["open_trades"], (b["closed_trades"] or 0) + (b["open_trades"] or 0) if reported else None,
                        b["closed_trades"], None if dd is None else dd / 100,
                        watch_state(None, w.get("stopped_at"), w.get("breached_at"), w.get("state")),
-                       b["ts"]))
+                       b["ts"], t and t["tier"], t))
     return out

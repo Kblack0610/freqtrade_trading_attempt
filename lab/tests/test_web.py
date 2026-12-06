@@ -312,6 +312,18 @@ def test_the_event_contract_league_is_not_a_cohort_and_scores_beside_the_crypto_
     assert 'id="futures"' in page and "No accounts in this league yet" in page.split('<h2 class="sec" id="futures">')[1]
 
 
+def test_the_crypto_league_shows_each_rows_tier_and_its_last_move(conn, signed_in):
+    seed(conn)
+    conn.execute("INSERT INTO tier_moves (strategy, exchange, day, from_tier, to_tier, reason) VALUES "
+                 "('Strategy001', 'kraken', '2026-11-30', '', 'shadow', 'shadow-Strategy001-kraken opened 2026-11-30'), "
+                 "('Strategy001', 'kraken', '2026-12-01', 'shadow', 'roster', 'roster pod kraken-s001')")
+    page = signed_in[1].get("/leagues").text
+    crypto = page[page.index('<h2 class="sec" id="crypto">'):page.index('<h2 class="sec" id="event-contracts">')]
+    events = page[page.index('<h2 class="sec" id="event-contracts">'):page.index('<h2 class="sec" id="stocks">')]
+    assert "<td>league</td>" in crypto and 'title="roster pod kraken-s001">replay -> league, 2026-12-01<' in crypto
+    assert "Tier moves" in crypto and "new -> replay" in crypto and "Tier moves" not in events
+
+
 def test_overview_puts_a_kpi_row_before_the_lanes(conn, signed_in):
     seed(conn)
     page = signed_in[1].get("/").text

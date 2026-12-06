@@ -35,6 +35,7 @@ from lab.inputs import call_rules
 from lab.inputs import calls as calls_lab
 from lab.core import db, readiness
 from lab.crypto import diversity, suggest, taxonomy, universe
+from lab.crypto import tiers as tiers_lab
 from lab import metrics
 from lab.money import leagues as league_rows
 from lab.stages import coverage as stage_coverage
@@ -230,6 +231,9 @@ WALLETS = "SELECT DISTINCT ON (account, coin) * FROM wallet_balances ORDER BY ac
 KILL_SWITCH = """
 SELECT * FROM watch WHERE checked_at = (SELECT max(checked_at) FROM watch)
 ORDER BY stopped_at IS NULL, breached_at IS NULL, bot"""
+# Paper tiers (lab/crypto/tiers.py): each strategy x venue's current tier, and the newest moves of all of them.
+TIERS = "SELECT strategy, exchange, tier, from_tier, day, reason FROM tiers"
+TIER_MOVES = "SELECT strategy, exchange, day, from_tier, to_tier, reason FROM tier_moves ORDER BY id DESC LIMIT 20"
 # Shadow paper accounts (lab/crypto/shadow.py): winners, then the rest active, then the newest retired, best return first.
 SHADOW = """
 SELECT a.account, a.strategy, a.exchange, a.cohort, a.state, a.promoted_on, a.retired_on, a.retired_why, a.capital,
@@ -689,7 +693,8 @@ def leagues(request: Request):
     watching = {w["bot"]: w for w in rows(KILL_SWITCH)}
     profits = {r["account"]: r["profits"] for r in rows(PAPER_PROFITS)}
     crypto = league_rows.crypto_rows(
-        rows(BOTS), watching, lambda s: f"{s}: {strategy_method(s, methods)['description']}")
+        rows(BOTS), watching, lambda s: f"{s}: {strategy_method(s, methods)['description']}",
+        {(t["strategy"], t["exchange"]): t for t in rows(TIERS)})
     accounts = paper_accounts()
     events = league_rows.event_rows(accounts, profits, paper_lab.rule_of)
     stocks = league_rows.event_rows(rows(PAPER_ACCOUNTS, ([stocks_lab.VENUE],)), profits,
@@ -698,6 +703,7 @@ def leagues(request: Request):
                                      lambda family, params: futures_lab.rule_of(params))
     return page(request, "leagues.html", glossary=glossary.load(),
                 tabs=[{"id": "crypto", "title": "Crypto", "rows": crypto, "fills": fills_today("freqtrade"),
+                       "moves": rows(TIER_MOVES),
                        "about": "Freqtrade spot bots on live prices (lab/crypto/league.py), grouped into cohorts."},
                       {"id": "event-contracts", "title": "Event contracts", "rows": events,
                        "fills": fills_today("paper", paper_venues()),
@@ -709,7 +715,7 @@ def leagues(request: Request):
                       {"id": "futures", "title": "Futures", "rows": futures, "fills": fills_today("paper", [futures_lab.VENUE]),
                        "about": "One account per family variant, long or short on okx and kucoin perpetual swaps at the "
                                 "exchange's public ticker, funding charged while held (lab/futures/paper.py)."}],
-                hard_stop=suggest.load_config()["book"]["hard_stop"])
+                hard_stop=suggest.load_config()["book"]["hard_stop"], tier_label=tiers_lab.LABELS)
 
 
 @app.get("/live", response_class=HTMLResponse)

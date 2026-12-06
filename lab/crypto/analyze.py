@@ -89,7 +89,7 @@ from psycopg.types.json import Jsonb
 
 from lab.inputs import calls
 from lab import metrics
-from lab.crypto import book, confidence, horizon, loop, markouts, mixtures, scorecard, shadow, suggest, universe, variants, vol_target, volatility
+from lab.crypto import book, confidence, horizon, loop, markouts, mixtures, scorecard, shadow, suggest, tiers, universe, variants, vol_target, volatility
 from lab.core.db import Reconnecting
 from lab.core.util import finite, utc
 
@@ -1249,7 +1249,7 @@ def main(runner: Runner | None = None, today: dt.date | None = None) -> int:
             lap("volatility")
             summary.update(markouts.run(conn, RESULTS / "data", USER_DATA / "exchanges", cfg["markouts"]))
             lap("markouts")
-            for step in (vol_target, suggest, confidence, book, mixtures, scorecard, horizon, shadow, loop, calls):
+            for step in (vol_target, suggest, confidence, book, mixtures, scorecard, horizon, shadow, tiers, loop, calls):
                 summary.update(step.run(conn))
                 lap(step.__name__.rsplit(".", 1)[-1])
             ok = failed <= FAIL_SHARE * max(ran, 1)
