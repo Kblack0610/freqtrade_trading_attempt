@@ -8,10 +8,11 @@ from pandas import DataFrame
 import talib.abstract as ta
 import freqtrade.vendor.qtpylib.indicators as qtpylib
 import numpy # noqa
+from lab.exit_hold import ExitHold
 
 
 # This class is a sample. Feel free to customize it.
-class CMCWinner(IStrategy):
+class CMCWinner(ExitHold, IStrategy):
     """
     This is a test strategy to inspire you.
     More information in https://github.com/freqtrade/freqtrade/blob/develop/docs/bot-optimization.md

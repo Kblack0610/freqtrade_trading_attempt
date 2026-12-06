@@ -9,9 +9,11 @@ from pandas import DataFrame
 
 from freqtrade.strategy import IStrategy, merge_informative_pair
 from lab import channels, metrics
+from lab.exit_hold import ExitHold
 
 
-class RangeZ72(IStrategy):
+# jscpd:ignore-start  # each family file is a copy of this template; the template is the source
+class RangeZ72(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "1h"
     can_short = False
@@ -46,3 +48,4 @@ class RangeZ72(IStrategy):
         if current_time - trade.open_date_utc >= self.max_hold:
             return "time_stop"
         return None
+# jscpd:ignore-end

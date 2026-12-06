@@ -16,9 +16,10 @@ import talib.abstract as ta
 import pandas_ta as pta
 import freqtrade.vendor.qtpylib.indicators as qtpylib
 from technical.util import resample_to_interval, resampled_merge
+from lab.exit_hold import ExitHold
 
 
-class PatternRecognition(IStrategy):
+class PatternRecognition(ExitHold, IStrategy):
     # Pattern Recognition Strategy
     # By: @Mablue
     # freqtrade hyperopt -s PatternRecognition --hyperopt-loss SharpeHyperOptLossDaily -e 1000

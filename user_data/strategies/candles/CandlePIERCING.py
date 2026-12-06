@@ -7,9 +7,11 @@ import talib.abstract as ta
 from pandas import DataFrame
 
 from freqtrade.strategy import IStrategy
+from lab.exit_hold import ExitHold
 
 
-class CandlePIERCING(IStrategy):
+# jscpd:ignore-start  # each family file is a copy of this template; the template is the source
+class CandlePIERCING(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "1h"
     can_short = False
@@ -33,3 +35,4 @@ class CandlePIERCING(IStrategy):
         if current_time - trade.open_date_utc >= self.max_hold:
             return "time_stop"
         return None
+# jscpd:ignore-end

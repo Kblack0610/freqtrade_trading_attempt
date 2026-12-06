@@ -15,10 +15,11 @@ from freqtrade.strategy import (BooleanParameter, CategoricalParameter, DecimalP
 import talib.abstract as ta
 import freqtrade.vendor.qtpylib.indicators as qtpylib
 from lab.entry_inputs import EntryInputs
+from lab.exit_hold import ExitHold
 
 
 # This class is a sample. Feel free to customize it.
-class SampleStrategy(EntryInputs, IStrategy):
+class SampleStrategy(ExitHold, EntryInputs, IStrategy):
     """
     This is a sample strategy to inspire you.
     More information in https://www.freqtrade.io/en/latest/strategy-customization/

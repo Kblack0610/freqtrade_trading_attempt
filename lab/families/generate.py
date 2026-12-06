@@ -44,9 +44,11 @@ from datetime import timedelta
 from pandas import DataFrame
 
 from freqtrade.strategy import IStrategy
+from lab.exit_hold import ExitHold
 
 
-class {name}(IStrategy):
+# jscpd:ignore-start  # each family file is a copy of this template; the template is the source
+class {name}(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "{timeframe}"
     can_short = False
@@ -70,6 +72,7 @@ class {name}(IStrategy):
         if current_time - trade.open_date_utc >= self.max_hold:
             return "time_stop"
         return None
+# jscpd:ignore-end
 '''
 
 TREND = '''{header}
@@ -79,9 +82,11 @@ from pandas import DataFrame
 
 from freqtrade.strategy import IStrategy
 from lab import channels
+from lab.exit_hold import ExitHold
 
 
-class {name}(IStrategy):
+# jscpd:ignore-start  # each family file is a copy of this template; the template is the source
+class {name}(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "{timeframe}"
     can_short = False
@@ -111,6 +116,7 @@ class {name}(IStrategy):
             return proposed_stake
         last = df.iloc[-1]
         return min(max(proposed_stake * float(last["scale"]) * float(last["score"]), min_stake or 0.0), max_stake)
+# jscpd:ignore-end
 '''
 
 FORECAST = '''{header}
@@ -120,9 +126,11 @@ from pandas import DataFrame
 
 from freqtrade.strategy import IStrategy
 from lab import channels, forecasts
+from lab.exit_hold import ExitHold
 
 
-class {name}(IStrategy):
+# jscpd:ignore-start  # each family file is a copy of this template; the template is the source
+class {name}(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "{timeframe}"
     can_short = False
@@ -152,6 +160,7 @@ class {name}(IStrategy):
         last = df.iloc[-1]
         weight = {weight}
         return min(max(proposed_stake * float(last["scale"]) * weight, min_stake or 0.0), max_stake)
+# jscpd:ignore-end
 '''
 
 RANGE = '''{header}
@@ -163,9 +172,11 @@ from pandas import DataFrame
 
 from freqtrade.strategy import IStrategy, merge_informative_pair
 from lab import channels, metrics
+from lab.exit_hold import ExitHold
 
 
-class {name}(IStrategy):
+# jscpd:ignore-start  # each family file is a copy of this template; the template is the source
+class {name}(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "{timeframe}"
     can_short = False
@@ -200,6 +211,7 @@ class {name}(IStrategy):
         if current_time - trade.open_date_utc >= self.max_hold:
             return "time_stop"
         return None
+# jscpd:ignore-end
 '''
 
 

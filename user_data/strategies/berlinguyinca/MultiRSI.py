@@ -4,9 +4,10 @@ from pandas import DataFrame
 # --------------------------------
 import talib.abstract as ta
 from technical.util import resample_to_interval, resampled_merge
+from lab.exit_hold import ExitHold
 
 
-class MultiRSI(IStrategy):
+class MultiRSI(ExitHold, IStrategy):
     """
 
     author@: Gert Wohlgemuth

@@ -6,9 +6,10 @@ from pandas import DataFrame
 from freqtrade.strategy import IStrategy
 import talib.abstract as ta
 import freqtrade.vendor.qtpylib.indicators as qtpylib
+from lab.exit_hold import ExitHold
 
 
-class hlhb(IStrategy):
+class hlhb(ExitHold, IStrategy):
     """
     The HLHB ("Huck loves her bucks!") System simply aims to catch short-term forex trends.
     More information in https://www.babypips.com/trading/forex-hlhb-system-explained

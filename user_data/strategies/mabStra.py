@@ -10,9 +10,10 @@ from pandas import DataFrame
 
 # Add your lib to import here
 import talib.abstract as ta
+from lab.exit_hold import ExitHold
 
 
-class mabStra(IStrategy):
+class mabStra(ExitHold, IStrategy):
 
     INTERFACE_VERSION: int = 3
     # #################### RESULTS PASTE PLACE ####################

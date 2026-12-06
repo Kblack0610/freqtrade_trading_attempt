@@ -9,12 +9,13 @@ import pandas_ta as pta
 # from finta import TA as fta
 import logging
 from logging import FATAL
+from lab.exit_hold import ExitHold
 
 logger = logging.getLogger(__name__)
 
 # NOT TO BE USED FOR LIVE!!!!!!
 
-class multi_tf(IStrategy):
+class multi_tf(ExitHold, IStrategy):
 
     def version(self) -> str:
         return "v1"

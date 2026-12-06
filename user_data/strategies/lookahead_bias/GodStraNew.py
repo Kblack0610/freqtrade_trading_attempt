@@ -18,6 +18,7 @@ from functools import reduce
 from random import shuffle
 
 from lab.god_genes import condition_generator
+from lab.exit_hold import ExitHold
 #  TODO: this gene is removed 'MAVP' cuz or error on periods
 all_god_genes = {
     'Overlap Studies': {
@@ -249,7 +250,7 @@ if len(operators) == 1:
     operators = operators*2
 
 
-class GodStraNew(IStrategy):
+class GodStraNew(ExitHold, IStrategy):
     # #################### RESULTS PASTE PLACE ####################
     INTERFACE_VERSION: int = 3
     # ROI table:

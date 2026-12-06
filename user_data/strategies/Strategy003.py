@@ -9,9 +9,10 @@ from pandas import DataFrame
 import talib.abstract as ta
 import freqtrade.vendor.qtpylib.indicators as qtpylib
 import numpy # noqa
+from lab.exit_hold import ExitHold
 
 
-class Strategy003(IStrategy):
+class Strategy003(ExitHold, IStrategy):
     """
     Strategy 003
     author@: Gerald Lonlas

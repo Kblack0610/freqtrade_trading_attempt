@@ -9,6 +9,7 @@
 
 from freqtrade.strategy import IntParameter, IStrategy
 from pandas import DataFrame
+from lab.exit_hold import ExitHold
 
 # --------------------------------
 # Add your lib to import here
@@ -17,7 +18,7 @@ from pandas import DataFrame
 # import freqtrade.vendor.qtpylib.indicators as qtpylib
 
 
-class HourBasedStrategy(IStrategy):
+class HourBasedStrategy(ExitHold, IStrategy):
     # SHIB/USDT, 1000$x1:100days
     # 158/1000:     51 trades. 29/19/3 Wins/Draws/Losses. Avg profit   4.02%. Median profit   2.48%. Total profit  4867.53438466 USDT ( 486.75%). Avg duration 1 day, 19:38:00 min. Objective: -4.17276
     # buy_params = {"buy_hour_max": 18,"buy_hour_min": 7,}

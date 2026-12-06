@@ -1,10 +1,11 @@
 # --- Do not remove these libs ---
 from freqtrade.strategy import IStrategy
 from pandas import DataFrame
+from lab.exit_hold import ExitHold
 # --------------------------------
 
 
-class DoesNothingStrategy(IStrategy):
+class DoesNothingStrategy(ExitHold, IStrategy):
     """
 
     author@: Gert Wohlgemuth

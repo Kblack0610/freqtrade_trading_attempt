@@ -2,12 +2,13 @@
 from freqtrade.strategy import IStrategy
 from pandas import DataFrame
 import talib.abstract as ta
+from lab.exit_hold import ExitHold
 
 
 # --------------------------------
 
 
-class ADXMomentum(IStrategy):
+class ADXMomentum(ExitHold, IStrategy):
     """
 
     author@: Gert Wohlgemuth

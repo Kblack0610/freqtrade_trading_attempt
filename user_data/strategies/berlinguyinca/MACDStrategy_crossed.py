@@ -8,9 +8,10 @@ from pandas import DataFrame
 
 import talib.abstract as ta
 import freqtrade.vendor.qtpylib.indicators as qtpylib
+from lab.exit_hold import ExitHold
 
 
-class MACDStrategy_crossed(IStrategy):
+class MACDStrategy_crossed(ExitHold, IStrategy):
     """
         buy:
             MACD crosses MACD signal above

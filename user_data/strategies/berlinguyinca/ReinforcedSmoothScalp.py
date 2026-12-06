@@ -9,9 +9,10 @@ import numpy  # noqa
 # --------------------------------
 import talib.abstract as ta
 import freqtrade.vendor.qtpylib.indicators as qtpylib
+from lab.exit_hold import ExitHold
 
 
-class ReinforcedSmoothScalp(IStrategy):
+class ReinforcedSmoothScalp(ExitHold, IStrategy):
     """
         this strategy is based around the idea of generating a lot of potentatils buys and make tiny profits on each trade
 

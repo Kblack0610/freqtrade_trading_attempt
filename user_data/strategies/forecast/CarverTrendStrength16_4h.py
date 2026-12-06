@@ -7,9 +7,11 @@ from pandas import DataFrame
 
 from freqtrade.strategy import IStrategy
 from lab import channels, forecasts
+from lab.exit_hold import ExitHold
 
 
-class CarverTrendStrength16_4h(IStrategy):
+# jscpd:ignore-start  # each family file is a copy of this template; the template is the source
+class CarverTrendStrength16_4h(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "4h"
     can_short = False
@@ -39,3 +41,4 @@ class CarverTrendStrength16_4h(IStrategy):
         last = df.iloc[-1]
         weight = min(max(float(last["forecast"]) / 10.0, 0.0), 1.0)
         return min(max(proposed_stake * float(last["scale"]) * weight, min_stake or 0.0), max_stake)
+# jscpd:ignore-end

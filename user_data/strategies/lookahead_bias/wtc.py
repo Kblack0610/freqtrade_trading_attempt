@@ -23,12 +23,13 @@ from pandas import DataFrame
 import numpy as np  # noqa
 import pandas as pd  # noqa
 from sklearn import preprocessing
+from lab.exit_hold import ExitHold
 
 # --------------------------------
 # Add your lib to import here
 
 
-class wtc(IStrategy):
+class wtc(ExitHold, IStrategy):
     ################################ SETTINGS ################################
     # 61 trades. 16/0/45 Wins/Draws/Losses.
     # * Avg profit: 132.53%.
