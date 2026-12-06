@@ -784,13 +784,15 @@ def plan(conn, found: list[dict], first: dict, today: dt.date, ft_version: str, 
     return todo + over, cached, skipped, waiting - len(over)
 
 
-def prune_ml(conn, found: list[dict], today: dt.date) -> None:
+def prune_ml(conn, found: list[dict], first: dict, today: dt.date) -> int:
     """A FreqAI strategy's chunks that start before its window (the window moved on, and they would overlap its new
-    first chunk) or sit on a venue FreqAI refuses (ml_venue)."""
+    first chunk) or sit on a venue FreqAI refuses (ml_venue); then, in shard 0 only (every shard would compute the same
+    set), the model folders no live chunk names. Returns how many folders went."""
     names = [s["name"] for s in found if freqai_fragment(s["file"])]
     venues = [ex for ex in EXCHANGES if not ml_venue(ex)]
     conn.execute("DELETE FROM backtest_chunks WHERE strategy = ANY(%s) AND (chunk_start < %s OR exchange = ANY(%s))",
                  (names, ml_start(today), venues))
+    return len(prune_models(found, first, today, models_dir())) if SHARD == 0 else 0
 
 
 def models_dir() -> Path:
@@ -1179,14 +1181,12 @@ def main(runner: Runner | None = None, today: dt.date | None = None) -> int:
         try:
             found = runner.discover()
             sync_strategies(conn, found)
-            prune_ml(conn, found, today)
             overlays, sweep = variants.load()
             sync_overlays(conn, overlays)
             version = runner.version()
             first = coverage(conn)
+            summary["models_pruned"] = prune_ml(conn, found, first, today)
             todo, cached, skipped, waiting = plan(conn, found, first, today, version, overlays, sweep.get("max_chunks", 0))
-            if SHARD == 0:  # one shard prunes; every shard would compute the same set
-                summary["models_pruned"] = len(prune_models(found, first, today, models_dir()))
             bias = bias_todo(conn, found, first)
             drifts = drift_todo(conn, found, today)
             if sharded:
