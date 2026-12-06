@@ -53,6 +53,8 @@ Live 2026-11-15, the first 21 hours on #171 (tr-250, deployed 2026-11-14 23:12 U
 
 Kalshi trades drained on 2026-12-03 (tr-539): the trades CronJob read 22 dates left on 2026-11-28 and 4 on 2026-12-01, at about one date a run, and job 29939520 reported `left: 0`. A Kalshi trades date of about 6,300 markets can take two runs (`done: False`, then `True`), so from here each new settle date shows as `left: 1` for one or two runs, then 0.
 
+Read again 2026-12-06 (tr-531): trades job 29943120 reported `{'dates': 0, 'left': 0}`, so new settle dates still drain within a run. Kalshi bars is the backlog left: job 29943060 fetched 3,025 of 26,156 markets on 2026-12-05 (`done: False`) and read 338 dates left, down from 1,077 on 2026-11-15, about 35 dates a day. Polymarket US has 38 left and Polymarket global 315. The next bars job, 29943240, failed on `server closed the connection` because the shared Postgres pod was replaced during the run; the CronJob's next run picks up from the cursor.
+
 What the venues serve:
 
 - Kalshi: `/historical/cutoff` was 2026-09-06 for both markets and trades. The archive reaches back to 2021-06, and markets settled in the few hours around the cutoff appear on both sides. Archive candles use bare field names (`yes_bid.close`), live ones the `_dollars` and `_fp` names; the adapter reads both. One request returns at most 5,000 candles, so a long market is read in windows.
