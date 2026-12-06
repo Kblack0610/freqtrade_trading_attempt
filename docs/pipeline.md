@@ -169,7 +169,7 @@ The human set this on 2026-11-30 (tr-8, epic tr-500), with the steer "longevity 
 
 ## Step 7: the crypto league
 
-Each row of home-config `apps/freqtrade/roster.tsv` is one paper bot: a strategy on an exchange with an optional overlay, grouped into cohorts (`strategies`, `aggressive`, `mixture`, `winners`); the event-contract league is a separate league, not a cohort. Both are scored on `/leagues`. The league is where the time-based gates fill up.
+Each row of home-config `apps/freqtrade/roster.tsv` is one paper bot: a strategy on an exchange with an optional overlay, grouped into cohorts (`strategies`, `aggressive`, `diverse`, `winners`); the event-contract league is a separate league, not a cohort. Both are scored on `/leagues`. The league is where the time-based gates fill up.
 
 - `freqtrade-ingest` copies every bot's trades into Postgres every 5 minutes.
 - Drift compares each bot's trades with a backtest of the same days. A low match rate means the backtest does not model what the bot does; a steady negative gap means fills or fees the backtest leaves out.
