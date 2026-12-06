@@ -18,7 +18,8 @@
    strategy x exchange walk-forward has scored.
    A FreqAI strategy (a freqai.json beside its file) runs as-is only, over the last ML_DAYS from the first of that
    month, with that file as its config and a model identifier per venue, chunk and file version, so FreqAI reuses
-   only models trained for that chunk (user_data/models/<identifier>). On an image without lightgbm (the plain
+   only models trained for that chunk (user_data/models/<identifier>; prune_models drops the folders no live chunk
+   names). On an image without lightgbm (the plain
    trader image) it is recorded with load_error NEEDS_ML and runs nothing. It skips a venue FreqAI refuses (ml_venue: Kraken).
 3. Bias: lookahead-analysis and recursive-analysis per strategy, rerun when its file hash changes. A FreqAI
    strategy gets lookahead-analysis only, with its freqai.json under its own model identifier and a target of
@@ -783,13 +784,54 @@ def plan(conn, found: list[dict], first: dict, today: dt.date, ft_version: str, 
     return todo + over, cached, skipped, waiting - len(over)
 
 
-def prune_ml(conn, found: list[dict], today: dt.date) -> None:
+def prune_ml(conn, found: list[dict], first: dict, today: dt.date) -> int:
     """A FreqAI strategy's chunks that start before its window (the window moved on, and they would overlap its new
-    first chunk) or sit on a venue FreqAI refuses (ml_venue)."""
+    first chunk) or sit on a venue FreqAI refuses (ml_venue); then, in shard 0 only (every shard would compute the same
+    set), the model folders no live chunk names. Returns how many folders went."""
     names = [s["name"] for s in found if freqai_fragment(s["file"])]
     venues = [ex for ex in EXCHANGES if not ml_venue(ex)]
     conn.execute("DELETE FROM backtest_chunks WHERE strategy = ANY(%s) AND (chunk_start < %s OR exchange = ANY(%s))",
                  (names, ml_start(today), venues))
+    return len(prune_models(found, first, today, models_dir())) if SHARD == 0 else 0
+
+
+def models_dir() -> Path:
+    """Where FreqAI keeps its models: user_data/models, on the lab PVC in the analysis Job."""
+    return USER_DATA / "models"
+
+
+def tree_bytes(path: Path) -> int:
+    return sum(f.stat().st_size for f in path.rglob("*") if f.is_file())
+
+
+def prune_models(found: list[dict], first: dict, today: dt.date, models: Path) -> list[str]:
+    """Delete each model folder shaped like a chunk identifier (chunk_config()'s) that no live chunk names: a chunk
+    the window left, an old version of the file or freqai.json, a venue FreqAI refuses, a strategy gone. A FreqAI
+    strategy x venue with no coverage yet keeps its folders; a folder of any other shape (a lookahead scratch, a bot's
+    own identifier) is never touched. Prints each folder before it goes and the folder's size before and after."""
+    if not models.is_dir():
+        return []
+    live, unknown = set(), set()
+    for s in found:
+        if not freqai_fragment(s["file"]):
+            continue
+        for ex in EXCHANGES:
+            since = first.get((ex, s["timeframe"]))
+            if since is None:
+                unknown.add((s["name"], ex))
+            elif ml_venue(ex):
+                live |= {chunk_config(s, ex, start)["freqai"]["identifier"] for start, _ in ml_chunks(since.date(), today)}
+    shape = re.compile(rf"(.+)-({'|'.join(map(re.escape, EXCHANGES))})-\d{{8}}-[0-9a-f]{{8}}")
+    stale = sorted(d for d in models.iterdir() if d.is_dir() and d.name not in live
+                   and (m := shape.fullmatch(d.name)) and (m[1], m[2]) not in unknown)
+    if not stale:
+        return []
+    before = tree_bytes(models)
+    for d in stale:
+        print(f"analyze: removing model folder {d.name} (no live chunk names it)", flush=True)
+        shutil.rmtree(d, ignore_errors=True)
+    print(f"analyze: models {before / 1e6:.1f} MB -> {tree_bytes(models) / 1e6:.1f} MB, {len(stale)} folders removed", flush=True)
+    return [d.name for d in stale]
 
 
 def bias_todo(conn, found: list[dict], first: dict) -> list[tuple[str, str, str]]:
@@ -1139,11 +1181,11 @@ def main(runner: Runner | None = None, today: dt.date | None = None) -> int:
         try:
             found = runner.discover()
             sync_strategies(conn, found)
-            prune_ml(conn, found, today)
             overlays, sweep = variants.load()
             sync_overlays(conn, overlays)
             version = runner.version()
             first = coverage(conn)
+            summary["models_pruned"] = prune_ml(conn, found, first, today)
             todo, cached, skipped, waiting = plan(conn, found, first, today, version, overlays, sweep.get("max_chunks", 0))
             bias = bias_todo(conn, found, first)
             drifts = drift_todo(conn, found, today)
@@ -1236,7 +1278,7 @@ def main(runner: Runner | None = None, today: dt.date | None = None) -> int:
                 run_id = conn.execute("INSERT INTO runs (kind, name, raw, started_at) VALUES ('analysis', %s, '{}', %s) "
                                       "RETURNING id", (started.strftime("%Y-%m-%d %H:%M:%S"), started)).fetchone()[0]
                 for k in ("chunks_run", "chunks_left", "chunks_failed", "chunks_empty", "bias_run", "drift_run",
-                          "overlay_chunks_run"):
+                          "overlay_chunks_run", "models_pruned"):
                     summary[k] = sum(r.get(k) or 0 for r in shards)
                 summary["failures"] = [f for r in shards for f in r.get("failures") or []][:100]
                 summary["shards"] = len(shards)
