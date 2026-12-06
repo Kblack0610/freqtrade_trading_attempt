@@ -10,6 +10,7 @@ from lab import channels, forecasts
 from lab.exit_hold import ExitHold
 
 
+# jscpd:ignore-start  # each family file is a copy of this template; the template is the source
 class CarverEwmac64_15m(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "15m"
@@ -40,3 +41,4 @@ class CarverEwmac64_15m(ExitHold, IStrategy):
         last = df.iloc[-1]
         weight = 1.0
         return min(max(proposed_stake * float(last["scale"]) * weight, min_stake or 0.0), max_stake)
+# jscpd:ignore-end

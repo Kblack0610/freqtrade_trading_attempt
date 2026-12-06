@@ -11,6 +11,7 @@ from freqtrade.strategy import IStrategy
 from lab.exit_hold import ExitHold
 
 
+# jscpd:ignore-start  # each family file is a copy of this template; the template is the source
 class ChartAscendingTriangle_1d(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "1d"
@@ -35,3 +36,4 @@ class ChartAscendingTriangle_1d(ExitHold, IStrategy):
         if current_time - trade.open_date_utc >= self.max_hold:
             return "time_stop"
         return None
+# jscpd:ignore-end

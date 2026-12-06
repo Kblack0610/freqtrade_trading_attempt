@@ -1,3 +1,4 @@
+# jscpd:ignore-start  # the import header these imported strategies share
 from freqtrade.strategy import IStrategy
 from typing import Dict, List
 from functools import reduce
@@ -16,6 +17,7 @@ import freqtrade.vendor.qtpylib.indicators as qtpylib
 import numpy  # noqa
 from lab.entry_inputs import EntryInputs
 from lab.exit_hold import ExitHold
+# jscpd:ignore-end
 
 
 class BinHV27(ExitHold, EntryInputs, IStrategy):

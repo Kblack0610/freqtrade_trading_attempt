@@ -9,6 +9,7 @@ from lab import channels
 from lab.exit_hold import ExitHold
 
 
+# jscpd:ignore-start  # each family file is a copy of this template; the template is the source
 class TrendDonchian_15m(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "15m"
@@ -39,3 +40,4 @@ class TrendDonchian_15m(ExitHold, IStrategy):
             return proposed_stake
         last = df.iloc[-1]
         return min(max(proposed_stake * float(last["scale"]) * float(last["score"]), min_stake or 0.0), max_stake)
+# jscpd:ignore-end

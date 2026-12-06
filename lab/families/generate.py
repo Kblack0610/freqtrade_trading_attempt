@@ -47,6 +47,7 @@ from freqtrade.strategy import IStrategy
 from lab.exit_hold import ExitHold
 
 
+# jscpd:ignore-start  # each family file is a copy of this template; the template is the source
 class {name}(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "{timeframe}"
@@ -71,6 +72,7 @@ class {name}(ExitHold, IStrategy):
         if current_time - trade.open_date_utc >= self.max_hold:
             return "time_stop"
         return None
+# jscpd:ignore-end
 '''
 
 TREND = '''{header}
@@ -83,6 +85,7 @@ from lab import channels
 from lab.exit_hold import ExitHold
 
 
+# jscpd:ignore-start  # each family file is a copy of this template; the template is the source
 class {name}(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "{timeframe}"
@@ -113,6 +116,7 @@ class {name}(ExitHold, IStrategy):
             return proposed_stake
         last = df.iloc[-1]
         return min(max(proposed_stake * float(last["scale"]) * float(last["score"]), min_stake or 0.0), max_stake)
+# jscpd:ignore-end
 '''
 
 FORECAST = '''{header}
@@ -125,6 +129,7 @@ from lab import channels, forecasts
 from lab.exit_hold import ExitHold
 
 
+# jscpd:ignore-start  # each family file is a copy of this template; the template is the source
 class {name}(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "{timeframe}"
@@ -155,6 +160,7 @@ class {name}(ExitHold, IStrategy):
         last = df.iloc[-1]
         weight = {weight}
         return min(max(proposed_stake * float(last["scale"]) * weight, min_stake or 0.0), max_stake)
+# jscpd:ignore-end
 '''
 
 RANGE = '''{header}
@@ -169,6 +175,7 @@ from lab import channels, metrics
 from lab.exit_hold import ExitHold
 
 
+# jscpd:ignore-start  # each family file is a copy of this template; the template is the source
 class {name}(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "{timeframe}"
@@ -204,6 +211,7 @@ class {name}(ExitHold, IStrategy):
         if current_time - trade.open_date_utc >= self.max_hold:
             return "time_stop"
         return None
+# jscpd:ignore-end
 '''
 
 
