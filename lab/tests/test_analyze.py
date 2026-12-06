@@ -71,6 +71,7 @@ def lab(conn, monkeypatch, tmp_path):
     monkeypatch.setattr(analyze, "USER_DATA", REPO / "user_data")
     monkeypatch.setattr(analyze, "RESULTS", tmp_path)
     monkeypatch.setattr(analyze, "EXCHANGES", ["binanceus", "coinbase"])
+    monkeypatch.setattr(analyze, "models_dir", lambda: tmp_path / "models")
     monkeypatch.setattr(analyze, "ONLY", set())
     monkeypatch.setattr(analyze, "WORKERS", 3)
     (tmp_path / "variants.toml").write_text("")
@@ -701,6 +702,33 @@ def test_a_freqai_strategy_runs_its_window_as_is_with_its_fragment_and_a_model_p
     r3 = FakeRunner([ml])
     assert analyze.main(r3, dt.date(2026, 12, 4)) == 0
     assert one(lab, "SELECT min(chunk_start) FROM backtest_chunks WHERE strategy = 'ML'") == dt.date(2025, 12, 1)
+
+
+def test_model_folders_of_chunks_no_longer_live_are_pruned_and_the_rest_kept(lab, tmp_path, monkeypatch, capsys):
+    ml_dir = tmp_path / "repo" / "user_data" / "strategies" / "ml"
+    ml_dir.mkdir(parents=True)
+    (ml_dir / "freqai.json").write_text(json.dumps({"freqai": {"enabled": True, "identifier": "x"}}))
+    monkeypatch.setattr(analyze, "REPO", tmp_path / "repo")
+    analyze.freqai_fragment.cache_clear()
+    monkeypatch.setattr(analyze, "ml_venue", lambda ex: ex != "coinbase")
+    ml = {**strat("ML"), "file": "user_data/strategies/ml/ML.py"}
+    first = {("binanceus", "5m"): dt.datetime(2024, 3, 1)}  # coinbase not backfilled: its folders wait
+    live = {analyze.chunk_config(ml, "binanceus", start)["freqai"]["identifier"]
+            for start, _ in analyze.ml_chunks(dt.date(2024, 3, 1), TODAY)}
+    models = tmp_path / "models"
+    stale = ["ML-binanceus-20251001-" + "0" * 8,  # the window left it
+             next(iter(live))[:-8] + "deadbeef",  # an old freqai.json or file version
+             "Gone-binanceus-20260101-" + "1" * 8]  # a strategy no longer found
+    kept = [*live, "ML-coinbase-20250101-" + "2" * 8, "ML-lookahead", "lgbm-baseline"]
+    for name in stale + kept:
+        (models / name).mkdir(parents=True)
+        (models / name / "model.joblib").write_bytes(b"x" * 1000)
+    assert sorted(analyze.prune_models([ml], first, TODAY, models)) == sorted(stale)
+    assert sorted(d.name for d in models.iterdir()) == sorted(kept)
+    out = capsys.readouterr().out
+    assert all(f"removing model folder {n}" in out for n in stale) and "3 folders removed" in out
+    assert analyze.prune_models([ml], first, TODAY, models) == []  # idempotent
+    assert analyze.prune_models([ml], first, TODAY, tmp_path / "absent") == []
 
 
 def test_a_freqai_strategy_skips_a_venue_without_ohlcv_history(lab, tmp_path, monkeypatch):
