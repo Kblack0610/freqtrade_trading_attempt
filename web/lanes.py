@@ -16,6 +16,7 @@ from lab import inputs as inputs_lab
 
 CONFIG = Path(__file__).resolve().parent / "lanes.toml"
 LEVELS = ("red", "amber", "nodata", "green")  # first is worst
+TONES = {"red": "bad", "amber": "warn", "green": "ok"}  # the kit's kb-tile data-tone per level; nodata has none
 SHOWN_FIRST = 3
 
 
@@ -272,3 +273,16 @@ def cards(read: dict, now: dt.datetime | None = None) -> list[dict]:
     now = now or dt.datetime.now(dt.timezone.utc)
     out = [{**lane, **READERS[lane["id"]](read, now, lane)} for lane in load()]
     return sorted(out, key=lambda c: LEVELS.index(c["level"]))
+
+
+def kpis(read: dict, shown: list[dict]) -> list[dict]:
+    """The overview's KPI row: the crypto and venues cards' big numbers over their totals, then how many lanes sit at
+    each level but green. Counts the cards from cards(), so the row and the cards cannot disagree."""
+    by = {c["id"]: c for c in shown}
+    tiles = [{"label": label, "value": by[lane]["big"], "sub": f"of {len(read[key])}" if read[key] else "",
+              "tone": TONES.get(by[lane]["level"], "")}
+             for lane, key, label in (("venues", "venues", "Venues connected"), ("crypto", "bots", "Bots reporting"))]
+    for level, label in (("red", "Lanes broken"), ("amber", "Lanes to look at"), ("nodata", "Lanes with no data")):
+        n = sum(c["level"] == level for c in shown)
+        tiles.append({"label": label, "value": str(n), "sub": "", "tone": TONES.get(level, "") if n else ""})
+    return tiles

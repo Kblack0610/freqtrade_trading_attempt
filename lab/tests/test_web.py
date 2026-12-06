@@ -312,6 +312,16 @@ def test_the_event_contract_league_is_not_a_cohort_and_scores_beside_the_crypto_
     assert 'id="futures"' in page and "No accounts in this league yet" in page.split('<h2 class="sec" id="futures">')[1]
 
 
+def test_overview_puts_a_kpi_row_before_the_lanes(conn, signed_in):
+    seed(conn)
+    page = signed_in[1].get("/").text
+    head, tiles, lanes = page.index('class="kb-phead"'), page.index('class="kb-tiles"'), page.index('class="lanes"')
+    assert head < tiles < lanes
+    row = page[tiles:lanes]
+    assert re.search(r'Venues connected</span><span class="tv">\d+</span><span class="ts1">of \d+<', row), row
+    assert 'Bots reporting</span><span class="tv">1</span><span class="ts1">of 1<' in row and "Lanes broken" in row
+
+
 def test_pages_render_on_an_empty_database(conn, signed_in):
     assert signed_in[1].get("/").text.count('<span class="pill">No data</span>') == 10  # every lane but the guard
     for path in ("/", "/cohorts", "/data", "/runs", "/strategies", "/suggestions", "/walkforward", "/coverage", "/markets", "/links", "/markets/book", "/accounts", "/calls", "/leagues", "/today"):

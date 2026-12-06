@@ -493,7 +493,9 @@ def overview(request: Request):
     bots = rows(BOTS)
     snaps = [b for b in bots if b["ts"]]
     paper = paper_accounts()
-    return page(request, "overview.html", cohorts=cohorts(bots), lanes=lanes.cards(lane_reads(bots, paper)),
+    read = lane_reads(bots, paper)
+    shown = lanes.cards(read)
+    return page(request, "overview.html", cohorts=cohorts(bots), lanes=shown, kpis=lanes.kpis(read, shown),
                 live_bots=[b["name"] for b in snaps if b["dry_run"] is False],
                 top=[r for r in rows(LEADERBOARD, ("365d",)) if not r["biased"] and r["trades"] >= MIN_TRADES][:5])
 
