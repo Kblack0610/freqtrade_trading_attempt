@@ -483,7 +483,7 @@ Sign-in cannot complete against a fake Forgejo; mint a cookie with `auth.make_se
 
 A bot is breached when equity falls `[watcher] day_loss` of capital below the first reading of the UTC day, and stays breached until the next one. This is Stage 0, so a day-loss breach only raises an alert. The day opens at the first reading, so a bot unseen at 00:00 UTC opens late, and a watcher started mid-day counts from then.
 
-The drill proves the stopping path on one dry-run bot. Run these in the watcher pod:
+The drill proves the stopping path on one dry-run bot. Run each as a one-off Job built from the `freqtrade-watcher` Deployment's pod spec (its image, env and roster mount, without the `migrate` init container), never by `kubectl exec` into the watcher pod, which would share its memory limit:
 
 ```
 python lab/money/watcher.py --drill <bot>
@@ -491,6 +491,8 @@ python lab/money/watcher.py --drill-end <bot>
 ```
 
 The first flags the bot; the next pass marks it breached and POSTs `/stopentry`, which keeps managing open trades. `stopped_at` minus `drill_at` in `watch` is the time taken, and the plan's gate is two cadences. The pass repeats the stop while the drill lasts, because a restarted bot comes back running. The second clears the breach and POSTs `/start`.
+
+First cluster drill, 2026-12-06 (tr-523, on `str-binanceus-scalp`, 79 entries in the 24 hours before it): `--drill` at 22:31:10 UTC, `stopped_at` 10.5 s later on the next pass (gate: 120 s), and the bot read `paused`. It opened no trade during the drill, which lasted until `--drill-end` at 01:21:49 UTC. After that the watch row was clear and the bot read `running`. The page (`TraderDailyLossBreach`, ntfy topic `homelab-trading`) arrived at 23:00:04, 29 minutes after the stop: Alertmanager groups that alert by name with a 1 h `group_interval`, so while another account already breaches, a new bot pages only at the group's next hourly send. `TraderBotNotTakingEntries` then paged at 23:50 and 00:58 with the `--drill-end` command. `/book`'s Budget read "$500 ceiling ... day stop $100 ... Not stopped".
 
 **One bankroll.** Each pass also rewrites the one `bankroll` row: every money (not dry-run) account in every lane, summed: a Freqtrade bot, or a lane account (`paper_accounts.money`, set only by a lane's live pass, which nothing deploys yet). `suggest.toml` `[bankroll]` bounds it, one $500 ceiling across crypto and event contracts ([The real-money bar](docs/pipeline.md#the-real-money-bar)). It breaches on the first of these: a money account unread past `blind_after_seconds` (it fails closed; until then an unseen bot counts at its last good read), summed capital over `ceiling`, a fall of `day_stop` dollars of summed profit since the UTC day's first pass, or a fall of `[book] hard_stop` of the ceiling below the summed profit's peak. Falls are measured on summed profit (equity less capital), so an account joining or leaving moves them only by its own profit. Once breached, each pass sends every money bot `/stopentry` and cancels its resting entry orders (`DELETE /trades/<id>/open-order`; `/stopentry` alone leaves a placed entry resting), stops every money lane account's watch row, which its pass obeys, holds `stopped_at` past the UTC day, and `lab/money/guard.py` refuses any live start. `trader_bankroll_breached` exports it. Open positions are not exited automatically. The breach, the day stop's included, holds until a human clears it, which restarts the peak and the day's open at today's profit and starts nothing:
 
