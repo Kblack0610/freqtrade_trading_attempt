@@ -106,3 +106,7 @@ Equity puts and inverse ETFs need data this lab does not hold, so they stay unte
 `python lab/futures/research/bust.py <userdir> [BustShort|DonchianLongShort|CarverLongShort64|CarverLongShort16]` inside the image, with `DATABASE_URL` set for the funding. It downloads into the userdir once, about 20 minutes.
 
 `python -m lab.futures.gate <userdir>` runs `DonchianLongShort`, `CarverLongShort64` and `CarverLongShort16` the same way and writes their `readiness` rows, market `futures`, one per strategy per venue, each trade net of that venue's measured funding (README, `lab/futures/gate.py`).
+
+To run it on the cluster, apply a one-off Job in namespace `freqtrade` on the live trader digest, `DATABASE_URL` from Secret `trader-db` key `database-url` (the writer), the userdir on an emptyDir, and the `freqtrade-futures` CronJob's affinity, securityContext and priority class. Never run it with `kubectl exec` in a running pod. Its printed dict is the ready count per venue; the rows it wrote are in `readiness`.
+
+The first run, Job `trader-futures-gate-tr477` on 2026-12-07 (about 33 minutes, 3Gi limit), wrote 6 rows, ready on neither venue. okx's funding series covers only 7 to 9 trades per strategy over 2 to 3 windows. kucoin covers 21 to 73 trades over 12 to 21 windows, and every strategy has a negative expectancy there (CarverLongShort64's whole interval sits below 0). All 6 rows fail the 250 out-of-sample trades gate.
