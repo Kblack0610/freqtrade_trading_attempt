@@ -132,3 +132,60 @@ def test_walkforward_records_its_shard_after_postgres_restarted(conn, monkeypatc
         kill(conn, r)
         rows = walkforward.close_shard(r, shard_id, "night", {"folds_run": 3}, True)
     assert [(ok, raw) for _, ok, raw in rows] == [(True, {"folds_run": 3})]
+
+
+class DropsBefore(db.Reconnecting):
+    """Loses its connection once, just before the statement that starts with `at`, as a server reset mid-write does."""
+
+    def __init__(self, killer, at: str):
+        super().__init__()
+        self.killer, self.at = killer, at
+
+    def execute(self, query, *args, **kwargs):
+        if self.at and str(query).startswith(self.at):
+            self.at = ""
+            kill(self.killer, self)
+        return super().execute(query, *args, **kwargs)
+
+
+def test_atomically_reruns_the_whole_block_on_a_lost_connection(conn):
+    with DropsBefore(conn, "INSERT INTO runs (kind, name, raw, started_at) VALUES ('test', 'second'") as r:
+        before = r.conn.info.backend_pid
+
+        def block():
+            r.execute("INSERT INTO runs (kind, name, raw, started_at) VALUES ('test', 'first', '{}', now())")
+            r.execute("INSERT INTO runs (kind, name, raw, started_at) VALUES ('test', 'second', '{}', now())")
+            return "done"
+
+        assert db.atomically(r, block) == "done"
+        assert r.conn.info.backend_pid != before
+    names = conn.execute("SELECT name FROM runs WHERE kind = 'test' ORDER BY id").fetchall()
+    assert names == [("first",), ("second",)]
+
+
+def test_atomically_inside_a_transaction_still_raises(conn):
+    """An outer block's statements died too, so only its caller can redo them."""
+    with DropsBefore(conn, "SELECT 2") as r:
+        with pytest.raises(db.psycopg.OperationalError):
+            with r.transaction():
+                r.atomically(lambda: r.execute("SELECT 2"))
+
+
+def test_volatility_rewrites_its_tables_after_a_lost_connection(conn, tmp_path):
+    """2026-12-06: the analysis finished every chunk, then the server reset the connection in volatility.run's write."""
+    import numpy as np
+
+    from lab.crypto import volatility
+    from lab.tests.test_volatility import CFG, candles, persistent
+
+    path = tmp_path / "btc.feather"
+    candles(np.sqrt(persistent(1000, 20)) * 40, start="2023-08-01", seed=0).to_feather(path)
+    conn.execute("INSERT INTO vol_verdict (exchange, baseline, pairs, days, har_qlike, baseline_qlike, har_wins) "
+                 "VALUES ('stale', 'mean', 1, 1, 0, 0, false)")
+    with DropsBefore(conn, "DELETE FROM vol_forecasts") as r:
+        out = volatility.run(r, {"binanceus": {"BTC/USD": path}}, CFG)
+        assert r.at == ""
+    assert out["vol_scores"] > 0 and out["vol_forecasts"] > 0
+    assert conn.execute("SELECT count(*) FROM vol_scores").fetchone()[0] == out["vol_scores"]
+    assert conn.execute("SELECT count(*) FROM vol_forecasts").fetchone()[0] == out["vol_forecasts"]
+    assert conn.execute("SELECT count(*) FROM vol_verdict WHERE exchange = 'stale'").fetchone()[0] == 0

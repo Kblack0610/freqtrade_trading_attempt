@@ -22,6 +22,7 @@ import numpy as np
 import pandas as pd
 
 from lab import metrics
+from lab.core import db
 
 MODELS = ("har", "mean", "ewma")
 SCORE_COLS = ["exchange", "pair", "model", "fold_start", "days", "qlike"]
@@ -155,7 +156,8 @@ def run(conn, files: dict[str, dict[str, Path]], cfg: dict) -> dict:
         s, v = score(ex, series, cfg, forecast_rows)
         scores += s
         verdict += v
-    with conn.transaction():
+
+    def write():
         conn.execute("DELETE FROM vol_scores")
         conn.execute("DELETE FROM vol_verdict")
         conn.execute("DELETE FROM vol_forecasts")
@@ -164,5 +166,6 @@ def run(conn, files: dict[str, dict[str, Path]], cfg: dict) -> dict:
                                       ("vol_forecasts", FORECAST_COLS, forecast_rows)):
                 cur.executemany(f"INSERT INTO {table} ({', '.join(cols)}) VALUES ({', '.join(f'%({k})s' for k in cols)})",
                                 rows)
+    db.atomically(conn, write)  # a connection lost mid-write reruns the whole rebuild (lab/core/db.py)
     wins = sorted({v["exchange"] for v in verdict} - {v["exchange"] for v in verdict if not v["har_wins"]})
     return {"vol_scores": len(scores), "vol_har_wins": wins, "vol_forecasts": len(forecast_rows)}
