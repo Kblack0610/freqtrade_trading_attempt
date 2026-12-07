@@ -335,6 +335,42 @@ def slippage_gate(ev: dict, c: dict) -> dict:
                 bool(sweep) and ev["lo"] is not None and all(ev["lo"] > cost for cost in sweep))
 
 
+def survivorship_gate(pair: tuple, folds: list[dict], c: dict) -> dict:
+    """The newest survivorship_folds tuned folds rerun over the pairs the venue listed in each test month
+    (lab/crypto/survivorship.py): every one rerun, their candles covering survivorship_min_coverage of what those pairs
+    should hold, min_member_trades pooled, and the pooled interval low above zero. The value names the gap: the
+    reruns' mean return a trade less the same folds' on the whitelist."""
+    strategy, exchange = pair
+    need = (f"point-in-time universe reruns of the newest {c['survivorship_folds']} folds: candles >= "
+            f"{c['survivorship_min_coverage']:.0%} covered, >= {c['min_member_trades']} trades, interval low > 0")
+    if exchange not in c["survivorship_venues"]:
+        return gate("survivorship", f"not tested: no point-in-time universe on {exchange}", need, False)
+    folds = sorted((f for f in folds if f.get("params")), key=lambda f: f["fold_start"])[-c["survivorship_folds"]:]
+    done = [f["survivorship"] for f in folds if f.get("survivorship")]
+    if not done:
+        return gate("survivorship", "not run: no fold rerun on its point-in-time universe yet", need, False)
+    expected = sum(d["expected"] for d in done)
+    cov = sum(d["present"] for d in done) / expected if expected else 0.0
+    failed = [d["error"] for d in done if not d["ok"] and not d["error"].startswith("not run")]
+    ran = [f for f in folds if (f.get("survivorship") or {}).get("ok")]
+    head = (f"{len(ran)} of {len(folds)} folds rerun on {sum(d['listed'] for d in done)} listed pair-months, "
+            f"candles {cov:.0%} covered")
+    if failed:
+        return gate("survivorship", f"{head}; {len(failed)} reruns failed: {failed[0]}"[:300], need, False)
+    if cov < c["survivorship_min_coverage"]:
+        return gate("survivorship", f"{head}: under the coverage bar", need, False)
+    ev = interval(np.concatenate([[], *(np.asarray(f["survivorship"]["returns"], dtype=float) for f in ran)]),
+                  metrics.seed_of(strategy, exchange, "survivorship"), c)
+    whitelist = np.concatenate([[], *(np.asarray(f["tuned_returns"] or [], dtype=float) for f in ran)])
+    base = float(whitelist.mean()) if len(whitelist) else None
+    gap = None if ev["mean"] is None or base is None else ev["mean"] - base
+    fmt = lambda x: "n/a" if x is None else f"{x:+.4f}"  # noqa: E731
+    value = (f"{head}; {ev['trades']} trades, mean {fmt(ev['mean'])} a trade against {fmt(base)} on the whitelist "
+             f"(gap {fmt(gap)}), low {fmt(ev['lo'])}")
+    ok = (len(ran) == len(folds) and ev["trades"] >= c["min_member_trades"] and ev["lo"] is not None and ev["lo"] > 0)
+    return gate("survivorship", value, need, ok)
+
+
 NOT_RUN = "not run: other gates not cleared"
 FAMILIES = (("delay", "entry delay"), ("nudge", "parameter nudges"), ("detail", "timeframe detail"))
 REPLAYED = tuple(label for _, label in FAMILIES[:2])  # the gates lab/crypto/walkforward.py replay_folds feeds
@@ -423,8 +459,7 @@ def gates(pair: tuple, facts: dict, ev: dict | None, score: float | None, trials
         score = low["score"]
     head = [
         gate("bias", ("not clean: " + ", ".join(bias)) if bias else "clean", "lookahead and recursive clean", not bias),
-        gate("survivorship", "not tested: historical pair selection and delisted coverage are missing",
-             "point-in-time universe reruns with measured performance gap and missing-candle coverage", False),
+        survivorship_gate(pair, facts["walkforward"].get(pair, []), c),
         gate("costs", paid, f"within {c['fee_tolerance']:.0%} of 2 x {fee}",
              paid is not None and bool(fee) and abs(paid / (2 * fee) - 1) <= c["fee_tolerance"]),
         gate("out-of-sample trades", f"{ev['trades']}, judged on {low['days']} daily returns" if low else ev["trades"],

@@ -232,10 +232,11 @@ def lookahead_days(timeframe: str | None) -> int:
     return max(LOOKAHEAD_DAYS, math.ceil(LOOKAHEAD_CANDLES * timeframe_to_seconds(timeframe or "5m") / 86400))
 
 
-def task_gb(exchange: str, timeframe: str | None, days: int, load: float = 1) -> float:
+def task_gb(exchange: str, timeframe: str | None, days: int, load: float = 1, pairs: int | None = None) -> float:
+    """pairs: a run over other pairs than the venue's whitelist (lab/crypto/survivorship.py)."""
     from freqtrade.exchange import timeframe_to_seconds
 
-    candles = pair_count(exchange) * days * 86400 / timeframe_to_seconds(timeframe or "5m")
+    candles = (pair_count(exchange) if pairs is None else pairs) * days * 86400 / timeframe_to_seconds(timeframe or "5m")
     return TASK_BASE_GB + GB_PER_MCANDLE * load * candles / 1e6
 
 

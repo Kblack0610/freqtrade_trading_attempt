@@ -435,7 +435,7 @@ def store(conn, task: dict, res: dict) -> None:
             tuned_returns = EXCLUDED.tuned_returns, duration_s = EXCLUDED.duration_s, revision = EXCLUDED.revision,
             config_digest = EXCLUDED.config_digest, candles = EXCLUDED.candles, seed = EXCLUDED.seed, robustness = EXCLUDED.robustness,
             hyperopt_s = EXCLUDED.hyperopt_s, backtest_s = EXCLUDED.backtest_s, sampler = EXCLUDED.sampler,
-            spaces = EXCLUDED.spaces, epochs_run = EXCLUDED.epochs_run, computed_at = now()""",
+            spaces = EXCLUDED.spaces, epochs_run = EXCLUDED.epochs_run, survivorship = NULL, computed_at = now()""",
         (task["name"], task["exchange"], fold_start, train_start, test_end, task["key"], res["ok"], attempts, res.get("error"),
          task["tune"]["epochs"], LOSS, Jsonb(res["params"]) if res.get("params") else None,
          side("is").get("trades"), side("is").get("profit"),

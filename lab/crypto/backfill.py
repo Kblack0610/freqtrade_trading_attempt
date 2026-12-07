@@ -196,6 +196,12 @@ def declared_informative(root: Path) -> set[tuple[str, str]]:
     return out
 
 
+def read_pairs(exchange: str) -> set[str]:
+    """The pairs a backtest or walk-forward on this venue reads: its whitelist and declared informative pairs. The
+    listings' universe (lab/crypto/listings.py) shares the datadir but only lab/crypto/survivorship.py reads it."""
+    return {*pairs_of(exchange), *(p for p, _ in informative_of(exchange))}
+
+
 def informative_of(exchange: str, root: Path | None = None) -> list[tuple[str, str]]:
     """The declared informative pairs on this exchange, {stake} resolved as freqtrade does; one it cannot resolve is skipped."""
     stake = exchange_config(exchange)["stake_currency"]

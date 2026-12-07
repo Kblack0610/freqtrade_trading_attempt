@@ -97,8 +97,62 @@ def test_a_planted_edge_cannot_be_ready_without_historical_universe_research():
     assert row["passed"] == len(row["gates"].obj) - 1 == 25
     assert row["score"] >= C["ready_score"]
     g = next(g for g in row["gates"].obj if g["gate"] == "survivorship")
-    assert "not tested" in g["value"] and "delisted" in g["value"]
+    assert g["value"].startswith("not run: no fold rerun")
     assert row["trades"] == 300
+
+
+def rerun(facts, mean, sd=0.03, coverage=0.95, seed=8):
+    """PAIR's newest survivorship_folds folds as lab/crypto/survivorship.py stores them: 30 trades each at `mean` over a
+    universe of 120 listed pairs whose candles are `coverage` present."""
+    rng = np.random.default_rng(seed)
+    expected = 120 * 720
+    doc = {"settings": {}, "listed": 120, "covered_pairs": 110, "expected": expected, "present": int(coverage * expected),
+           "coverage": coverage}
+    for f in facts["walkforward"][PAIR][-C["survivorship_folds"]:]:
+        if coverage < C["survivorship_min_coverage"]:
+            f["survivorship"] = {**doc, "ok": False, "error": "not run: coverage under survivorship_min_coverage", "returns": []}
+        else:
+            r = list(rng.normal(mean, sd, 30))
+            f["survivorship"] = {**doc, "ok": True, "error": None, "returns": r, "trades": 30, "expectancy": float(np.mean(r))}
+    return facts
+
+
+def survivorship(row):
+    return next(g for g in row["gates"].obj if g["gate"] == "survivorship")
+
+
+def test_an_edge_that_holds_on_its_point_in_time_universe_passes_survivorship():
+    row = result(rerun(good_facts(), 0.02))
+    g = survivorship(row)
+    assert g["pass"] and failed(row) == [] and row["ready"]
+    assert g["value"].startswith(f"{C['survivorship_folds']} of {C['survivorship_folds']} folds rerun") and "gap" in g["value"]
+
+
+def test_an_edge_that_vanishes_on_its_point_in_time_universe_fails_and_names_the_gap():
+    row = result(rerun(good_facts(), -0.01))
+    g = survivorship(row)
+    assert not g["pass"] and failed(row) == ["survivorship"] and not row["ready"]
+    gap = float(g["value"].split("(gap ")[1].split(")")[0])
+    assert gap < -0.02, "the reruns' mean a trade falls about 0.03 below the whitelist's"
+
+
+def test_too_little_delisted_candle_coverage_fails_on_coverage():
+    g = survivorship(result(rerun(good_facts(), 0.02, coverage=0.6)))
+    assert not g["pass"] and "60% covered: under the coverage bar" in g["value"]
+
+
+def test_a_failed_rerun_fails_the_gate_and_names_its_error():
+    facts = rerun(good_facts(), 0.02)
+    facts["walkforward"][PAIR][-1]["survivorship"] |= {"ok": False, "error": "backtest failed: no data", "returns": []}
+    g = survivorship(result(facts))
+    assert not g["pass"] and "1 reruns failed: backtest failed: no data" in g["value"]
+
+
+def test_a_venue_without_a_point_in_time_universe_is_not_tested():
+    pair = ("Good", "okx")
+    assert "okx" not in C["survivorship_venues"]
+    g = confidence.survivorship_gate(pair, good_facts()["walkforward"][pair], C)
+    assert not g["pass"] and g["value"] == "not tested: no point-in-time universe on okx"
 
 
 def spoil(facts, name):
