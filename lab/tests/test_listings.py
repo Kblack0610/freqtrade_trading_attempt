@@ -1,4 +1,5 @@
 import datetime as dt
+import time
 
 import pandas as pd
 import pytest
@@ -72,25 +73,50 @@ def test_refresh_puts_srm_in_2022_10_and_not_2023_01(conn, api):
     assert (first, last) == SRM[1:]
 
 
-def test_delisted_candles_run_over_the_window_and_are_not_refetched(conn, api, tmp_path, monkeypatch):
+@pytest.fixture
+def universe(monkeypatch, tmp_path):
     monkeypatch.setattr(backfill, "RESULTS", tmp_path)
+    monkeypatch.setattr(listings, "UNIVERSE_TIMEFRAMES", ["1h"])
+    monkeypatch.setattr(listings, "UNIVERSE_FROM", "20261101")
+
+
+def test_universe_candles_run_over_each_window_and_are_not_refetched(conn, api, universe):
     found, failed = listings.refresh(conn)
-    assert listings.backfill_delisted(conn, found, ["1h"])
+    assert listings.backfill_universe(conn, found, ["1h"])
     df = pd.read_feather(backfill.series_file("binanceus", "SRM/USDT", "1h"))
-    assert df["date"].min() == SRM[1] and df["date"].max() == SRM[2]
-    assert not backfill.series_file("binanceus", "BTC/USDT", "1h").exists(), "a live pair is the backfill's"
-    cov = conn.execute("SELECT first_ts, last_ts, oldest_reached FROM data_coverage WHERE pair = 'SRM/USDT'").fetchone()
-    assert cov == (SRM[1], SRM[2], True)
+    assert df["date"].min() == SRM[1] and df["date"].max() == SRM[2], "a delisted pair: its whole window"
+    df = pd.read_feather(backfill.series_file("binanceus", "BTC/USDT", "1h"))
+    assert df["date"].min() == ts(2026, 11, 1) and df["date"].max() == BTC[2], "a live pair: from UNIVERSE_FROM"
+    cov = dict((r[0], r[1:]) for r in conn.execute(
+        "SELECT pair, first_ts, last_ts, oldest_reached FROM data_coverage WHERE exchange = 'binanceus'"))
+    assert cov == {"SRM/USDT": (SRM[1], SRM[2], True), "BTC/USDT": (ts(2026, 11, 1), BTC[2], False)}
 
     api.calls.clear()
-    assert listings.backfill_delisted(conn, found, ["1h"])
+    assert listings.backfill_universe(conn, found, ["1h"])
     assert not [c for c in api.calls if c[1].get("limit") == listings.PAGE], "complete on disk: nothing fetched"
 
 
-def test_a_timeframe_floor_skips_a_series_that_ended_before_it(conn, api, tmp_path, monkeypatch):
-    monkeypatch.setattr(backfill, "RESULTS", tmp_path)
+def test_a_series_on_disk_fetches_only_its_tail(conn, api, universe):
+    found, failed = listings.refresh(conn)
+    listings.backfill_universe(conn, found, ["1h"])
+    later = BTC[2] + dt.timedelta(hours=5)
+    api.calls.clear()
+    assert listings.backfill_universe(conn, {**found, "BTC/USDT": (BTC[1], later)}, ["1h"])
+    pages = [c[1] for c in api.calls if c[1].get("limit") == listings.PAGE]
+    assert [p["startTime"] for p in pages] == [ms(BTC[2])]
+    assert pd.read_feather(backfill.series_file("binanceus", "BTC/USDT", "1h"))["date"].max() == later
+
+
+def test_a_spent_budget_starts_no_series_and_is_not_a_failure(conn, api, universe):
+    found, failed = listings.refresh(conn)
+    assert listings.backfill_universe(conn, found, ["1h"], stop_at=time.monotonic() - 1)
+    assert not backfill.series_file("binanceus", "SRM/USDT", "1h").exists()
+    assert not backfill.series_file("binanceus", "BTC/USDT", "1h").exists()
+
+
+def test_a_timeframe_floor_skips_a_series_that_ended_before_it(conn, api, universe, monkeypatch):
     monkeypatch.setattr(backfill, "PREPEND_FLOORS", {"1h": "20240101"})
-    assert listings.backfill_delisted(conn, listings.refresh(conn)[0], ["1h"])
+    assert listings.backfill_universe(conn, listings.refresh(conn)[0], ["1h"])
     assert not backfill.series_file("binanceus", "SRM/USDT", "1h").exists()
 
 

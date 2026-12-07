@@ -124,10 +124,18 @@ detail_timeframe = "1m"
 # its own size, so a fold never holds a whole month of intrabar candles at once. Shorter pieces force-exit more trades at
 # their boundaries; the stored scenario counts them (boundary_exits).
 detail_chunk_days = 7
+# Survivorship (lab/crypto/survivorship.py): each venue here reruns the newest survivorship_folds tuned folds of every
+# strategy over the pairs it listed at each test month's start (pair_listings), delisted ones included. The gate passes
+# when at least survivorship_min_coverage of those pairs have candles over their listed part of the month, the reruns
+# hold min_member_trades, and their interval low is above zero. A venue not listed here fails as not tested: it has no
+# point-in-time universe yet (okx and kucoin follow binanceus).
+survivorship_venues = ["binanceus"]
+survivorship_folds = 12
+survivorship_min_coverage = 0.9
 # Walk-forward replays entry delay and parameter nudges only for a pair passing every gate named here (a gate or the
 # start of its label); any other pair reads them as not run. Timeframe detail runs with every fold. Left out:
-# survivorship, which fails for every pair until tr-414, and the paper gates (dry run, drift, not decayed), which need
-# a bot that has run for weeks.
+# survivorship, which reruns on its own schedule (the analysis job), and the paper gates (dry run, drift, not
+# decayed), which need a bot that has run for weeks.
 replay_after = ["bias", "costs", "out-of-sample trades", "expectancy interval low", "deflated Sharpe",
                 "overfit probability", "minimum backtest length", "months positive", "regime spread",
                 "excess over hold, low", "worst open loss", "cost stress", "slippage sweep", "timeframe detail",

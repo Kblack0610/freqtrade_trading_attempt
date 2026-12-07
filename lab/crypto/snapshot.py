@@ -9,7 +9,9 @@ change is not uploaded again, and a reader always sees one whole manifest. It ke
 manifests and deletes the blobs none of them names.
 
 fetch [exchange ...] (in each lab pod, before its job): downloads the latest manifest's files for those exchanges
-(all, with none named) into LAB_RESULTS/data and prints the manifest digest.
+(all, with none named) into LAB_RESULTS/data and prints the manifest digest. A named exchange gets only the series of
+its whitelist and informative pairs (backfill.read_pairs): the listings' universe stays on the PVC, where
+lab/crypto/survivorship.py reads it, and off the walk-forward pods' disk.
 
 The cache keys are unchanged: walk-forward and analysis still digest the candles they read (analyze.candle_digests),
 and the copy is byte for byte, so a fold run from the snapshot keys the same as one run on the PVC.
@@ -22,6 +24,7 @@ import os
 import sys
 from pathlib import Path
 
+from freqtrade.misc import pair_to_filename
 from pyarrow import fs as pafs
 
 from lab.core.util import s3_from_env
@@ -99,11 +102,22 @@ def publish(fs: pafs.FileSystem, root: str = ROOT, data: Path | None = None, kee
             "bytes": sum((data / n).stat().st_size for n in manifest)}
 
 
-def fetch(fs: pafs.FileSystem, exchanges: list[str], root: str = ROOT, data: Path | None = None) -> dict:
+def wanted(name: str, exchanges: list[str], stems: dict[str, set[str]]) -> bool:
+    """Whether a manifest file "<exchange>/<PAIR_FILE>-<tf>.feather" is fetched: its exchange is named (or none is), and
+    when `stems` names that exchange, its PAIR_FILE is one of them."""
+    ex, file = name.split("/", 1)
+    if exchanges and ex not in exchanges:
+        return False
+    return ex not in stems or file.rsplit("-", 1)[0] in stems[ex]
+
+
+def fetch(fs: pafs.FileSystem, exchanges: list[str], root: str = ROOT, data: Path | None = None,
+          pairs: dict[str, set[str]] | None = None) -> dict:
     data = data or RESULTS / "data"
     d = _read(fs, f"{root}/latest").decode().strip()
     files = json.loads(_read(fs, f"{root}/manifests/{d}.json"))["files"]
-    want = {n: sha for n, sha in files.items() if not exchanges or n.split("/", 1)[0] in exchanges}
+    stems = {ex: {pair_to_filename(p) for p in ps} for ex, ps in (pairs or {}).items()}
+    want = {n: sha for n, sha in files.items() if wanted(n, exchanges, stems)}
     for name, sha in want.items():
         dest = data / name
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -123,7 +137,11 @@ def main(argv: list[str] | None = None, fs: pafs.FileSystem | None = None) -> in
         print("usage: snapshot.py publish | fetch [exchange ...]", file=sys.stderr)
         return 2
     fs = fs or s3_from_env()
-    out = publish(fs) if argv[0] == "publish" else fetch(fs, argv[1:])
+    if argv[0] == "publish":
+        out = publish(fs)
+    else:
+        from lab.crypto import backfill
+        out = fetch(fs, argv[1:], pairs={ex: backfill.read_pairs(ex) for ex in argv[1:]})
     print(f"snapshot: {argv[0]}: {json.dumps(out)}", flush=True)
     return 0
 

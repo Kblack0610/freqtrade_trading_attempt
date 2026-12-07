@@ -3,13 +3,19 @@
 Binance.US keeps a delisted symbol in api/v3/exchangeInfo as status BREAK, and its klines still serve the delisted
 pair's candles (docs tr-449, findings 1-3). So the universe is every TRADING or BREAK symbol quoted in USDT, a pair's
 window is its first and last 1h candle (the venue's own record, not a metadata date), and a pair counts as listed in a
-month when its window overlaps it. `refresh` writes pair_windows and pair_listings; `backfill_delisted` downloads each
-BREAK pair's candles into the backfill datadir, as Freqtrade's download-data would for a live one (it skips a pair the
-exchange no longer lists). USDT pairs only: the USD ones were suspended 2023-07-15 to 2025-02-18.
+month when its window overlaps it. `refresh` writes pair_windows and pair_listings; `backfill_universe` downloads the
+candles of every listed pair into the backfill datadir, so lab/crypto/survivorship.py can rerun a month over the pairs
+listed then. A delisted (BREAK) pair gets its whole window at every backfill timeframe, as Freqtrade's download-data
+would for a live one (it skips a pair the exchange no longer lists); a live pair gets UNIVERSE_TIMEFRAMES from
+UNIVERSE_FROM, the months the reruns read (1m left out: a year of it is about 500 calls a pair). A series already on disk
+is fetched from its last candle on, and a run starts no series after UNIVERSE_BUDGET_S, so the hourly backfill fills
+the first time over several runs. USDT pairs only: the USD ones were suspended 2023-07-15 to 2025-02-18.
 """
 
 import datetime as dt
+import os
 import sys
+import time
 
 import pandas as pd
 from freqtrade.data.converter import ohlcv_to_dataframe
@@ -25,6 +31,9 @@ LISTED = {"TRADING", "BREAK"}
 # for this client, so a 429 is simply retried after its Retry-After).
 API = Api("binanceus_listings", {"base_url": "https://api.binance.us/api/v3", "page_gap_s": 0.25, "retries": 4, "timeout_s": 30})
 PAGE = 1000
+UNIVERSE_TIMEFRAMES = os.environ.get("UNIVERSE_TIMEFRAMES", "5m 15m 30m 1h 4h 1d").split()
+UNIVERSE_FROM = os.environ.get("UNIVERSE_FROM", "20250101")
+BUDGET_S = float(os.environ.get("UNIVERSE_BUDGET_S", "1500"))  # under the hourly backfill's period, with its own minutes
 
 
 def symbols() -> list[dict]:
@@ -97,25 +106,43 @@ def fetch(symbol: str, tf: str, start: dt.datetime, end: dt.datetime) -> pd.Data
     return ohlcv_to_dataframe(rows, tf, symbol, fill_missing=False, drop_incomplete=False)
 
 
-def backfill_delisted(conn, found: dict[str, tuple[dt.datetime, dt.datetime]], timeframes: list[str]) -> bool:
-    """Download every delisted pair's candles at each timeframe, and record them in data_coverage (oldest_reached:
-    a delisted series has no older candles to find). A series already on disk to its last candle is not fetched again."""
-    delisted = {r[0] for r in conn.execute("SELECT pair FROM pair_windows WHERE exchange = %s AND status = 'BREAK'", (VENUE,))}
+def series(status: str, first: dt.datetime, last: dt.datetime, timeframes: list[str]) -> list[tuple[str, dt.datetime]]:
+    """The (timeframe, start) a pair's candles are fetched from: a delisted pair's whole window at `timeframes`, a live
+    pair's from UNIVERSE_FROM at UNIVERSE_TIMEFRAMES; each start no earlier than the backfill's floor for it."""
+    tfs, floor = (timeframes, None) if status == "BREAK" else (UNIVERSE_TIMEFRAMES, UNIVERSE_FROM)
+    out = []
+    for tf in tfs:
+        floors = [pd.Timestamp(f, tz="UTC").to_pydatetime() for f in (floor, backfill.PREPEND_FLOORS.get(tf)) if f]
+        start = max([first, *floors])
+        if start <= last:
+            out.append((tf, start))
+    return out
+
+
+def backfill_universe(conn, found: dict[str, tuple[dt.datetime, dt.datetime]], timeframes: list[str],
+                      stop_at: float | None = None) -> bool:
+    """Download every listed pair's candles (`series`), from the last candle on disk when the file already reaches back
+    to the start, and record each series in data_coverage (oldest_reached once it holds the pair's first candle).
+    Starts no series after stop_at; the rest wait for the next run. False when a fetch failed."""
+    status = dict(conn.execute("SELECT pair, status FROM pair_windows WHERE exchange = %s", (VENUE,)).fetchall())
     served = set(backfill.Cli().timeframes(VENUE))
     dh = backfill.handler(VENUE)
     backfill.datadir(VENUE).mkdir(parents=True, exist_ok=True)
-    ok, rows = True, []
-    for pair in sorted(delisted & found.keys()):
+    ok, rows, left = True, [], 0
+    for pair in sorted(status.keys() & found.keys()):
         first, last = found[pair]
-        for tf in (t for t in timeframes if t in served):
-            floor = backfill.PREPEND_FLOORS.get(tf)
-            start = max(first, pd.Timestamp(floor, tz="UTC").to_pydatetime()) if floor else first
-            if start > last:
+        for tf, start in series(status[pair], first, last, timeframes):
+            if tf not in served:
                 continue
+            step = dt.timedelta(seconds=timeframe_to_seconds(tf))
             have = backfill.scan(backfill.series_file(VENUE, pair, tf), tf)
-            if not have["last_ts"] or have["last_ts"] < last - dt.timedelta(seconds=timeframe_to_seconds(tf)):
+            if not have["last_ts"] or have["last_ts"] < last - step:
+                if stop_at is not None and time.monotonic() >= stop_at:
+                    left += 1
+                    continue
+                since = have["last_ts"] if have["first_ts"] and have["first_ts"] <= start + step else start
                 try:
-                    new = fetch(pair.replace("/", ""), tf, start, last)
+                    new = fetch(pair.replace("/", ""), tf, since, last)
                 except Exception as e:
                     print(f"listings: {VENUE}: {pair} {tf}: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
                     ok = False
@@ -125,10 +152,10 @@ def backfill_delisted(conn, found: dict[str, tuple[dt.datetime, dt.datetime]], t
             r = backfill.scan(backfill.series_file(VENUE, pair, tf), tf)
             if r["first_ts"] is None:  # nothing on disk: no coverage row to claim the oldest candle
                 continue
-            rows.append(r | {"exchange": VENUE, "pair": pair, "timeframe": tf, "oldest_reached": True})
+            rows.append(r | {"exchange": VENUE, "pair": pair, "timeframe": tf, "oldest_reached": r["first_ts"] <= first + step})
     if rows:
         conn.cursor().executemany(backfill.UPSERT, rows)
-    print(f"listings: {VENUE}: {len(rows)} delisted series, ok={ok}", flush=True)
+    print(f"listings: {VENUE}: {len(rows)} universe series, {left} left for the next run, ok={ok}", flush=True)
     return ok
 
 
@@ -136,7 +163,8 @@ def main() -> int:
     from lab.core.db import connect
     with connect(autocommit=True) as conn:
         found, failed = refresh(conn)
-        return 0 if found and backfill_delisted(conn, found, backfill.TIMEFRAMES) and not failed else 1
+        stop_at = time.monotonic() + BUDGET_S if BUDGET_S else None
+        return 0 if found and backfill_universe(conn, found, backfill.TIMEFRAMES, stop_at) and not failed else 1
 
 
 if __name__ == "__main__":

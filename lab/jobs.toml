@@ -17,7 +17,8 @@ okx-listings = ["lab.crypto.okx_listings"]
 # Thousands of archive reads (a listing and two files per symbol): run by hand or on its own schedule.
 kucoin-listings = ["lab.crypto.kucoin_listings"]
 ingest = ["lab.crypto.ingest"]
-analysis = ["lab.crypto.analyze"]
+# Survivorship reruns first, on the PVC that holds the listings' universe, so the analysis's confidence rows read them.
+analysis = ["lab.crypto.survivorship", "lab.crypto.analyze"]
 # A failed candle fetch must not start a walk-forward on an empty disk.
 walkforward = { steps = ["lab.crypto.snapshot fetch $WF_EXCHANGES", "lab.crypto.walkforward"], stop_on_failure = true }
 snapshot-publish = ["lab.crypto.snapshot publish"]
