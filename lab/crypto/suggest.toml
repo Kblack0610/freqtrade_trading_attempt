@@ -26,6 +26,17 @@ min_venues = 2
 # Probability of backtest overfitting on the venue in the window: the share of in-sample halves whose best
 # strategy lands below the median on the other half. Above 0.5, picking the best backtest there is worse than chance.
 max_pbo = 0.5
+# Systematic Trading Ch12 Tables 34 and 35: a rule may spend at most a third of a realistic Sharpe on cost a year,
+# 0.13 for the book's 0.40 (0.08 for 0.25). Cost in Sharpe units is lab/core/risk.py cost_in_sharpe over the window.
+max_cost_sr = 0.13
+
+[risk]
+# The realistic Sharpe is the back-test Sharpe times fit_factor (Ch3 Table 14: 0.75 out-of-sample bootstrap, 0.60 to
+# 0.70 in sample; the nightly windows are in sample), capped at achievable_sr (Ch2: about 0.40 for one asset class).
+fit_factor = 0.65
+achievable_sr = 0.40
+# Returns whose skew is below this carry the negative_skew flag (Ch2).
+skew_floor = 0.0
 
 [watch]
 # Near misses: loadable, lookahead-clean candidates that fail this many promote gates or fewer.

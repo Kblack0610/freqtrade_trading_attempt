@@ -13,7 +13,7 @@ The six phases of epic tr-570. This phase (P1) is the ledger itself.
 | Phase | Closes |
 |---|---|
 | P1 | This ledger and the avenues rows for wishes outside the book |
-| P2 | `lab/core/risk.py` stats half: one annualisation constant, one deflated-Sharpe helper and trial count, skew, kurtosis, turnover, standardised cost, the speed-limit gate and the negative-skew flag |
+| P2 | (landed) `lab/core/risk.py` stats half: one annualisation constant, one deflated-Sharpe helper and trial count, skew, kurtosis, turnover, standardised cost, the speed-limit gate and the negative-skew flag |
 | P3 | One volatility estimator, FDM and IDM, one book volatility target |
 | P4 | The `system` family: combined forecast, forecast/10 sizing, instrument weight, IDM, 10% inertia, expanding pooled fit |
 | P5 | Retire the families that cannot be a volatility-standardised forecast or fail the speed limit; fold the promotion paths |
@@ -36,17 +36,17 @@ The book's frame is three trader types: the asset allocating investor, the semi-
 | Ch1: meddling comes from overconfidence; a commitment mechanism (Odysseus, the loss limit) stops it | follows in part: the guard and the lockbox are commitment mechanisms; "news makes calls, never trades" is the same rule for news | `docs/operating-rules.md`, `lab/crypto/suggest.toml:45` | - |
 | Ch1: three design pitfalls, over-fitting, overtrading (costs and overconfidence) and over-betting (leverage) | differs: 15m and 1h rungs and scalps run unchecked against cost; 40% sleeve volatility target | `lab/families/generate.py`, `user_data/strategies/forecast/family.toml:20` | P2, P3 |
 | Ch1: prefer simple, transparent systems with an explanation for why they earn, over data-mined ones | differs: 208 strategies picked by back-test results, many with no stated reason | `docs/strategy-coverage.md` | P5 |
-| Ch1: normal returns understate bad days (the Dow fell more than 4 sigma about 30 times in a century); annualise daily volatility by the square root of a year | differs: sqrt(365), because crypto trades every day, and the book's 256 (16) is a futures business-day count; kept, recorded here, moved into one constant | `lab/metrics.py:4`, `lab/crypto/vol_target.py:20` | P2 |
+| Ch1: normal returns understate bad days (the Dow fell more than 4 sigma about 30 times in a century); annualise daily volatility by the square root of a year | differs: sqrt(365), because crypto trades every day, and the book's 256 (16) is a futures business-day count; kept, recorded here; stats use the one constant `risk.YEAR`, the volatility estimators still copy it | `lab/core/risk.py` `YEAR`, `lab/crypto/vol_target.py:20` | P3 |
 
 ## Chapter 2, Systematic Trading Rules
 
 | Rule | Status | Where | Closes |
 |---|---|---|---|
 | Ch2: prefer rules whose profit you can explain (behavioural or risk premia) over data-mined ones | differs: no rule carries a stated reason | `docs/strategy-coverage.md` | P4 |
-| Ch2: the Sharpe ratio is not enough; skew matters, and a steady stream of gains with few losses is the signature of negative skew that has not blown up yet | differs: skew and kurtosis feed only the deflated Sharpe and are then dropped; no skew column, no skew flag | `lab/metrics.py:236`, `lab/crypto/analyze.py:977` | P2 |
-| Ch2: skew style: trend following is positive-skew; mean reversion, carry and short-volatility are negative-skew | missing: no skew style on any strategy | `docs/avenues.md` | P2 |
+| Ch2: the Sharpe ratio is not enough; skew matters, and a steady stream of gains with few losses is the signature of negative skew that has not blown up yet | follows for the window stats: skew, kurtosis and a `negative_skew` flag are stored per window and shown on the strategy page; the confidence score and Kelly ceiling still assume a normal | `lab/core/risk.py` `moments`, `negative_skew`, `lab/metrics.py` `window_metrics`, `lab/migrations/073_risk_stats.sql` | P3 |
+| Ch2: skew style: trend following is positive-skew; mean reversion, carry and short-volatility are negative-skew | differs: the flag is measured from each window's returns, not declared per style | `lab/core/risk.py` `negative_skew`, `lab/crypto/suggest.toml` `[risk]` | P3 |
 | Ch2: predictable risk is the one thing a rule can forecast; volatility is persistent, so size by recent volatility | differs: six or more estimators in use | `lab/channels.py:37`, `lab/forecasts.py:18,40`, `lab/crypto/volatility.py`, `lab/crypto/vol_target.py:20` | P3 |
-| Ch2: realistic ceilings on Sharpe by asset class (about 0.40 for one instrument; diversified systems unlikely above 1.0) | missing: no ceiling in code; the confidence score and Kelly ceiling assume a normal | `lab/crypto/confidence.py:158,284`, `lab/crypto/book.py:234` | P2 |
+| Ch2: realistic ceilings on Sharpe by asset class (about 0.40 for one instrument; diversified systems unlikely above 1.0) | follows for the stats: `achievable_sr` 0.40 caps the realistic Sharpe; the confidence score and Kelly ceiling still assume a normal | `lab/crypto/suggest.toml` `[risk]`, `lab/crypto/confidence.py:158,284`, `lab/crypto/book.py:234` | P3 |
 | Ch2: Sharpe, the T-test and drawdown as the toolbox for judging a rule | follows: daily-return Sharpe with an interval, ranked on the low end | `lab/metrics.py:58,104` | - |
 
 ## Chapter 3, Fitting
@@ -56,9 +56,9 @@ The book's frame is three trader types: the asset allocating investor, the semi-
 | Ch3 Tables 3 and 4: the alchemy experiment. With a pool of rules and a few years, the Sharpe needed to keep out a lucky bad rule is far above anything realistic (1.5 for 100 rules and 5 years; the table stops at 100, so our 200 is an extrapolation, and clustered families make the true bar somewhat lower) | follows in spirit: deflated Sharpe over the trial register; 0 of 71 rows ready is the book's prediction | `lab/metrics.py:294`, `docs/pipeline.md:111` | - |
 | Ch3 Table 5: a true 0.5 Sharpe rule takes about 20 years to pass the T-test, so never promote on who won this week | differs: league promote and relegate paths race strategies | `lab/crypto/suggest.toml:4`, `lab/crypto/cohorts.py` | P5, P6 |
 | Ch3: fit on an expanding window (preferred) or a rolling one of 5 to 10 years, never a short one; pool across instruments | differs: walk forward on a rolling 180-day window, pooled per venue | `lab/crypto/walkforward.py:80` | P4 |
-| Ch3: choose variations by behaviour (speed, correlation, cost), never by performance; prune pairs above 0.95 correlation; hyperopt grids count as variations | differs: hyperopt epochs are not counted as trials; three trial counts for one lane | `lab/crypto/analyze.py:975`, `lab/crypto/confidence.py:179`, `lab/crypto/mixtures.py:150` | P2 |
+| Ch3: choose variations by behaviour (speed, correlation, cost), never by performance; prune pairs above 0.95 correlation; hyperopt grids count as variations | differs: hyperopt epochs are not counted as trials; one `risk.deflated_sharpe` helper now, but the caller still picks the count (effective independent trials in the nightly windows, the register rescaled in the confidence gate, the raw register elsewhere) | `lab/core/risk.py` `deflated_sharpe`, `lab/crypto/analyze.py` `deflate`, `lab/crypto/confidence.py` `deflated` | P5 |
 | Ch3: do not use a method blindly because it came packaged in software | follows: rules are our own code; commercial packages are a NO-GO ([avenues](avenues.md)) | `docs/avenues.md` | - |
-| Ch3 Table 14: haircut a back-test Sharpe by how it was fitted, 0.75 for out-of-sample bootstrap, 0.60 to 0.70 in sample | missing: no realistic Sharpe | `lab/crypto/confidence.py` | P2 |
+| Ch3 Table 14: haircut a back-test Sharpe by how it was fitted, 0.75 for out-of-sample bootstrap, 0.60 to 0.70 in sample | follows: `realistic_sr` is the window Sharpe times 0.65 (in sample, Table 14), capped at 0.40 | `lab/core/risk.py` `realistic_sharpe`, `lab/crypto/suggest.toml` `[risk]` | - |
 
 ## Chapter 4, Portfolio Allocation
 
@@ -133,8 +133,8 @@ The book's frame is three trader types: the asset allocating investor, the semi-
 
 | Rule | Status | Where | Closes |
 |---|---|---|---|
-| Ch12: standardised cost per round trip is 2 times the cost per trade over 16 times annual cash volatility; cost in Sharpe units is that times turnover | missing | `docs/carver-afts.md:61` ("dropped for cost at 0.15 Sharpe" is a hand call) | P2 |
-| Ch12 Table 35, Table 34: speed limit, never pay more than a third of a realistic Sharpe in cost: 0.13 a year at 0.40, 0.08 at 0.25; the dearest instrument sets the rule set | missing: 15m and 1h rungs and scalps run unchecked | `lab/crypto/suggest.toml:4` | P2 |
+| Ch12: standardised cost per round trip is 2 times the cost per trade over 16 times annual cash volatility; cost in Sharpe units is that times turnover | follows with one deviation: our cost is a trade's measured round-trip fee over the window's annual volatility, annual already, so no 16 | `lab/core/risk.py` `standardised_cost`, `cost_in_sharpe`; `docs/carver-afts.md:61` still carries the hand call | - |
+| Ch12 Table 35, Table 34: speed limit, never pay more than a third of a realistic Sharpe in cost: 0.13 a year at 0.40, 0.08 at 0.25; the dearest instrument sets the rule set | follows as a promote gate (`max_cost_sr` 0.13, the staunch-trader number; Table 34's 0.08 waits for P3's realistic Sharpe); the 15m and 1h rungs are retired in P5 | `lab/crypto/suggest.toml` `[promote]`, `lab/crypto/suggest.py` | P5 |
 | Ch12: cost adjust a rule's weight only within 0.95 to 1.05 once the limit applies | missing | - | P4 |
 | Ch12: trade illiquid instruments slowly rather than underweight them; a position must be at least 4 minimum lots at forecast 20 | missing | - | P4 |
 | Ch12, App A: use conservative costs in every back-test | follows: taker fee plus 0.05% slippage per side, a gross-edge stress and a slippage sweep | `lab/crypto/suggest.toml:114-118`, `user_data/exchanges/*.json` | - |

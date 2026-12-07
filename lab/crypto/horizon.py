@@ -22,6 +22,7 @@ import numpy as np
 import pandas as pd
 
 from lab import metrics
+from lab.core import risk
 from lab.crypto import confidence, scorecard, suggest
 from lab.core.db import connect
 
@@ -74,9 +75,9 @@ def build(close: pd.Series, spans: dict, daily: dict, cfg: dict, capital: dict |
             share = (capital or {}).get((s, e, v), 1.0)
             diff = (both["a"] - share * both["b"]).to_numpy(dtype=float)
             lo, hi = metrics.block_mean_ci(diff, metrics.seed_of(s, e, v, plan), block=c["block"], level=c["level"])
-            lo, hi = (None if lo is None else lo * metrics.YEAR), (None if hi is None else hi * metrics.YEAR)
+            lo, hi = (None if lo is None else lo * risk.YEAR), (None if hi is None else hi * risk.YEAR)
             out.append({"strategy": s, "exchange": e, "variant": v, "plan": plan, "days": len(both),
-                        "strat_annual": float(both["a"].mean() * metrics.YEAR), "plan_annual": float(share * both["b"].mean() * metrics.YEAR),
+                        "strat_annual": float(both["a"].mean() * risk.YEAR), "plan_annual": float(share * both["b"].mean() * risk.YEAR),
                         "diff_lo": lo, "diff_hi": hi, "verdict": verdict(lo, hi)})
     return out
 

@@ -82,22 +82,6 @@ def test_minimum_backtest_years_follows_the_bailey_bound():
     assert metrics.min_backtest_years(None, 10) is None
 
 
-def test_deflated_sharpe_falls_as_trials_grow():
-    sr, n = 0.08, 365
-    alone = metrics.deflated_sharpe(sr, n, 0.0, 3.0, 1)
-    crowd = metrics.deflated_sharpe(sr, n, 0.0, 3.0, 61)
-    assert alone > 0.9 and crowd < alone
-    assert metrics.deflated_sharpe(None, n, 0, 3, 5) is None
-
-
-def test_deflated_sharpe_clears_a_real_edge_and_not_luck():
-    n, k = 365, 89
-    luck_bar = 2.5 / math.sqrt(n - 1)  # about the expected best of 89 zero-Sharpe trials over a year
-    assert metrics.deflated_sharpe(0.25, n, 0.0, 3.0, k) > 0.95  # annualized 4.8
-    assert metrics.deflated_sharpe(luck_bar, n, 0.0, 3.0, k) < 0.6
-    assert metrics.deflated_sharpe(0.05, n, 0.0, 3.0, k) < 0.1  # annualized 1.0 is luck among 89
-
-
 def test_worst_open_sees_a_loss_that_closed_as_a_win():
     d = pd.Timestamp("2026-01-01", tz="UTC")
     t = trades((d, d, 1.0), (d, d, -2.0)).assign(min_rate=[70.0, 98.0])

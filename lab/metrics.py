@@ -12,12 +12,9 @@ import math
 
 import numpy as np
 import pandas as pd
-from scipy.stats import norm
 
+from lab.core import risk
 from lab.core.util import utc
-
-YEAR = 365
-EULER_GAMMA = 0.5772156649015329
 
 
 def seed_of(*parts: object) -> int:
@@ -58,13 +55,13 @@ def max_drawdown(ret: np.ndarray) -> float:
 def sharpe(ret: np.ndarray) -> float | None:
     r = np.asarray(ret, dtype=float)
     sd = r.std(ddof=1) if len(r) > 1 else 0.0
-    return None if sd == 0 or not np.isfinite(sd) else float(r.mean() / sd * math.sqrt(YEAR))
+    return None if sd == 0 or not np.isfinite(sd) else float(r.mean() / sd * math.sqrt(risk.YEAR))
 
 
 def sortino(ret: np.ndarray) -> float | None:
     r = np.asarray(ret, dtype=float)
     downside = math.sqrt(np.mean(np.minimum(r, 0.0) ** 2)) if len(r) else 0.0
-    return None if downside == 0 else float(r.mean() / downside * math.sqrt(YEAR))
+    return None if downside == 0 else float(r.mean() / downside * math.sqrt(risk.YEAR))
 
 
 def worst_open(trades: pd.DataFrame) -> float | None:
@@ -110,7 +107,7 @@ def sharpe_ci(ret: np.ndarray, seed: int, samples: int = 1000, block: int = 10, 
     ok = sd > 0
     if not ok.any():
         return None, None
-    s = res.mean(axis=1)[ok] / sd[ok] * math.sqrt(YEAR)
+    s = res.mean(axis=1)[ok] / sd[ok] * math.sqrt(risk.YEAR)
     lo, hi = np.quantile(s, [(1 - level) / 2, (1 + level) / 2])
     return float(lo), float(hi)
 
@@ -201,7 +198,7 @@ def hold_excess(daily: pd.DataFrame, close: pd.Series, capital: float, seed: int
     x = (both["ret"] - capital * both["btc"]).to_numpy(dtype=float)
     means = block_sample(x, block, samples, np.random.default_rng(seed)).mean(axis=1)
     lo, hi = np.quantile(means, [(1 - level) / 2, (1 + level) / 2])
-    return float(x.mean() * YEAR), float(lo * YEAR), float(hi * YEAR)
+    return float(x.mean() * risk.YEAR), float(lo * risk.YEAR), float(hi * risk.YEAR)
 
 
 def window_metrics(daily: pd.DataFrame, trades: pd.DataFrame, seed: int, event: bool = False) -> dict:
@@ -216,7 +213,7 @@ def window_metrics(daily: pd.DataFrame, trades: pd.DataFrame, seed: int, event: 
     r = daily["ret"].to_numpy(dtype=float)
     n = len(r)
     total = float(equity(r)[-1] - 1.0) if n else 0.0
-    years = n / YEAR
+    years = n / risk.YEAR
     cagr = (1.0 + total) ** (1.0 / years) - 1.0 if n and total > -1.0 else (-1.0 if n else None)
     mdd = max_drawdown(r) if n else 0.0
     wins = trades.loc[trades["profit_abs"] > 0, "profit_abs"].sum() if len(trades) else 0.0
@@ -233,9 +230,9 @@ def window_metrics(daily: pd.DataFrame, trades: pd.DataFrame, seed: int, event: 
         lambda x: float(np.prod(1.0 + x.to_numpy()) - 1.0))
     start = pd.Timestamp(daily["day"].iloc[0], tz="UTC") if n else None
     end = pd.Timestamp(daily["day"].iloc[-1], tz="UTC") + pd.Timedelta(days=1) if n else None
-    skew = float(pd.Series(r).skew()) if n > 2 else 0.0
-    kurt = float(pd.Series(r).kurt()) + 3.0 if n > 3 else 3.0
-    sd = r.std(ddof=1) if n > 1 else 0.0
+    skew, kurt = risk.moments(r)
+    fee = float((gross - priced["profit_ratio"].to_numpy(dtype=float)).mean()) if len(gross) else None
+    turn = risk.turnover(len(trades), n)
     breakeven = breakeven_winrate(trades, event)
     return {
         "days": n,
@@ -257,7 +254,11 @@ def window_metrics(daily: pd.DataFrame, trades: pd.DataFrame, seed: int, event: 
         "gross_expectancy": float(gross.mean()) if len(gross) else None,
         "gross_expectancy_lo": gross_lo,
         "gross_expectancy_hi": gross_hi,
-        "fee_per_trade": float((gross - priced["profit_ratio"].to_numpy(dtype=float)).mean()) if len(gross) else None,
+        "fee_per_trade": fee,
+        "skew": skew,
+        "kurtosis": kurt,
+        "turnover": turn,
+        "cost_sr": risk.cost_in_sharpe(risk.standardised_cost(fee, risk.annual_vol(r)), turn),
         "winrate": float((trades["profit_abs"] > 0).mean()) if len(trades) else None,
         "wins": n_won,
         "losses": n_lost,
@@ -270,10 +271,6 @@ def window_metrics(daily: pd.DataFrame, trades: pd.DataFrame, seed: int, event: 
                                    .median() / pd.Timedelta(hours=1)) if len(trades) else None,
         "months_profitable": float((months > 0).mean()) if len(months) else None,
         "trades_needed": trades_needed(trades["profit_ratio"].to_numpy()) if len(trades) else None,
-        # inputs to the deflated Sharpe, which needs every trial in the window first
-        "_sr_daily": None if sd == 0 or n < 2 else float(r.mean() / sd),
-        "_skew": skew,
-        "_kurt": kurt,
     }
 
 
@@ -289,25 +286,6 @@ def breakeven_winrate(trades: pd.DataFrame, event: bool) -> float | None:
     ratio = trades["profit_ratio"].to_numpy(dtype=float)
     win, loss = ratio[ratio > 0], -ratio[ratio < 0]
     return float(loss.mean() / (win.mean() + loss.mean())) if len(win) and len(loss) else None
-
-
-def deflated_sharpe(sr: float, n: int, skew: float, kurt: float, trials: int) -> float | None:
-    """Bailey and Lopez de Prado's deflated Sharpe ratio: the probability that the true Sharpe is
-    above the best one `trials` strategies with a true Sharpe of zero would show by luck. Sharpes
-    are per period over n periods. Under that null each estimate's variance is 1 / (n - 1); the
-    spread of the trials' own estimates would also count real differences, such as fee drag, as luck.
-    """
-    if sr is None or n < 3:
-        return None
-    if trials >= 2:
-        emax = (1 - EULER_GAMMA) * norm.ppf(1 - 1 / trials) + EULER_GAMMA * norm.ppf(1 - 1 / (trials * math.e))
-        sr0 = emax / math.sqrt(n - 1)
-    else:
-        sr0 = 0.0
-    denom = 1 - skew * sr + (kurt - 1) / 4 * sr ** 2
-    if denom <= 0:
-        return None
-    return float(norm.cdf((sr - sr0) * math.sqrt(n - 1) / math.sqrt(denom)))
 
 
 def min_backtest_years(sharpe: float | None, trials: int) -> float | None:
@@ -466,7 +444,7 @@ def regimes(close: pd.Series, band: float, vol_min_days: int) -> pd.DataFrame:
     so far (expanding window), so appending later days never changes an earlier label. A day gets no volatility
     bucket until `vol_min_days` volatilities have been seen."""
     close = close.sort_index().astype(float)
-    vol = np.log(close).diff().rolling(30).std() * math.sqrt(YEAR)
+    vol = np.log(close).diff().rolling(30).std() * math.sqrt(risk.YEAR)
     seen = vol.expanding(min_periods=vol_min_days)
     lo, hi = seen.quantile(1 / 3), seen.quantile(2 / 3)
     bucket = pd.Series(np.select([vol <= lo, vol <= hi], ["low", "mid"], "high"), index=close.index).where(lo.notna())

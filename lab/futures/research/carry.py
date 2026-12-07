@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from lab import forecasts, metrics
+from lab.core import risk
 from lab.crypto import suggest
 from lab.futures.research.bust import freqtrade
 
@@ -85,7 +86,7 @@ def harvest(funding: pd.DataFrame, hold: pd.DataFrame, listed: pd.DataFrame) -> 
     w = weights(hold, listed)
     cost = costs(w, 2) / CAPITAL
     out = (w * funding.fillna(0.0)).sum(axis=1) / CAPITAL - cost
-    out.attrs["cost"] = float(cost.mean() * metrics.YEAR)
+    out.attrs["cost"] = float(cost.mean() * risk.YEAR)
     return out
 
 
@@ -94,7 +95,7 @@ def spot_sleeve(returns: pd.DataFrame, hold: pd.DataFrame, listed: pd.DataFrame)
     w = weights(hold, listed)
     cost = costs(w, 1)
     out = (w * returns.fillna(0.0)).sum(axis=1) - cost
-    out.attrs["cost"] = float(cost.mean() * metrics.YEAR)
+    out.attrs["cost"] = float(cost.mean() * risk.YEAR)
     return out
 
 
@@ -132,7 +133,7 @@ def own_history(carry: pd.DataFrame) -> pd.DataFrame:
 def stats(ret: pd.Series) -> dict:
     r = ret.dropna().to_numpy()
     lo, hi = metrics.sharpe_ci(r, SEED)
-    return {"annual": float(r.mean() * metrics.YEAR), "sharpe": metrics.sharpe(r), "lo": lo, "hi": hi,
+    return {"annual": float(r.mean() * risk.YEAR), "sharpe": metrics.sharpe(r), "lo": lo, "hi": hi,
             "drawdown": metrics.max_drawdown(r), "days": len(r), "cost": ret.attrs.get("cost")}
 
 
@@ -208,8 +209,8 @@ def main() -> None:
     print("| Coin | Funding a year | Days positive | Funding a year, lowest year |\n|---|---|---|---|")
     for c in sorted(f.columns):
         s = f[c].dropna()
-        yearly = s.groupby(s.index.year).mean() * metrics.YEAR
-        print(f"| {c} | {s.mean() * metrics.YEAR:+.1%} | {(s > 0).mean():.0%} | {yearly.min():+.1%} ({yearly.idxmin()}) |")
+        yearly = s.groupby(s.index.year).mean() * risk.YEAR
+        print(f"| {c} | {s.mean() * risk.YEAR:+.1%} | {(s > 0).mean():.0%} | {yearly.min():+.1%} ({yearly.idxmin()}) |")
 
     print("\n| Rule | Return a year | Sharpe | Sharpe 90% interval | Fees a year | Max drawdown | Days |\n|---|---|---|---|---|---|---|")
     runs = study(funding, close, start, end)
@@ -217,7 +218,7 @@ def main() -> None:
         print(row(name, stats(r)))
     always = runs["harvest, always"]
     print("\nharvest, always, by year: " + "; ".join(
-        f"{y} {r.mean() * metrics.YEAR:+.1%} a year" for y, r in always.groupby(always.index.year)))
+        f"{y} {r.mean() * risk.YEAR:+.1%} a year" for y, r in always.groupby(always.index.year)))
     corr = runs["spot, trend > 0"].corr(always)
     print(f"\nCorrelation of the trend sleeve and the harvest: {corr:+.2f}")
 

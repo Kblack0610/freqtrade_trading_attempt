@@ -36,6 +36,7 @@ from scipy.stats import norm
 
 from lab.inputs import call_rules
 from lab import metrics
+from lab.core import risk
 from lab.core import readiness
 from lab.crypto import robustness, suggest
 from lab.core.db import connect
@@ -172,11 +173,9 @@ def deflated(daily: pd.Series | None, w: dict, trials: int) -> tuple[float | Non
     if daily is None or not w.get("start_day") or not w.get("trials") or not w.get("trials_raw"):
         return None, None
     r = daily[(daily.index >= w["start_day"]) & (daily.index <= w["end_day"])]
-    sd = r.std(ddof=1)
-    if len(r) < 3 or not sd:
-        return None, None
     n = max(trials, w["trials_raw"]) * w["trials"] / w["trials_raw"]
-    return metrics.deflated_sharpe(float(r.mean() / sd), len(r), float(r.skew()), float(r.kurt()) + 3.0, n), n
+    dsr = risk.deflated_sharpe(r, n)
+    return (None, None) if dsr is None else (dsr, n)
 
 
 def oos_daily(folds: list[dict], oos: pd.Series | None) -> pd.Series:
@@ -190,9 +189,9 @@ def backtest_length(folds: list[dict], oos: pd.Series | None, trials: int, c: di
     metrics.min_backtest_years asks for at the register's size, and whether the first reaches min_btl_ratio times
     the second."""
     r = oos_daily(folds, oos)
-    years = len(r) / metrics.YEAR
+    years = len(r) / risk.YEAR
     sd = r.std(ddof=1) if len(r) > 1 else 0.0
-    sharpe = float(r.mean() / sd * np.sqrt(metrics.YEAR)) if sd and np.isfinite(sd) else None
+    sharpe = float(r.mean() / sd * np.sqrt(risk.YEAR)) if sd and np.isfinite(sd) else None
     need = metrics.min_backtest_years(sharpe, trials)
     return years, need, need is not None and years >= c["min_btl_ratio"] * need
 
@@ -202,7 +201,7 @@ def low_turnover(pair: tuple, facts: dict, ev: dict, c: dict) -> dict | None:
     min_oos_years of daily returns, with the mean's block-bootstrap interval and a score of 100 x P(daily mean > 0)
     read off that interval. None for a rule with enough trades, or too few years to be judged this way."""
     r = oos_daily(facts["walkforward"].get(pair, []), facts["oos"].get(pair))
-    if ev["trades"] >= c["min_oos_trades"] or len(r) / metrics.YEAR < c["min_oos_years"]:
+    if ev["trades"] >= c["min_oos_trades"] or len(r) / risk.YEAR < c["min_oos_years"]:
         return None
     lo, hi = metrics.block_mean_ci(r.to_numpy(), metrics.seed_of(*pair, "daily"), level=c["expectancy_level"])
     mean = float(r.mean())
@@ -214,7 +213,7 @@ def longevity_gates(pair: tuple, facts: dict, c: dict) -> list[dict]:
     """At least min_oos_years of out-of-sample days spanning all 3 BTC trend buckets, and the newest recent_months of
     them not negative."""
     r = oos_daily(facts["walkforward"].get(pair, []), facts["oos"].get(pair))
-    years = len(r) / metrics.YEAR
+    years = len(r) / risk.YEAR
     buckets = facts["trend"].reindex(r.index.date).value_counts() if len(r) else pd.Series(dtype=int)
     spanned = sorted(k for k, n in buckets.items() if n >= c["min_regime_days"])
     recent = r[r.index > r.index.max() - pd.DateOffset(months=c["recent_months"])] if len(r) else r

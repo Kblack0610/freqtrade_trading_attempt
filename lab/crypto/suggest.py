@@ -24,6 +24,7 @@ from pathlib import Path
 from psycopg.types.json import Jsonb
 
 from lab import metrics
+from lab.core import risk
 from lab.core.db import connect
 from lab.core.util import finite
 
@@ -57,7 +58,7 @@ def promote_gates(s: dict, series: dict, cfg: dict, venues: list[str] | None = N
     full = [y for y in series["years"] if y["days"] >= p["min_year_days"]]
     share = sum(y["ret"] > 0 for y in full) / len(full) if full else None
     rho, other = series.get("max_rho") or (None, None)
-    exp_lo, sh_lo, dsr, mdd = (w.get(k) for k in ("expectancy_lo", "sharpe_lo", "dsr", "max_drawdown"))
+    exp_lo, sh_lo, dsr, mdd, cost_sr = (w.get(k) for k in ("expectancy_lo", "sharpe_lo", "dsr", "max_drawdown", "cost_sr"))
     return [
         gate("lookahead clean", "clean" if look is False else ("biased" if look else "not checked"), "clean",
              look is False),
@@ -67,6 +68,7 @@ def promote_gates(s: dict, series: dict, cfg: dict, venues: list[str] | None = N
         gate("Sharpe interval low", sh_lo, f"> {p['sharpe_lo_above']}",
              sh_lo is not None and sh_lo > p["sharpe_lo_above"]),
         gate("deflated Sharpe", dsr, f">= {p['min_dsr']}", dsr is not None and dsr >= p["min_dsr"]),
+        gate("cost in Sharpe a year", cost_sr, f"<= {p['max_cost_sr']}", risk.speed_limit_ok(cost_sr, p["max_cost_sr"])),
         gate("profitable years", None if share is None else f"{sum(y['ret'] > 0 for y in full)} of {len(full)}",
              f">= {p['min_years_profitable']:.0%} of >= {p['min_years']}",
              len(full) >= p["min_years"] and share is not None and share >= p["min_years_profitable"]),

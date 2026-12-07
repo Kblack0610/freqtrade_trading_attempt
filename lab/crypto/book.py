@@ -16,6 +16,7 @@ import sys
 import pandas as pd
 
 from lab import metrics
+from lab.core import risk
 from lab.core import readiness
 from lab.crypto import suggest
 from lab.core.db import connect
@@ -27,7 +28,6 @@ WHERE c.score IS NOT NULL AND w.ok AND w.params IS NOT NULL AND w.test_end <= %s
 """
 COLS = ["strategy", "exchange", "basis", "horizon_months", "p5", "p50", "p95", "prob_loss", "exp_max_drawdown", "paths",
         "basis_months"]
-DAYS_PER_YEAR = 365  # crypto trades every day: annualizes daily volatility
 
 STOP_COLS = ["strategy", "exchange", "stage", "horizon_months", "hard_stop", "p_hard_stop", "basis_months"]
 STOP_HORIZON = 12
@@ -212,7 +212,7 @@ def basket_sigma(closes: pd.DataFrame) -> float:
     """Annualized volatility of an equal-weight basket's daily returns: one column of daily closes per coin.
     The bots are one bet (lab docs/risk.md section 2), so their sizing takes the basket's sigma, not one pair's."""
     daily = closes.astype(float).sort_index().pct_change(fill_method=None).mean(axis=1).dropna()
-    return float(daily.std() * math.sqrt(DAYS_PER_YEAR))
+    return float(daily.std() * math.sqrt(risk.YEAR))
 
 
 def basket_closes(cfg: dict) -> pd.DataFrame:

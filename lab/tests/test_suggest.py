@@ -7,7 +7,7 @@ CFG = suggest.load_config()
 
 def window(**kw):
     w = {"trades": 120, "expectancy_lo": 0.002, "expectancy_hi": 0.01, "sharpe_lo": 0.6, "dsr": 0.97,
-         "max_drawdown": 0.18}
+         "max_drawdown": 0.18, "cost_sr": 0.05}
     return {**w, **kw}
 
 
@@ -79,7 +79,7 @@ def test_fixture_rows_give_the_expected_suggestions():
 def test_each_suggestion_explains_itself():
     rows = {(r["kind"], r["strategy"], r["bot"]): r for r in suggest.decide(facts(), CFG)}
     good = rows[("promote", "Good", "")]
-    assert all(g["pass"] for g in good["gates"]) and len(good["gates"]) == 10
+    assert all(g["pass"] for g in good["gates"]) and len(good["gates"]) == 11
     assert {g["gate"]: g["value"] for g in good["gates"]}["venues with an edge"] == "binanceus, okx"
     assert suggest.roster_line("Good", "binanceus") in good["action"] and "replicas" in good["action"]
     assert "to 5." in good["action"]
@@ -128,8 +128,8 @@ def test_suggestions_persist_their_first_seen_and_drop_when_they_stop_applying(c
     conn.execute("INSERT INTO bias_checks (strategy, kind, file_hash, has_bias) VALUES ('Good', 'lookahead', 'h', false), "
                  "('Good', 'recursive', 'h', false), ('Unwarmed', 'lookahead', 'h', false)")
     conn.execute("INSERT INTO strategy_windows (strategy, exchange, win, days, trades, expectancy_lo, expectancy_hi, "
-                 "sharpe_lo, dsr, max_drawdown) VALUES ('Good', 'binanceus', '365d', 365, 120, 0.002, 0.01, 0.6, 0.97, 0.2), "
-                 "('Good', 'okx', '365d', 365, 120, 0.002, 0.01, 0.6, 0.97, 0.2)")
+                 "sharpe_lo, dsr, max_drawdown, cost_sr) VALUES ('Good', 'binanceus', '365d', 365, 120, 0.002, 0.01, 0.6, 0.97, 0.2, 0.05), "
+                 "('Good', 'okx', '365d', 365, 120, 0.002, 0.01, 0.6, 0.97, 0.2, 0.05)")
     conn.execute("INSERT INTO overfit (exchange, win, strategies, days, blocks, splits, pbo) "
                  "VALUES ('binanceus', '365d', 40, 365, 16, 12870, 0.3)")
     for i in range(3 * 365):
@@ -173,3 +173,14 @@ def test_retune_needs_the_newest_months_beaten_and_a_tuned_interval_above_zero()
     assert near == [], "24 pooled trades are under min_trades"
     tie = suggest.retune_rows({**f, "walkforward": {("Good", "binanceus"): [fold(m, 0.01, 0.0101) for m in (7, 8, 9)]}}, CFG)
     assert tie == [], "beating as-is by noise every month is not a gain"
+
+
+def test_a_rule_too_fast_for_its_costs_fails_the_speed_limit_gate():
+    cfg = suggest.load_config()
+    base = {"windows": {"365d": window()}, "years": years(0.3, 0.1, 0.2), "max_rho": None}
+    fast = {**base, "windows": {"365d": window(cost_sr=cfg["promote"]["max_cost_sr"] + 0.01)}}
+    unknown = {**base, "windows": {"365d": window(cost_sr=None)}}
+    def verdict(series):
+        g = {x["gate"]: x for x in suggest.promote_gates({"lookahead": False}, series, cfg)}
+        return g["cost in Sharpe a year"]["pass"]
+    assert verdict(base) and not verdict(fast) and not verdict(unknown)
