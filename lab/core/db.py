@@ -11,6 +11,9 @@ bounds a connect to a host that does not answer. The run then fails at once and 
 A nightly job cannot wait for the next run: walk-forward and analysis hold one connection for hours, and on 2026-11-26
 and 11-27 Postgres moved at 01:54 UTC, so the walk-forward's close_shard and the analysis' run update hit a dead
 connection and the night's work was never recorded. Those jobs use Reconnecting, which reconnects instead of failing.
+On 2026-12-06 the analysis lost its connection mid-transaction, in volatility.run's executemany after the chunks were
+done; a transaction's earlier statements die with the connection, so such a write goes through atomically(), which
+reruns the whole block.
 """
 
 import contextlib
@@ -44,7 +47,8 @@ class Reconnecting:
     """An autocommit connection that outlives a Postgres restart. A statement that fails because the connection was
     lost reconnects, with backoff for up to RECONNECT_S, and runs once more; transaction() and cursor() first run a
     probe through the same path, since a connection lost while idle only shows on its next use. Inside a transaction a
-    lost connection still raises: the block's earlier statements are gone, and only the caller can redo them.
+    lost connection still raises: the block's earlier statements are gone, and only the caller can redo them, which
+    atomically() does for a block it is handed.
 
     The rerun is safe for an upsert, a delete or an update by key, the writes these jobs make. A statement whose reply
     was lost after the server committed it runs twice; for an INSERT ... RETURNING that means one stray row."""
@@ -77,15 +81,28 @@ class Reconnecting:
                 time.sleep(delay)
                 delay = min(delay * 2, 30.0)
 
-    def execute(self, *args, **kwargs):
+    def _once_more(self, run):
+        """run(), and once more on a fresh connection when the first try lost the connection outside a transaction."""
         try:
-            return self.conn.execute(*args, **kwargs)
+            return run()
         except psycopg.OperationalError as e:
             if self._depth or not self.conn.broken:
                 raise
             print(f"db: connection lost ({str(e).strip()[:200]}), reconnecting", file=sys.stderr, flush=True)
             self._reconnect()
-            return self.conn.execute(*args, **kwargs)
+            return run()
+
+    def execute(self, *args, **kwargs):
+        return self._once_more(lambda: self.conn.execute(*args, **kwargs))
+
+    def atomically(self, block):
+        """block() in one transaction; a connection lost inside it reconnects and reruns the whole block. block must
+        redo everything it writes through this connection (delete then insert, upserts), since nothing from the lost
+        try was committed."""
+        def run():
+            with self.transaction():
+                return block()
+        return self._once_more(run)
 
     @contextlib.contextmanager
     def transaction(self, *args, **kwargs):
@@ -102,3 +119,11 @@ class Reconnecting:
         if not self._depth:
             self.execute("SELECT 1")
         return self.conn.cursor(*args, **kwargs)
+
+
+def atomically(conn, block):
+    """block() in one transaction on conn, rerun on a fresh connection when conn is a Reconnecting that lost it."""
+    if isinstance(conn, Reconnecting):
+        return conn.atomically(block)
+    with conn.transaction():
+        return block()
