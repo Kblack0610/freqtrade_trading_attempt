@@ -21,6 +21,7 @@ This reference maps the code and data boundaries. The [README layout](../README.
 | `Dockerfile` | The one image every pod runs |
 | `package.json` | The `typecheck`, `lint` and `test` command manifest CI and contributors share |
 | `pyproject.toml` | Ruff and mypy configuration |
+| `.jscpd.json` | The jscpd settings of the `copies` CI job: minimum clone size, languages and ignored paths |
 | `.githooks/` | The `pre-push` hook: Ruff on `lab`, `web`, `ci` and strategies, the same check CI runs |
 | `.github/` | The image workflow: checks, build and push |
 | `.gitignore`, `.dockerignore`, `.gitleaks.toml` | Keep runtime data and secrets out of the tree and the image |
