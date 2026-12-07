@@ -1,17 +1,17 @@
 {
   "repo": "Kblack0610/.dotfiles",
-  "commit": "87387c49f3c1d7bd009c04657d51b6ce76dbf812",
+  "commit": "c4fa2e1ba80692065c948cb6e5217c7e3e60f202",
   "path": ".local/src/web-kit",
   "files": {
     "OFL-inter.txt": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a",
     "OFL-jetbrains-mono.txt": "a76abf002c49097d146e86740a3105a5d00450b1592e820a1109a8c5680cd697",
-    "components.css": "3647c1e7355c73466e710843f5392a32c271fddda290bb7cac5f9ca49be2d613",
+    "components.css": "fa41afe9fcf34300b1be0634f8eca0c0fb85f44d4418961aaf1ca1c5608b3cac",
     "inter.woff2": "3100e775e8616cd2611beecfa23a4263d7037586789b43f035236a2e6fbd4c62",
     "jetbrains-mono.woff2": "83c005d49d8a6a50474c73a5a36ac0468076e9c4a29da7bdb14995d80560a5be",
-    "kb-shell.js": "b0fb603414ed13d963f7188eef5b7a7d359e71671898f45346b5fbb79edf20a6",
-    "kb-ui.js": "4a42be3ca84de3c9200263f2670d01b66042c9c2242253088a8ff4e14d4e9672",
-    "shell.css": "d1c9e5d67d6251f153da0df30b620fc67c733c40536e36fb2e3caad2fb5b645b",
+    "kb-shell.js": "f68f0b258ea6937b6df24f27227daa0996033a8db8b7e3cf7a0b1ca431fc63dc",
+    "kb-ui.js": "4570433c887da78f6e93e9d0a420c7f9e7e35ed1de61e94179b9894d170cb3ca",
+    "shell.css": "b8677892e41f956f9ff573d5abe421fd002f932c29d01f482ed8b25d58a03661",
     "tokens.css": "2fbdc5ec68594bec4e81d567f75fbb7a15f7d04c1dd54803f5114ec53125d725",
-    "ui.css": "11204eb041480407022f077a80a0927f7a3c34bf3b18811a016b5614f4f4d276"
+    "ui.css": "04e51ee4ee9bd395c0dbf3912531d45174c37b96b879d717430cd7d1d4159f74"
   }
 }
