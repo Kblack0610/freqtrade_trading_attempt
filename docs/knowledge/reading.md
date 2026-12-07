@@ -6,7 +6,7 @@ Books on systematic trading and sizing, ranked for this lab: a Python crypto bot
 
 | Book | Bought | Notes |
 | --- | --- | --- |
-| Robert Carver, *Systematic Trading* (2015) | 2026-11-17 | |
+| Robert Carver, *Systematic Trading* (2015) | 2026-11-17 | Read in full 2026-12-07: [the ledger](../systematic-trading.md) maps every rule to the repo. |
 | Ed Thorp, *A Man for All Markets* (2017) | 2026-11-17 | |
 
 Add a dated line under Notes, or a section below, when a chapter changes how the lab works, with a link to the PR or avenue it touched.
