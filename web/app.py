@@ -872,6 +872,7 @@ def strategy(request: Request, name: str, exchange: str = ""):
         r["annual"] = (1 + r["mean"]) ** 365 - 1 if r["mean"] is not None and r["mean"] > -1 else None
     return page(
         request, "strategy.html", s=found[0], exchange=exchange, exchanges=exchanges, method=strategy_method(name),
+        max_cost_sr=suggest.load_config()["promote"]["max_cost_sr"],
         windows=sorted(rows("SELECT * FROM strategy_windows WHERE strategy = %s AND exchange = %s", key),
                        key=lambda w: WINDOWS.index(w["win"])),
         chart=charts.line(equity_points(daily), label=f"{name} on {exchange} cumulative return", fmt="%Y-%m-%d"),

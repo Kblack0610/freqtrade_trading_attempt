@@ -28,6 +28,7 @@ from scipy.spatial.distance import squareform
 
 from lab.crypto import confidence, scorecard, suggest
 from lab import metrics
+from lab.core import risk
 from lab.core import readiness
 from lab.core.db import connect
 from lab.core.grid import variant_of
@@ -147,10 +148,10 @@ def score(ret: pd.Series, trials: int, cfg: dict, key: str) -> dict:
         if len(x) >= 2 else (None, None)
     sd = float(x.std(ddof=1)) if len(x) > 1 else 0.0
     sr = float(x.mean() / sd) if sd else None
-    dsr = metrics.deflated_sharpe(sr, len(x), float(ret.skew()), float(ret.kurt()) + 3.0, trials) if sr is not None else None
-    return {"days": len(x), "annual": float(x.mean() * metrics.YEAR) if len(x) else None,
-            "lo": None if lo is None else lo * metrics.YEAR, "hi": None if hi is None else hi * metrics.YEAR,
-            "sharpe": None if sr is None else sr * np.sqrt(metrics.YEAR), "dsr": dsr,
+    dsr = risk.deflated_sharpe(x, trials)
+    return {"days": len(x), "annual": float(x.mean() * risk.YEAR) if len(x) else None,
+            "lo": None if lo is None else lo * risk.YEAR, "hi": None if hi is None else hi * risk.YEAR,
+            "sharpe": None if sr is None else sr * np.sqrt(risk.YEAR), "dsr": dsr,
             "max_drawdown": metrics.max_drawdown(x) if len(x) else None}
 
 

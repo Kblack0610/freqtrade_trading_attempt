@@ -42,6 +42,7 @@ from pyarrow import fs as pafs
 
 from lab.crypto import confidence, suggest
 from lab import metrics
+from lab.core import risk
 from lab.core.grid import variant_of
 from lab.market import Order, Resolution, entry_fee, payout, settlement_fee, take
 from lab.stages.recorder import load_config
@@ -271,7 +272,7 @@ def evaluate(trades: pd.DataFrame, start: dt.datetime, end: dt.datetime, wallet:
     daily = metrics.daily_returns(trades, start, until, wallet)
     w = metrics.window_metrics(daily, trades, seed, event=event)
     ev = confidence.interval(trades["profit_ratio"], seed, ccfg, events)
-    dsr = metrics.deflated_sharpe(w["_sr_daily"], w["days"], w["_skew"], w["_kurt"], trials)
+    dsr = risk.deflated_sharpe(daily["ret"], trials)
     m = {k: v.isoformat() if isinstance(v, dt.date) else finite(v)
          for k, v in w.items() if not k.startswith("_")}
     return {"metrics": m, "interval": ev, "dsr": dsr, "daily": daily["ret"].to_numpy(dtype=float)}

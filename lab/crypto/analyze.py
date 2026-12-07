@@ -90,6 +90,7 @@ from psycopg.types.json import Jsonb
 
 from lab.inputs import calls
 from lab import metrics
+from lab.core import risk
 from lab.crypto import book, confidence, horizon, loop, markouts, mixtures, scorecard, shadow, suggest, tiers, universe, variants, vol_target, volatility
 from lab.core.db import Reconnecting
 from lab.core.util import finite, utc
@@ -966,16 +967,20 @@ def series_windows(key: tuple, daily: pd.DataFrame, trades: pd.DataFrame) -> lis
     return rows
 
 
-def deflate(rows: list[dict]) -> None:
-    """The deflated Sharpe of every row against every series tried in its window, as-is and overlays alike."""
+def deflate(rows: list[dict], cfg: dict) -> None:
+    """The deflated Sharpe of every row against every series tried in its window, as-is and overlays alike, then its
+    realistic Sharpe and negative-skew flag from [risk] in suggest.toml."""
+    rk = cfg["risk"]
     for win in WINDOWS:
         trial = [r for r in rows if r["win"] == win]
         rets = pd.DataFrame({(r["strategy"], r["exchange"], r.get("overlay", "")): r["_ret"] for r in trial
-                             if r["_sr_daily"] is not None})
+                             if risk.daily_sharpe(r["_ret"]) is not None})
         trials = metrics.effective_trials(rets)
         for r in trial:
-            r["dsr"] = metrics.deflated_sharpe(r["_sr_daily"], r["days"], r["_skew"], r["_kurt"], trials)
+            r["dsr"] = risk.deflated_sharpe(r["_ret"], trials)
             r["trials"], r["trials_raw"] = trials, len(trial)
+            r["realistic_sr"] = risk.realistic_sharpe(r["sharpe"], rk["fit_factor"], rk["achievable_sr"])
+            r["negative_skew"] = risk.negative_skew(r["skew"], rk["skew_floor"])
 
 
 def overfit_rows(series: dict) -> list[dict]:
@@ -1107,7 +1112,7 @@ WINDOW_COLS = ["strategy", "exchange", "win", "days", "start_day", "end_day", "t
                "expectancy_lo", "expectancy_hi", "gross_expectancy", "gross_expectancy_lo", "gross_expectancy_hi",
                "fee_per_trade", "winrate", "exposure", "worst_open", "capital_exposure", "hold_excess", "hold_excess_lo", "hold_excess_hi",
                "months_profitable", "dsr", "trials", "trials_raw", "trades_needed", "median_hold_hours", "avg_win", "avg_loss",
-               "wins", "losses", "breakeven_winrate"]
+               "wins", "losses", "breakeven_winrate", "skew", "kurtosis", "turnover", "cost_sr", "realistic_sr", "negative_skew"]
 ESTIMATE_COLS = ["strategy", "exchange", "horizon_days", "p10", "p50", "p90", "prob_loss", "exp_max_drawdown", "paths",
                  "seed", "basis_days"]
 
@@ -1123,7 +1128,7 @@ def derive(conn) -> dict:
     # a generator: overlay series outnumber as-is ones as the grid fills in, so their days are never held as dicts
     overlay_daily = ({"strategy": s, "exchange": e, "overlay": o, **r} for (s, e, o), d in overlay_series.items()
                      for r in d.to_dict("records"))
-    deflate(windows + overlaid)
+    deflate(windows + overlaid, suggest.load_config())
     estimates = estimate_rows(series)
     bench = book.benchmark_rows(close, daily_close("ETH"), suggest.load_config())
     corr, reg, overfit = correlation_rows(series, league), regime_rows(close, suggest.load_config()), overfit_rows(series)

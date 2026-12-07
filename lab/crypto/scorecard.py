@@ -19,6 +19,7 @@ import pandas as pd
 
 from lab.crypto import confidence, suggest
 from lab import metrics
+from lab.core import risk
 from lab.core.db import connect
 
 COLS = ["kind", "name", "exchange", "variant", "cell", "days", "trades", "annual", "lo", "hi", "trials"]
@@ -44,8 +45,8 @@ def cells(daily: pd.Series, trades: pd.Series, label: pd.Series, key: tuple, cfg
         lo, hi = metrics.block_mean_ci(x, metrics.seed_of(*key, cell), block=c["block"], level=c["level"]) \
             if len(x) >= c["min_days"] else (None, None)
         out.append({"kind": key[0], "name": key[1], "exchange": key[2], "variant": key[3], "cell": cell, "days": len(x),
-                    "trades": int(g["n"].sum()), "annual": float(x.mean() * metrics.YEAR),
-                    "lo": None if lo is None else lo * metrics.YEAR, "hi": None if hi is None else hi * metrics.YEAR,
+                    "trades": int(g["n"].sum()), "annual": float(x.mean() * risk.YEAR),
+                    "lo": None if lo is None else lo * risk.YEAR, "hi": None if hi is None else hi * risk.YEAR,
                     "trials": trials})
     return out
 

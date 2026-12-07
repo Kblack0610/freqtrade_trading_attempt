@@ -73,6 +73,7 @@ from psycopg.types.json import Jsonb
 
 from lab.crypto import confidence, suggest, taxonomy
 from lab import inputs, metrics
+from lab.core import risk
 from lab.core import readiness
 from lab.core.db import connect
 from lab.core.grid import variants
@@ -893,12 +894,10 @@ def verdict(windows: list[dict], lockbox: list[dict] | None, pbo: float | None, 
     returns = [x for r in windows for x in r["returns"]]
     ev = confidence.interval(returns, seed, c, [e for r in windows for e in r["events"]])
     daily = daily_of(windows)
-    sd = daily.std(ddof=1) if len(daily) > 2 else 0.0
-    sr = float(daily.mean() / sd) if sd and math.isfinite(sd) else None
-    dsr = None if sr is None else metrics.deflated_sharpe(sr, len(daily), float(daily.skew()),
-                                                          float(daily.kurt()) + 3.0, trials)
-    years = len(daily) / metrics.YEAR
-    need = metrics.min_backtest_years(None if sr is None else sr * math.sqrt(metrics.YEAR), trials)
+    sr = risk.daily_sharpe(daily) if len(daily) > 2 else None
+    dsr = risk.deflated_sharpe(daily, trials)
+    years = len(daily) / risk.YEAR
+    need = metrics.min_backtest_years(None if sr is None else sr * math.sqrt(risk.YEAR), trials)
     months = [float(np.mean(r["returns"])) for r in windows if len(r["returns"])]
     share = sum(m > 0 for m in months) / len(months) if months else None
     g = [

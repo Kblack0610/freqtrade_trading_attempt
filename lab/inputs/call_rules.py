@@ -12,7 +12,7 @@ per rule, ticker, direction and entry close; a later event before that close joi
 lab/inputs/calls.py's, in the nightly analysis.
 
 records() is each rule's scored record per horizon: the deflated Sharpe of its per-call net returns over the count
-of every rule trial (lab/metrics.py deflated_sharpe), and whether it clears the [record] bar. A call made here is
+of every rule trial (lab/core/risk.py deflated_sharpe), and whether it clears the [record] bar. A call made here is
 never an order and never promotes a bot (docs/operating-rules.md).
 """
 
@@ -28,7 +28,7 @@ import numpy as np
 import pandas as pd
 
 from lab.inputs import calls
-from lab import metrics
+from lab.core import risk
 from lab.crypto import taxonomy
 from lab.core.db import connect
 
@@ -141,9 +141,7 @@ def records(rows: list[dict], trials: int, cfg: dict | None = None) -> list[dict
     out = []
     for (rule, var, horizon), pnl in sorted(by.items()):
         x = pd.Series(pnl, dtype=float)
-        sd = float(x.std()) if len(x) > 1 else 0.0
-        dsr = None if sd == 0 else metrics.deflated_sharpe(float(x.mean()) / sd, len(x), float(x.skew()) if len(x) > 2 else 0.0,
-                                                           float(x.kurt()) + 3.0 if len(x) > 3 else 3.0, trials)
+        dsr = risk.deflated_sharpe(x, trials)
         out.append({"rule": rule, "variant": var, "horizon": horizon, "n": len(x), "mean": float(np.mean(pnl)),
                     "dsr": dsr, "trials": trials,
                     "edge": len(x) >= bar["min_calls"] and dsr is not None and dsr >= bar["dsr_min"]})
