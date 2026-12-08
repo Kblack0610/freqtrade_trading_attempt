@@ -28,6 +28,7 @@ Results go to the `trader` database in the cluster's shared Postgres, which the 
 | `lab/sports/` | Sportsbook odds, read-only: The Odds API (`odds.py`) and OddsPapi table tennis (`oddspapi.py`, no job sweeps it yet) |
 | `lab/stocks/` | The Alpaca stock adapter, its paper league (`paper.py`, `stocks.toml`) and its walk-forward backtest (`backtest.py`) and its readiness gate (`gate.py`) |
 | `lab/futures/` | Perpetual funding and open interest (`funding.py`) and the by-hand carry and short research (`research/`) |
+| `lab/events/research/news_latency.py` | By hand: seconds from a feed item naming a coin to a 3-sigma move on 1m candles, against a placebo hour (docs/news-latency.md) |
 | `lab/` root | The job runner (`__main__.py`, `jobs.toml`), migrations, the healthcheck, and the strategy library: `metrics.py`, `channels.py`, `forecasts.py`, `patterns.py`, `entry_inputs.py` and the family generator `families/`. Strategies import these by path and generated strategies stamp their paths and hashes into their own text, which feeds every stored backtest and fold key, so moving one reruns every stored result of the strategies that use it |
 
 Each file:
