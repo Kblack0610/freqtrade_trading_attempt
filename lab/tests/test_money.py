@@ -282,6 +282,7 @@ MONEY_MAP = {
     ("lab/money/wallet.py", "Esplora"): Client("none", why="the Trezor watch: public addresses on a block explorer, GET only"),
     ("lab/events/links.py", "Llm"): Client("none", why="our LiteLLM gateway: market text in, no account"),
     ("lab/events/research/kalshi_calibration.py", "<module>"): Client("none", why="Kalshi public market data"),
+    ("lab/events/research/news_latency.py", "<module>"): Client("none", why="Binance.US public 1m klines, GET only, no key"),
     ("lab/crypto/ingest.py", "http_fetch"): Client("none", why="our bots' API; its writes are stopentry, start and cancelling a resting entry order"),
     ("lab/healthcheck.py", "healthy"): Client("none", why="our own pod's health endpoint"),
     ("lab/crypto/archive.py", "<module>"): Client("none", why="public candle archives (Kraken zips, the OKX listing and files)"),
