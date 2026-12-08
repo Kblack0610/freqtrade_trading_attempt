@@ -287,6 +287,8 @@ The survivorship gate tests whether an edge survives the pairs a venue listed at
 
 | Symptom | Check and action |
 |---|---|
+| Survivorship says `N reruns failed: exit 1: Fatal exception!` | The strategy raised on a pair with a few candles (listed or delisted inside the test month), which the whitelist never feeds it. Read the error in `walkforward.survivorship`, reproduce it with a short frame as `lab/tests/test_short_history.py` does, and guard the strategy (ReinforcedAverageStrategy's 1-bar `resampled_merge`, tr-583). |
+| Survivorship stays under the coverage bar on a 1m strategy | Expected: `UNIVERSE_TIMEFRAMES` leaves out 1m, so BinHV45, Scalp, SmoothScalp and ReinforcedSmoothScalp cover about 5% and are not rerun. |
 | Entry delay, parameter nudges or timeframe detail says missing evidence | Run walk-forward after migration 038; older folds have no scenario evidence. |
 | Timeframe detail cannot run | Backfill the configured smaller timeframe for every venue pair and test month, then rerun walk-forward. |
 | Parameter nudge is unsupported | Inspect the strategy's tuned buy/sell parameters and declared bounds; unsupported experiments block readiness. |
