@@ -24,6 +24,7 @@ import sys
 import tomllib
 from pathlib import Path
 
+REPO = Path(__file__).resolve().parents[2]
 ROOTS = (REPO / "lab" / "families", REPO / "user_data" / "strategies")
 PATTERNS = REPO / "lab" / "patterns.py"
 CHANNELS = REPO / "lab" / "channels.py"
@@ -43,7 +44,6 @@ from datetime import timedelta
 from pandas import DataFrame
 
 from freqtrade.strategy import IStrategy
-from lab.core.consts import REPO_ROOT as REPO
 from lab.exit_hold import ExitHold
 
 
