@@ -31,6 +31,7 @@ from collections import defaultdict
 
 import numpy as np
 
+from lab.core import db
 from lab.core.api import Api
 
 # coin -> (Binance.US symbol, regex on the item's text). Names that are also common words (sol, ether) are left out.
@@ -134,7 +135,6 @@ def pair_with_placebo(events: dict[str, list[tuple[dt.datetime, str]]], closes: 
 
 
 def latency_report(argv=None) -> int:
-    import psycopg
     ap = argparse.ArgumentParser()
     ap.add_argument("--since", required=True)
     ap.add_argument("--until", required=True)
@@ -143,7 +143,7 @@ def latency_report(argv=None) -> int:
     since, until = (dt.datetime.fromisoformat(x).replace(tzinfo=dt.timezone.utc) for x in (a.since, a.until))
     rx = "|".join(rx for _, rx in COINS.values()).replace(r"\b", r"\y")
     events: dict[str, list] = defaultdict(list)
-    with psycopg.connect(os.environ["FEED_DATABASE_URL"]) as conn:
+    with db.connect(dsn=os.environ["FEED_DATABASE_URL"]) as conn:
         for src, _id, ts, text in conn.execute(ITEMS, (since, until, list(SOURCES), rx)):
             for coin in mentions(text):
                 events[coin].append((ts, src))
