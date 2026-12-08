@@ -133,7 +133,7 @@ def pair_with_placebo(events: dict[str, list[tuple[dt.datetime, str]]], closes: 
     return rows
 
 
-def run(argv=None) -> int:
+def study(argv=None) -> int:
     import psycopg
     ap = argparse.ArgumentParser()
     ap.add_argument("--since", required=True)
@@ -161,4 +161,4 @@ def run(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(run())
+    sys.exit(study())
