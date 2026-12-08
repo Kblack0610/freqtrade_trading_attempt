@@ -61,6 +61,11 @@ class ReinforcedAverageStrategy(ExitHold, IStrategy):
         dataframe['bb_middleband'] = bollinger['mid']
         self.resample_interval = timeframe_to_minutes(self.timeframe) * 12
         dataframe_long = resample_to_interval(dataframe, self.resample_interval)
+        if len(dataframe_long) < 2:
+            # resampled_merge reads the interval from two rows and raises on one (tr-583: a pair listed or delisted
+            # inside a survivorship test month); with under 2 bars there is no 50-bar SMA, so no entry either.
+            dataframe[f'resample_{self.resample_interval}_sma'] = float('nan')
+            return dataframe
         dataframe_long['sma'] = ta.SMA(dataframe_long, timeperiod=50, price='close')
         dataframe = resampled_merge(dataframe, dataframe_long, fill_na=True)
 
