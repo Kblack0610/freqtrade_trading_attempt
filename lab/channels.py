@@ -6,7 +6,7 @@ computing on a prefix gives the same rows as computing on the whole series (lab/
 - donchian_score: the share of lookbacks whose Donchian state is long, 0 to 1. A lookback n goes long on
   a close above the highest close of the n bars before it and flat on a close below the lowest of the
   n // 2 before it (the Turtle exit); the state holds between those events.
-- vol_scale: target over realized annual volatility, capped at 1, so a sleeve is cut when its coin is wild.
+- vol_scale: target over the annualised lab/core/risk.py ewma_vol, capped at 1, so a sleeve is cut when its coin is wild.
 - zscore: the close against its own rolling mean, in rolling standard deviations.
 - atr_break, keltner_break, squeeze_release: volatility breakouts, a close that clears a range set by recent volatility.
 - clock: the candle that closes at a set UTC hour (and weekday), for calendar effects.
@@ -19,6 +19,8 @@ import math
 
 import numpy as np
 import pandas as pd
+
+from lab.core import risk
 
 
 def donchian_state(close: pd.Series, n: int, side: int = 1) -> pd.Series:
@@ -34,10 +36,11 @@ def donchian_score(close: pd.Series, lookbacks: list[int], side: int = 1) -> pd.
     return sum(donchian_state(close, n, side) for n in lookbacks) / len(lookbacks)
 
 
-def vol_scale(close: pd.Series, target: float, window: int, bars_per_year: float) -> pd.Series:
-    """min(1, target / realized annual vol over `window` bars); NaN until the window fills."""
-    vol = np.log(close.astype(float)).diff().rolling(window).std() * math.sqrt(bars_per_year)
-    return (target / vol).clip(upper=1.0)
+def vol_scale(close: pd.Series, target: float, bars_per_year: float) -> pd.Series:
+    """min(1, target / annual volatility), the volatility risk.price_vol over the book's 36 days in bars; NaN for the
+    first 36 bars. On a daily candle it is the book's estimate; a faster rung keeps the look-back in days."""
+    vol = risk.price_vol(close, risk.VOL_LOOKBACK * bars_per_year / risk.YEAR, warmup=risk.VOL_LOOKBACK)
+    return (target / (vol * math.sqrt(bars_per_year))).clip(upper=1.0)
 
 
 def zscore(close: pd.Series, window: int) -> pd.Series:

@@ -136,7 +136,7 @@ uses = "Why fixed steps from the edge's lower bound win over Kelly while the edg
 group = "Sizing"
 name = "Volatility targeting"
 means = "Sizing each position so it carries the same expected risk, smaller in wild markets and larger in calm ones (Carver)"
-uses = "Research only: `lab/crypto/vol_target.py`"
+uses = "`lab/core/risk.py` `ewma_vol` and the one book target `book_vol_target` (Systematic Trading Ch9 Table 25: half Kelly, halved for negative skew); the trend and forecast families cut stakes to it"
 
 [[trading]]
 group = "Sizing"

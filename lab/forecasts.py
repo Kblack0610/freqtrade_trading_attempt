@@ -3,21 +3,26 @@
 Each function takes the close and returns a Series aligned to it; the value at bar t reads bars 0..t only
 (lab/tests/test_forecasts.py). A forecast averages 10 in size, is capped at 20 and is above 0 for a long: the
 strategy enters on it and sizes the stake by it. The EWMAC scalars are Carver's published values; a multiplier or
-scalar marked approximate is to be confirmed against the book. Kept apart from lab/channels.py so that a change here
-does not change the hash of, and so rerun, every trend, range, breakout, clock and flow strategy.
+scalar marked approximate is to be confirmed against the book. Volatility is lab/core/risk.py's one estimator. Kept
+apart from lab/channels.py so that a change here does not change the hash of, and so rerun, every trend, range,
+breakout, clock and flow strategy.
 """
 
 import numpy as np
 import pandas as pd
+
+from lab.core import risk
 
 CAP = 20.0
 # Carver's published forecast scalars for EWMAC(n, 4n), by the fast span n: they bring the mean absolute forecast to 10.
 EWMAC_SCALAR = {2: 10.6, 4: 7.5, 8: 5.3, 16: 3.75, 32: 2.65, 64: 1.87}
 
 
-def price_vol(close: pd.Series, span: int = 35) -> pd.Series:
-    """Exponentially weighted standard deviation of one-bar price changes, in price units; NaN until `span` bars."""
-    return close.astype(float).diff().ewm(span=span, min_periods=span).std()
+def price_vol(close: pd.Series, lookback: float = risk.VOL_LOOKBACK) -> pd.Series:
+    """App B's EWMAC denominator, price volatility in price units: lab/core/risk.py price_vol times the close; NaN
+    until `lookback` bars."""
+    c = close.astype(float)
+    return risk.price_vol(c, lookback) * c
 
 
 def hold_forecast(close: pd.Series, level: float = 10.0) -> pd.Series:
@@ -40,7 +45,7 @@ def ewmac_mix(close: pd.Series, fasts: list[int], fdm: float) -> pd.Series:
 def vol_multiplier(close: pd.Series, history: int, smooth: int = 10) -> pd.Series:
     """2 when volatility is the lowest of the last `history` bars, down to 0.5 at the highest, smoothed (AFTS 13).
     NaN until `history` bars exist. Carver ranks against all history; a fixed window keeps the cost linear."""
-    vol = close.astype(float).pct_change().ewm(span=35, min_periods=35).std().to_numpy()
+    vol = risk.price_vol(close).to_numpy()
     q = np.full(len(vol), np.nan)
     if len(vol) >= history:
         windows = np.lib.stride_tricks.sliding_window_view(vol, history)
@@ -88,7 +93,7 @@ def dip_forecast(close: pd.Series, eq_days: float, vol_days: float, scalar: floa
     c = close.astype(float)
     eq = c.ewm(span=max(round(eq_days * bars_per_day), 1), adjust=False).mean()
     vspan = max(round(vol_days * bars_per_day), 2)
-    out = ((eq - c) / c.diff().ewm(span=vspan, min_periods=vspan).std() * scalar).clip(-CAP, CAP)
+    out = ((eq - c) / price_vol(c, vspan) * scalar).clip(-CAP, CAP)
     if trend_fast:
         out = out.where(ewmac(c, trend_fast) >= floor, 0.0)
     return out

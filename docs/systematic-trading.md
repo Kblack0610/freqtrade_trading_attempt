@@ -14,7 +14,7 @@ The six phases of epic tr-570. This phase (P1) is the ledger itself.
 |---|---|
 | P1 | This ledger and the avenues rows for wishes outside the book |
 | P2 | (landed) `lab/core/risk.py` stats half: one annualisation constant, one deflated-Sharpe helper and trial count, skew, kurtosis, turnover, standardised cost, the speed-limit gate and the negative-skew flag |
-| P3 | One volatility estimator, FDM and IDM, one book volatility target |
+| P3 | (landed) One volatility estimator, FDM and IDM, one book volatility target |
 | P4 | The `system` family: combined forecast, forecast/10 sizing, instrument weight, IDM, 10% inertia, expanding pooled fit |
 | P5 | Retire the families that cannot be a volatility-standardised forecast or fail the speed limit; fold the promotion paths |
 | P6 | `/calendar`: per day, each rule variation's would-have return and the system's |
@@ -34,19 +34,19 @@ The book's frame is three trader types: the asset allocating investor, the semi-
 | Ch1: people take small profits early and hold losses (prospect theory); the book back-tests the mirror rule, an early loss taker, and it beat the early profit taker on 27 of 31 futures | differs: ROI tables and fixed stoplosses on most strategies take profits at a target | `user_data/strategies/**` (`minimal_roi`, `stoploss`), `lab/families/generate.py:56` | P4, P5 |
 | Ch1: be objective, so a computer can run the system and a back-test can check it; automate end to end to resist meddling, with an override that is rarely used | follows: every strategy is code, dry run only, no manual trades | `lab/crypto/live.py`, `docs/operating-rules.md` | - |
 | Ch1: meddling comes from overconfidence; a commitment mechanism (Odysseus, the loss limit) stops it | follows in part: the guard and the lockbox are commitment mechanisms; "news makes calls, never trades" is the same rule for news | `docs/operating-rules.md`, `lab/crypto/suggest.toml:45` | - |
-| Ch1: three design pitfalls, over-fitting, overtrading (costs and overconfidence) and over-betting (leverage) | differs: 15m and 1h rungs and scalps run unchecked against cost; 40% sleeve volatility target | `lab/families/generate.py`, `user_data/strategies/forecast/family.toml:20` | P2, P3 |
+| Ch1: three design pitfalls, over-fitting, overtrading (costs and overconfidence) and over-betting (leverage) | differs: 15m and 1h rungs and scalps run unchecked against cost; every sleeve sizes to the one book volatility target (20%) on its own | `lab/families/generate.py` `scaled_sizing`, `lab/crypto/suggest.toml` `[risk]` | P4, P5 |
 | Ch1: prefer simple, transparent systems with an explanation for why they earn, over data-mined ones | differs: 208 strategies picked by back-test results, many with no stated reason | `docs/strategy-coverage.md` | P5 |
-| Ch1: normal returns understate bad days (the Dow fell more than 4 sigma about 30 times in a century); annualise daily volatility by the square root of a year | differs: sqrt(365), because crypto trades every day, and the book's 256 (16) is a futures business-day count; kept, recorded here; stats use the one constant `risk.YEAR`, the volatility estimators still copy it | `lab/core/risk.py` `YEAR`, `lab/crypto/vol_target.py:20` | P3 |
+| Ch1: normal returns understate bad days (the Dow fell more than 4 sigma about 30 times in a century); annualise daily volatility by the square root of a year | differs: sqrt(365), because crypto trades every day, and the book's 256 (16) is a futures business-day count; kept, recorded here; stats and the volatility estimator use the one constant `risk.YEAR` | `lab/core/risk.py` `YEAR`, `lab/channels.py` `vol_scale` | - |
 
 ## Chapter 2, Systematic Trading Rules
 
 | Rule | Status | Where | Closes |
 |---|---|---|---|
 | Ch2: prefer rules whose profit you can explain (behavioural or risk premia) over data-mined ones | differs: no rule carries a stated reason | `docs/strategy-coverage.md` | P4 |
-| Ch2: the Sharpe ratio is not enough; skew matters, and a steady stream of gains with few losses is the signature of negative skew that has not blown up yet | follows for the window stats: skew, kurtosis and a `negative_skew` flag are stored per window and shown on the strategy page; the confidence score and Kelly ceiling still assume a normal | `lab/core/risk.py` `moments`, `negative_skew`, `lab/metrics.py` `window_metrics`, `lab/migrations/073_risk_stats.sql` | P3 |
-| Ch2: skew style: trend following is positive-skew; mean reversion, carry and short-volatility are negative-skew | differs: the flag is measured from each window's returns, not declared per style | `lab/core/risk.py` `negative_skew`, `lab/crypto/suggest.toml` `[risk]` | P3 |
-| Ch2: predictable risk is the one thing a rule can forecast; volatility is persistent, so size by recent volatility | differs: six or more estimators in use | `lab/channels.py:37`, `lab/forecasts.py:18,40`, `lab/crypto/volatility.py`, `lab/crypto/vol_target.py:20` | P3 |
-| Ch2: realistic ceilings on Sharpe by asset class (about 0.40 for one instrument; diversified systems unlikely above 1.0) | follows for the stats: `achievable_sr` 0.40 caps the realistic Sharpe; the confidence score and Kelly ceiling still assume a normal | `lab/crypto/suggest.toml` `[risk]`, `lab/crypto/confidence.py:158,284`, `lab/crypto/book.py:234` | P3 |
+| Ch2: the Sharpe ratio is not enough; skew matters, and a steady stream of gains with few losses is the signature of negative skew that has not blown up yet | follows for the window stats: skew, kurtosis and a `negative_skew` flag are stored per window and shown on the strategy page; the confidence score and Kelly ceiling still assume a normal | `lab/core/risk.py` `moments`, `negative_skew`, `lab/metrics.py` `window_metrics`, `lab/migrations/073_risk_stats.sql` | P5 |
+| Ch2: skew style: trend following is positive-skew; mean reversion, carry and short-volatility are negative-skew | differs: the flag is measured from each window's returns, not declared per style; `risk.vol_target` halves the system's target on it | `lab/core/risk.py` `negative_skew`, `vol_target`, `lab/crypto/suggest.toml` `[risk]` | P4 |
+| Ch2: predictable risk is the one thing a rule can forecast; volatility is persistent, so size by recent volatility | follows: one estimator, `risk.ewma_vol`; sizing (`channels.vol_scale`) and the forecasts' denominators (`forecasts.price_vol`, `vol_multiplier`, `dip_forecast`) call it. `lab/crypto/volatility.py` stays as a research contest of HAR against two baselines and sizes nothing | `lab/core/risk.py` `ewma_vol`, `price_vol` | - |
+| Ch2: realistic ceilings on Sharpe by asset class (about 0.40 for one instrument; diversified systems unlikely above 1.0) | follows for the stats and the volatility target: `achievable_sr` 0.40 caps the realistic Sharpe and sets the book target; the confidence score and Kelly ceiling still assume a normal | `lab/crypto/suggest.toml` `[risk]`, `lab/crypto/confidence.py:158,284`, `lab/crypto/book.py:234` | P5 |
 | Ch2: Sharpe, the T-test and drawdown as the toolbox for judging a rule | follows: daily-return Sharpe with an interval, ranked on the low end | `lab/metrics.py:58,104` | - |
 
 ## Chapter 3, Fitting
@@ -99,24 +99,24 @@ The book's frame is three trader types: the asset allocating investor, the semi-
 
 | Rule | Status | Where | Closes |
 |---|---|---|---|
-| Ch8: forecast weights by handcrafting; the combined forecast is the weighted mean times a forecast diversification multiplier, capped at 20 | differs: equal-weight EWMAC only; FDM hard-coded 1.13 marked approximate | `user_data/strategies/forecast/family.toml:56-65`, `lab/forecasts.py:35` | P3, P4 |
-| Ch8, App D: FDM is 1 over the square root of w H w', on forecast correlations, negatives floored at 0; floor 1.0, cap 2.5 | missing | - | P3 |
+| Ch8: forecast weights by handcrafting; the combined forecast is the weighted mean times a forecast diversification multiplier, capped at 20 | differs: equal-weight EWMAC only; the forecast family keeps its FDM 1.13 until it retires, since the book gives no correlation for EWMAC 8:32 against 64:256; the system computes its FDM with `risk.diversification_multiplier` | `user_data/strategies/forecast/family.toml:56-65`, `lab/forecasts.py:40` | P4 |
+| Ch8, App D: FDM is 1 over the square root of w H w', on forecast correlations, negatives floored at 0; floor 1.0, cap 2.5 | follows: tested on two rules at 0.9 (1.026), three at 0 (1.73), seven at 0 (the 2.5 cap; six at 0 is 2.45) and a floored negative | `lab/core/risk.py` `diversification_multiplier` | - |
 | Ch8: each variation running as its own bot is the overconfidence chapter three warns about | differs: every variation is its own bot | `lab/families/generate.py:295` | P4, P5 |
 
 ## Chapter 9, Volatility Targeting
 
 | Rule | Status | Where | Closes |
 |---|---|---|---|
-| Ch9: one annual percentage volatility target on current capital, recomputed at least daily | differs: 40% per sleeve, 20% research-only, flat $25 stage stakes | `user_data/strategies/forecast/family.toml:20`, `lab/crypto/suggest.toml:239`, `lab/crypto/suggest.toml:203` | P3 |
-| Ch9: the maximum target is half Kelly on a realistic Sharpe, never above 50% | missing: a quarter-Kelly flag that sizes nothing | `lab/crypto/suggest.toml:184`, `lab/crypto/book.py:234` | P3 |
-| Ch9 Table 25: cut the system's target for negative skew (column B halves it); it applies to the system's target and leaves a rule's share alone | missing | - | P2, P3 |
+| Ch9: one annual percentage volatility target on current capital, recomputed at least daily | follows for the number: one target, `risk.book_vol_target` from `[risk]` (20% at 0.40); the trend and forecast sleeves size to it and the HAR research sleeve is gone. Applying it to current capital each day is the system's | `lab/core/risk.py` `book_vol_target`, `lab/crypto/suggest.toml` `[risk]` | P4 |
+| Ch9: the maximum target is half Kelly on a realistic Sharpe, never above 50% | follows: `kelly` 0.5 and `vol_target_cap` 0.5; the `[book]` quarter-Kelly flag still sizes nothing | `lab/core/risk.py` `vol_target`, `lab/crypto/suggest.toml` `[risk]`, `lab/crypto/book.py:234` | - |
+| Ch9 Table 25: cut the system's target for negative skew (column B halves it); it applies to the system's target and leaves a rule's share alone | follows in the function (`negative_skew=True` halves it); the system passes its own skew | `lab/core/risk.py` `vol_target` | P4 |
 | Ch9: a leveraged book needs a volatility target you can live with; losses scale with the target | follows in part: dry run only, no leverage | `lab/crypto/live.py` | - |
 
 ## Chapter 10, Position Sizing
 
 | Rule | Status | Where | Closes |
 |---|---|---|---|
-| Ch10, App D: predictable risk is the EWMA of squared daily percentage returns with look-back 36 (A is 2/37), on daily data only (Ch15's "35" is the book's slip) | differs: one estimator is rolling 30-bar log std, one EWMA 35 of price differences, one HAR on 5m variance | `lab/channels.py:37`, `lab/forecasts.py:18`, `lab/crypto/volatility.py` | P3 |
+| Ch10, App D: predictable risk is the EWMA of squared daily percentage returns with look-back 36 (A is 2/37), on daily data only (Ch15's "35" is the book's slip) | follows on daily candles: App D's recursion, started at the first squared return with no demeaning, tested against a hand loop. Differs on the 15m, 1h and 4h rungs, which keep the look-back at 36 days of their bars until they retire | `lab/core/risk.py` `ewma_vol`, `lab/channels.py` `vol_scale` | P5 |
 | Ch10: position = forecast over 10 times the volatility scalar, so a forecast of 20 doubles the position | differs: truncated at forecast 10 (`clip(forecast/10, 0, 1)`), sized once at entry | `lab/families/generate.py:304`, `user_data/strategies/forecast/family.toml:3` | P4 |
 | Ch10: a position is in instrument units, rounded to a whole lot | follows: spot sizes are near continuous | - | - |
 
@@ -124,8 +124,8 @@ The book's frame is three trader types: the asset allocating investor, the semi-
 
 | Rule | Status | Where | Closes |
 |---|---|---|---|
-| Ch11 Table 32: position = subsystem position times instrument weight times an instrument diversification multiplier | missing: no instrument weights or IDM in any trading path | `user_data/config.base.json`, `lab/crypto/mixtures.py` | P3, P4 |
-| Ch11: instrument weights handcrafted by correlation; subsystem return correlation is about 0.7 times the price correlation (App C); IDM capped at 2.5 | missing | - | P3, P4 |
+| Ch11 Table 32: position = subsystem position times instrument weight times an instrument diversification multiplier | missing in trading: the IDM function exists, no trading path uses weights yet | `lab/core/risk.py` `diversification_multiplier`, `user_data/config.base.json` | P4 |
+| Ch11: instrument weights handcrafted by correlation; subsystem return correlation is about 0.7 times the price correlation (App C); IDM capped at 2.5 | follows for the math (`subsystem_corr`, 0.5 to 0.35); the weights are the system's | `lab/core/risk.py` `subsystem_corr`, `diversification_multiplier` | P4 |
 | Ch11 Table 33, "Position inertia" box: no trade while the current position is within 10% of the rounded target; fewer trades for slow rules | missing: no position adjustment | `lab/crypto/live.py:42,70`, `user_data/strategies/forecast/family.toml:4` | P4 |
 | Ch11: no check that open positions are not all the same bet | missing | `user_data/config.base.json:2` | P4 |
 
@@ -158,16 +158,16 @@ The book's frame is three trader types: the asset allocating investor, the semi-
 
 | Rule | Status | Where | Closes |
 |---|---|---|---|
-| Ch15 Tables 42, 43: worked example, 4 rules weighted per Table 45 give an FDM of 1.31; turnover per rule variation and the cost ceiling it implies | missing | - | P3, P4 |
+| Ch15 Tables 42, 43: worked example, 4 rules weighted per Table 45 give an FDM of 1.31; turnover per rule variation and the cost ceiling it implies | follows for the FDM: weights 21/8/21/50 on Table 19's correlations give 1.31 in the tests; turnover per variation is the system's | `lab/core/risk.py` `diversification_multiplier`, `lab/tests/test_risk.py` | P4 |
 | Ch15: the rule set is the slow EWMAC variations plus carry, run on daily data; the realised cost of the worked system is 0.113 SR, inside the 0.13 limit | missing for crypto; at our fees EWMAC 8:32 to 16:64 (about 21 round trips a year) fits, faster variations do not | `lab/forecasts.py:15` | P4 |
-| Ch15: set the volatility target from realistic Sharpe, half Kelly and skew, then recompute daily | missing | - | P3 |
+| Ch15: set the volatility target from realistic Sharpe, half Kelly and skew, then recompute daily | follows for the target; the daily recompute on current capital is the system's | `lab/core/risk.py` `vol_target`, `book_vol_target` | P4 |
 
 ## Epilogue
 
 | Rule | Status | Where | Closes |
 |---|---|---|---|
 | Epilogue: be humble, sceptical and pessimistic; do not trust back-tests even out of sample; assume a diversified system rarely beats a Sharpe of 1.0 | follows: lockbox, deflated Sharpe and the real-money bar | `docs/pipeline.md#the-real-money-bar` | - |
-| Epilogue: know your costs, stick to speed limits, use half Kelly, avoid low-volatility instruments | missing | - | P2, P3, P4 |
+| Epilogue: know your costs, stick to speed limits, use half Kelly, avoid low-volatility instruments | follows for costs, speed limit and half Kelly; the instrument filter is missing | `lab/core/risk.py`, `lab/crypto/suggest.toml` `[risk]`, `[promote]` | P4 |
 | Epilogue: be diligent building, lazy running; do not meddle | follows: the guard, `GUARD_LIFTED` only by PR | `docs/live.md` | - |
 
 ## Glossary
@@ -198,13 +198,13 @@ The book's frame is three trader types: the asset allocating investor, the semi-
 |---|---|---|---|
 | App C: handcrafting, the grouped weights of Table 8, and the correlation round-off | missing | - | P4 |
 | App C: bootstrap with block resampling and averaging, which beats one optimiser run | missing for weights | `lab/metrics.py:92` | P4 |
-| App C: subsystem return correlation is about 0.7 times the price correlation | missing | - | P3 |
+| App C: subsystem return correlation is about 0.7 times the price correlation | follows | `lab/core/risk.py` `subsystem_corr` | - |
 
 ## Appendix D, Framework Details
 
 | Rule | Status | Where | Closes |
 |---|---|---|---|
-| App D: FDM and IDM formulas, scalar estimation without looking at returns, EWMA 36 volatility | missing, same as Ch8 and Ch10 | - | P3 |
+| App D: FDM and IDM formulas, scalar estimation without looking at returns, EWMA 36 volatility | follows for the formulas and the estimator; scalar estimation is the system's | `lab/core/risk.py` `diversification_multiplier`, `ewma_vol` | P4 |
 | App D: the combined forecast is capped at 20 after the multiplier | follows in `ewmac_mix` | `lab/forecasts.py:35` | - |
 
 ## Beyond the book

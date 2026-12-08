@@ -15,8 +15,7 @@ minimal_roi = { "0" = 100 }
 stoploss = -0.3
 
 [sizing]
-vol_target = 0.4      # annual volatility one sleeve aims for
-vol_window = 30       # candles of realized volatility
+# The stake is cut to the one book volatility target (lab/crypto/suggest.toml [risk]), measured by lab/core/risk.py.
 bars_per_year = 365
 
 [strategies.Donchian]
