@@ -60,11 +60,10 @@ from freqtrade.exchange import timeframe_to_seconds
 from freqtrade.exchange.common import API_RETRY_COUNT, calculate_backoff
 from freqtrade.misc import pair_to_filename
 
+from lab.core.consts import REPO_ENV as REPO, RESULTS
 from lab.crypto import archive
 from lab.core.db import connect
 
-REPO = Path(os.environ.get("REPO", "/repo"))
-RESULTS = Path(os.environ.get("LAB_RESULTS", "/lab"))
 EXCHANGES = os.environ.get("BACKFILL_EXCHANGES", "binanceus coinbase kraken").split()
 TIMEFRAMES = os.environ.get("TIMEFRAMES", "1m 5m 15m 30m 1h 4h 1d").split()
 FORWARD_EXCHANGES = set(os.environ.get("FORWARD_EXCHANGES", "kraken").split())

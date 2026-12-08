@@ -16,12 +16,12 @@ import sys
 
 import pandas as pd
 
+from lab.core.consts import QUOTE
 from lab.core.api import Api
 from lab.crypto import archive
 from lab.crypto.listings import months
 
 VENUE = "okx"
-QUOTE = "USDT"
 # Tardis's free exchange metadata is one call; no limit is published for it (read 2026-11-27, https://docs.tardis.dev/api/exchanges).
 TARDIS = Api("tardis_okex", {"base_url": "https://api.tardis.dev/v1", "page_gap_s": 1.0, "retries": 4, "timeout_s": 60})
 # The archive holds nothing before 2020-01 (docs tr-449, finding 8); archive.OKX_FROM is a looser floor for a series read.

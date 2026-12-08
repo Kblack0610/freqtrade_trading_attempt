@@ -18,11 +18,11 @@ import zipfile
 
 import pandas as pd
 
+from lab.core.consts import QUOTE
 from lab.core.api import Api
 from lab.crypto.listings import months
 
 VENUE = "kucoin"
-QUOTE = "USDT"
 TIMEFRAME = "1h"
 ROOT = "data/spot/daily/klines/"
 FROM = dt.date(2023, 1, 1)

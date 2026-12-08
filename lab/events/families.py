@@ -71,6 +71,7 @@ from pyarrow import fs as pafs
 
 from psycopg.types.json import Jsonb
 
+from lab.core.consts import UTC
 from lab.crypto import confidence, suggest, taxonomy
 from lab import inputs, metrics
 from lab.core import risk
@@ -86,7 +87,6 @@ from lab.stages.recorder import load_config
 from lab.crypto.suggest import gate as check
 from lab.core.util import s3_from_env
 
-UTC = dt.timezone.utc
 LEAD = dt.timedelta(days=2)  # a line book reads quotes from this long before its window, for games early in it
 COMMANDS = ("longshot", "calibration", "gap", "weather", "observed")
 LINES = ("tt_totals",)  # a sportsbook venue's families, on its line book (line_book)

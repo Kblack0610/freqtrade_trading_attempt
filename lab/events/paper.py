@@ -50,6 +50,7 @@ from collections import Counter, namedtuple
 
 import pandas as pd
 
+from lab.core.consts import UTC
 from lab import inputs, metrics
 from lab.core.db import connect
 from lab.core.decisions import decide, funnel
@@ -61,7 +62,6 @@ from lab.events.backtest import Market
 from lab.events.families import Forecasts, line_book, line_resolution, Longshot, meetings_of, Observed, TTTotals, Weather
 from lab.stages.recorder import load_config
 
-UTC = dt.timezone.utc
 FAMILIES = ("longshot", "tt_totals", "weather", "observed")
 LEAGUE = "event_contracts"  # decisions.league
 REGISTRY = inputs.load()

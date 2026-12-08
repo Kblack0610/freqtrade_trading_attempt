@@ -24,14 +24,13 @@ import re
 import sys
 import unicodedata
 from collections import defaultdict
-from zoneinfo import ZoneInfo
 
 import requests
 
+from lab.core.consts import EASTERN
 from lab.core.db import connect
 from lab.stages.recorder import load_config
 
-EASTERN = ZoneInfo("America/New_York")
 MONTHS = {m: i for i, m in enumerate(("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV",
                                       "DEC"), 1)}
 INSERT = """INSERT INTO market_links (venue_a, market_id_a, outcome_a, venue_b, market_id_b, outcome_b, source, score,

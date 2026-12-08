@@ -11,12 +11,12 @@ newest `lockbox_windows` are the lockbox, read only by a strategy passing every 
 """
 
 import argparse
-import datetime as dt
 import sys
 from pathlib import Path
 
 import pandas as pd
 
+from lab.core.consts import UTC
 from lab import metrics
 from lab.core import readiness
 from lab.core.db import connect
@@ -25,8 +25,6 @@ from lab.events.families import daily_of, verdict
 from lab.futures import funding
 from lab.futures.paper import load_config
 from lab.futures.research import bust
-
-UTC = dt.timezone.utc
 
 
 def net(trades: pd.DataFrame, rates: pd.DataFrame, venue: str) -> pd.DataFrame:

@@ -24,6 +24,25 @@ def jsonable(v):
     return finite(v)
 
 
+def check(name: str, value, threshold, ok: bool) -> dict:
+    return {"name": name, "value": value, "threshold": threshold, "pass": bool(ok)}
+
+
+def quote_checks(q, now: dt.datetime, cfg: dict) -> list[dict]:
+    """Is the quote (anything with bid, ask and ts, or None) a price to trade on: fresh, a real two-sided quote, and
+    tight enough."""
+    if q is None:
+        return [check("quote fresh", None, cfg["max_quote_age_min"], False),
+                check("quote valid", None, "0 < bid <= ask", False),
+                check("spread", None, cfg["max_spread_bps"], False)]
+    age = (now - q.ts).total_seconds() / 60
+    valid = 0 < q.bid <= q.ask
+    bps = (q.ask - q.bid) / ((q.ask + q.bid) / 2) * 1e4 if valid else None
+    return [check("quote fresh", age, cfg["max_quote_age_min"], age <= cfg["max_quote_age_min"]),
+            check("quote valid", [q.bid, q.ask], "0 < bid <= ask", valid),
+            check("spread", bps, cfg["max_spread_bps"], bps is not None and bps <= cfg["max_spread_bps"])]
+
+
 def decide(conn, league: str, account: str, venue: str, instrument: str, now: dt.datetime, action: str, rule: str,
            inputs: list, checks: list, sizing: dict | None = None, fill: tuple[str, int] | None = None) -> None:
     """One decision; `fill` is its (source, id) in the `fills` view, for the entry that made that fill."""

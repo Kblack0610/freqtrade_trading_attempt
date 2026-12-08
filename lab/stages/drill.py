@@ -9,9 +9,9 @@ cancels before it reports the failure; only a status it did read, and that is no
 import datetime as dt
 import uuid
 
+from lab.core.consts import UTC
 from lab.market import Orders
 
-UTC = dt.timezone.utc
 # A cancel is asynchronous on every venue we drill, and none offers an end-of-cancel event a one-shot job can wait on
 # (Alpaca's is the trade-updates websocket, Manifold has none), so the order is re-read until it reaches one of the
 # client's `terminal` statuses, within this bound. A read right after the cancel can still say it rests (Alpaca and

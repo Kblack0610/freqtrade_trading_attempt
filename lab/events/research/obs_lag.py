@@ -28,6 +28,7 @@ from collections import Counter, defaultdict
 
 import pandas as pd
 
+from lab.core.consts import UTC
 from lab import inputs
 from lab.core.db import connect
 from lab.core.util import s3_from_env
@@ -36,7 +37,6 @@ from lab.events.families import day_of, degrees, quote, settled_by, side_for, st
 from lab.inputs import nws
 from lab.stages.recorder import load_config
 
-UTC = dt.timezone.utc
 VENUE = "kalshi"
 BUCKETS = ("lagged", "ahead", "held", "missing", "undecided", "wrong")
 

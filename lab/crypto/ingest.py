@@ -21,17 +21,16 @@ import os
 import sys
 import urllib.parse
 import urllib.request
-from pathlib import Path
 from typing import Callable
 
 from psycopg.types.json import Jsonb
 
+from lab.core.consts import ROSTER
 from lab.core.db import connect
 from lab.entry_inputs import KEY as ENTRY_INPUTS
 from lab.crypto.league import roster_rows, Row
 from lab.core.util import utc
 
-ROSTER = Path(os.environ.get("LEAGUE_ROSTER", "/etc/freqtrade-league/roster.tsv"))
 # Pod N of the StatefulSet answers at <set>-N.<service>; both names default to freqtrade-league.
 HOST_FMT = os.environ.get("LEAGUE_HOST_FMT", "freqtrade-league-{i}.freqtrade-league:8080")
 # Trades per /trades call. A run reads only the few that closed lately, and each read allocates in the bot (tr-551),

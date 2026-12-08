@@ -21,11 +21,11 @@ import pandas as pd
 from freqtrade.data.converter import ohlcv_to_dataframe
 from freqtrade.exchange import timeframe_to_seconds
 
+from lab.core.consts import QUOTE
 from lab.core.api import Api
 from lab.crypto import backfill
 
 VENUE = "binanceus"
-QUOTE = "USDT"
 LISTED = {"TRADING", "BREAK"}
 # One request every 0.25 s, 4 a second: well under Binance.US's per-IP weight limit (its docs' figure was not re-read
 # for this client, so a 429 is simply retried after its Retry-After).

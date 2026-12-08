@@ -71,13 +71,13 @@ from typing import Protocol
 
 from psycopg.types.json import Jsonb
 
+from lab.core.consts import SHARD, TRAIN_DAYS
 from lab.crypto import analyze, book, confidence, horizon, mixtures, robustness, scorecard, suggest, universe, vol_target
 from lab import metrics
 from lab.core.db import Reconnecting
 
 EXCHANGES = os.environ.get("WF_EXCHANGES", "binanceus").split()
 FOLDS = int(os.environ.get("WF_FOLDS", "0"))  # 0: every month back to the venue's first TRAIN_DAYS
-TRAIN_DAYS = int(os.environ.get("WF_TRAIN_DAYS", "180"))
 EPOCHS = int(os.environ.get("WF_EPOCHS", "150"))
 EPOCHS_ROI = int(os.environ.get("WF_EPOCHS_ROI", "60"))  # a strategy with no parameters of its own: ROI and stoploss only
 EARLY_STOP = int(os.environ.get("WF_EARLY_STOP", "40"))  # epochs without a better loss; 0: off
@@ -93,7 +93,6 @@ EMBARGO_DAYS = int(os.environ.get("WF_EMBARGO_DAYS", "7"))  # a gap longer than 
 HYPEROPT_LOAD = 2  # hyperopt keeps the analysed frame and each epoch's backtest copy
 ONLY = set(os.environ.get("WF_STRATEGIES", "").split())
 SHARDS = int(os.environ.get("WF_SHARDS", "1"))
-SHARD = int(os.environ.get("JOB_COMPLETION_INDEX", "0"))
 JOB = os.environ.get("WF_JOB", "")  # the Job's name, shared by its shards; a single run names itself by its start
 MAX_ATTEMPTS = analyze.MAX_ATTEMPTS
 FAIL_SHARE = analyze.FAIL_SHARE
