@@ -27,7 +27,6 @@ from lab.futures.paper import load_config
 from lab.futures.research import bust
 
 
-
 def net(trades: pd.DataFrame, rates: pd.DataFrame, venue: str) -> pd.DataFrame:
     """The trades `venue`'s funding covers, oldest first, with `net`: profit after that funding."""
     t = bust.measured(trades, rates, (venue,))

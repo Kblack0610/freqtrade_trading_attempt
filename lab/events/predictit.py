@@ -16,7 +16,6 @@ from lab.core.api import Api, num
 from lab.market import Quote, Resolution
 
 
-
 def _eastern(v) -> dt.datetime | None:
     if v in (None, "", "NA"):
         return None
