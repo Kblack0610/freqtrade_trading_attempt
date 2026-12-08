@@ -106,3 +106,26 @@ def test_only_fully_backfilled_venues_are_read(monkeypatch, tmp_path):
                               "5m")
     assert set(files) == {"binanceus"}
     assert files["binanceus"]["BTC/USD"] == tmp_path / "data" / "binanceus" / "BTC_USD-5m.feather"
+
+
+def test_monthly_gate_cannot_use_current_or_future_losses():
+    days = pd.date_range('2023-01-01', '2023-07-31').date
+    loss = pd.DataFrame({'har': 0.1, 'mean': 0.5, 'ewma': 0.4}, index=days)
+    months = [dt.date(2023, i, 1) for i in range(1, 8)]
+    before = volatility.monthly_eligibility(loss, months, CFG)
+    assert not before[months[0]] and not before[months[2]] and before[months[3]]
+    loss.loc[loss.index >= months[3], 'har'] = 100
+    after = volatility.monthly_eligibility(loss, months, CFG)
+    assert all(before[m] == after[m] for m in months[:4])
+    assert not after[months[-1]]
+    loss['har'] = loss['mean'] = loss['ewma'] = 1
+    assert not any(volatility.monthly_eligibility(loss, months, CFG).values())
+
+
+def test_forecast_on_a_day_does_not_require_that_days_realized_return():
+    rv = daily(persistent(1200, 3))
+    month = dt.date(2023, 3, 1)
+    full = volatility.forecasts(rv, [month], CFG)
+    rv.loc[month] = np.nan
+    missing = volatility.forecasts(rv, [month], CFG)
+    assert full.loc[full.day == month, 'har'].iloc[0] == missing.loc[missing.day == month, 'har'].iloc[0]

@@ -72,7 +72,7 @@ from typing import Protocol
 from psycopg.types.json import Jsonb
 
 from lab.core.consts import SHARD, TRAIN_DAYS
-from lab.crypto import analyze, book, confidence, horizon, mixtures, robustness, scorecard, suggest, universe, vol_target
+from lab.crypto import analyze, book, confidence, horizon, mixtures, robustness, scorecard, suggest, universe
 from lab import metrics
 from lab.core.db import Reconnecting
 
@@ -646,7 +646,6 @@ def finish(conn, job: str, shards: list[tuple]) -> bool:
     ok = all(o for _, o, _ in shards)
     try:
         report["arms"] = arms(conn)
-        report.update(vol_target.run(conn))
         report.update(suggest.run(conn))
         report.update(confidence.run(conn))
         report.update(book.run(conn))

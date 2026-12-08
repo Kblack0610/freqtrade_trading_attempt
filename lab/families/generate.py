@@ -24,12 +24,15 @@ import sys
 import tomllib
 from pathlib import Path
 
+from lab.core import risk
+
 REPO = Path(__file__).resolve().parents[2]
 ROOTS = (REPO / "lab" / "families", REPO / "user_data" / "strategies")
 PATTERNS = REPO / "lab" / "patterns.py"
 CHANNELS = REPO / "lab" / "channels.py"
 FORECASTS = REPO / "lab" / "forecasts.py"
 METRICS = REPO / "lab" / "metrics.py"
+RISK = REPO / "lab" / "core" / "risk.py"
 SUGGEST = REPO / "lab" / "crypto" / "suggest.toml"
 MODULES = {"patterns": PATTERNS, "channels": CHANNELS}
 MINUTES = {"m": 1, "h": 60, "d": 1440}
@@ -97,7 +100,7 @@ class {name}(ExitHold, IStrategy):
 
     def populate_indicators(self, dataframe: DataFrame, metadata: dict) -> DataFrame:
         dataframe["score"] = channels.donchian_score(dataframe["close"], self.lookbacks)
-        dataframe["scale"] = channels.vol_scale(dataframe["close"], {vol_target}, {vol_window}, {bars_per_year})
+        dataframe["scale"] = channels.vol_scale(dataframe["close"], {vol_target}, {bars_per_year})
         return dataframe
 
     def populate_entry_trend(self, dataframe: DataFrame, metadata: dict) -> DataFrame:
@@ -140,7 +143,7 @@ class {name}(ExitHold, IStrategy):
 
     def populate_indicators(self, dataframe: DataFrame, metadata: dict) -> DataFrame:
         dataframe["forecast"] = forecasts.{call}(dataframe["close"], {args})
-        dataframe["scale"] = channels.vol_scale(dataframe["close"], {vol_target}, {vol_window}, {bars_per_year})
+        dataframe["scale"] = channels.vol_scale(dataframe["close"], {vol_target}, {bars_per_year})
         return dataframe
 
     def populate_entry_trend(self, dataframe: DataFrame, metadata: dict) -> DataFrame:
@@ -216,7 +219,7 @@ class {name}(ExitHold, IStrategy):
 
 
 def digests(*paths: Path) -> str:
-    return "".join(f"# lab/{p.name} sha256 {hashlib.sha256(p.read_bytes()).hexdigest()}\n" for p in paths)
+    return "".join(f"# {p.relative_to(REPO)} sha256 {hashlib.sha256(p.read_bytes()).hexdigest()}\n" for p in paths)
 
 
 def function_digest(path: Path, name: str) -> str:
@@ -225,7 +228,17 @@ def function_digest(path: Path, name: str) -> str:
     start = text.index(f"\ndef {name}(")
     end = text.find("\n\n\n", start + 1)
     body = text[start:end if end > 0 else None]
-    return f"# lab/{path.name} {name} sha256 {hashlib.sha256(body.encode()).hexdigest()}\n"
+    return f"# {path.relative_to(REPO)} {name} sha256 {hashlib.sha256(body.encode()).hexdigest()}\n"
+
+
+# channels.vol_scale and forecasts.points_vol call lab/core/risk.py's one estimator, so its code is part of the hash.
+VOL_DIGEST = function_digest(RISK, "ewma_vol") + function_digest(RISK, "price_vol")
+
+
+def scaled_sizing(cfg: dict, tf: str) -> dict:
+    """The book's one volatility target (suggest.toml [risk]) and the family's bars a year, scaled to the rung."""
+    book = risk.book_vol_target(tomllib.loads(SUGGEST.read_text(encoding="utf-8"))["risk"])
+    return {"vol_target": book, "bars_per_year": round(cfg["sizing"]["bars_per_year"] * minutes(cfg["timeframe"]) / minutes(tf))}
 
 
 def candle_patterns() -> list[str]:
@@ -286,24 +299,24 @@ def render(family: Path) -> dict[str, str]:
                 doc=f"{cfg.get('title', 'Chart-pattern')} family: enter long on {module}.{spec['call']}, on the close that completes it.",
                 signal=f"{module}.{spec['call']}(dataframe, {args}).astype(int)")
         elif cfg["kind"] == "trend":
-            sizing = {**cfg["sizing"], "bars_per_year": round(cfg["sizing"]["bars_per_year"] * minutes(cfg["timeframe"]) / minutes(tf))}
+            sizing = scaled_sizing(cfg, tf)
             text = TREND.format(
-                **common, **sizing, extra=digests(CHANNELS), lookbacks=json.dumps(spec["lookbacks"]),
+                **common, **sizing, extra=digests(CHANNELS) + VOL_DIGEST, lookbacks=json.dumps(spec["lookbacks"]),
                 enter_at=spec["enter_at"], exit_at=spec["exit_at"],
                 doc=f"Trend family: long-flat Donchian ensemble over {spec['lookbacks']} candles, entering at a score of "
-                    f"{spec['enter_at']}, leaving at {spec['exit_at']}, stake cut to a {cfg['sizing']['vol_target']:.0%} vol target.")
+                    f"{spec['enter_at']}, leaving at {spec['exit_at']}, stake cut to a {sizing['vol_target']:.0%} vol target.")
         elif cfg["kind"] == "forecast":
-            sizing = {**cfg["sizing"], "bars_per_year": round(cfg["sizing"]["bars_per_year"] * minutes(cfg["timeframe"]) / minutes(tf))}
+            sizing = scaled_sizing(cfg, tf)
             args = dict(spec["args"])
             if spec.get("per_day"):
                 args["bars_per_day"] = round(1440 / minutes(tf), 6)
             flat = spec.get("size") == "flat"
             text = FORECAST.format(
                 **{**common, "startup": spec.get("startup_candle_count", cfg["startup_candle_count"])}, **sizing,
-                extra=digests(CHANNELS, FORECASTS), call=spec["call"], args=", ".join(f"{k}={json.dumps(v)}" for k, v in args.items()),
+                extra=digests(CHANNELS, FORECASTS) + VOL_DIGEST, call=spec["call"], args=", ".join(f"{k}={json.dumps(v)}" for k, v in args.items()),
                 weight="1.0" if flat else 'min(max(float(last["forecast"]) / 10.0, 0.0), 1.0)',
                 doc=f"Forecast family: {spec['rule']} Enters long above a forecast of 0, leaves at or under it; "
-                    f"stake cut to a {cfg['sizing']['vol_target']:.0%} vol target"
+                    f"stake cut to a {sizing['vol_target']:.0%} vol target"
                     f"{'.' if flat else ' and sized by the forecast over 10.'}")
         elif cfg["kind"] == "range":
             band = tomllib.loads(SUGGEST.read_text(encoding="utf-8"))["confidence"]["trend_band"]

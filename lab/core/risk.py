@@ -1,7 +1,8 @@
 """The one home for the statistics of risk and cost that Carver's Systematic Trading (2015) asks for: the
-annualisation constant, skew and kurtosis, the deflated Sharpe, turnover, standardised cost, the speed limit and the
-realistic Sharpe. Pure functions over numpy and pandas; thresholds come from the caller (lab/crypto/suggest.toml
-[risk]), never from here. docs/systematic-trading.md maps each rule to its chapter.
+annualisation constant, skew and kurtosis, the deflated Sharpe, turnover, standardised cost, the speed limit, the
+realistic Sharpe, the volatility estimate, the diversification multipliers (FDM and IDM) and the volatility target.
+Pure functions over numpy and pandas; thresholds come from the caller (lab/crypto/suggest.toml [risk]), never from
+here. docs/systematic-trading.md maps each rule to its chapter.
 
 A return is a fraction (0.01 is 1%); a daily series has one row per calendar day, zeros included.
 """
@@ -92,3 +93,54 @@ def speed_limit_ok(cost_sr: float | None, limit: float) -> bool:
 def negative_skew(skew: float | None, floor: float = 0.0) -> bool | None:
     """Ch2: True when the returns' skew is below `floor`, the signature of selling insurance. None without a skew."""
     return None if skew is None else bool(skew < floor)
+
+
+# App D: the default volatility look-back, 36 days, the same half-life as a 25-day simple window (A = 2/37).
+VOL_LOOKBACK = 36
+
+
+def ewma_vol(returns: pd.Series, lookback: float = VOL_LOOKBACK, warmup: int | None = None) -> pd.Series:
+    """Ch10 and App D: the recent standard deviation of percentage returns, sigma_t^2 = A r_t^2 + (1 - A) sigma_(t-1)^2
+    with A = 2 / (1 + lookback), started at the first squared return and not demeaned. Per period of the input (daily
+    for the book); NaN until `warmup` returns (default `lookback`) exist. The value at t reads returns 0..t only."""
+    r = returns.astype(float)
+    var = (r ** 2).ewm(alpha=2 / (1 + lookback), adjust=False, ignore_na=True).mean()
+    return np.sqrt(var).where(r.notna().cumsum() >= (lookback if warmup is None else warmup))
+
+
+def price_vol(close: pd.Series, lookback: float = VOL_LOOKBACK, warmup: int | None = None) -> pd.Series:
+    """Ch10: price volatility, the ewma_vol of the close's percentage returns, as a fraction of price per bar."""
+    return ewma_vol(close.astype(float).pct_change(), lookback, warmup)
+
+
+def diversification_multiplier(weights, corr, cap: float = 2.5) -> float:
+    """App D: 1 / sqrt(W H W') for weights W summing to 1 and a correlation matrix H, negative correlations floored at
+    0 first; at least 1.0 and at most `cap` (Ch8, Ch11). On forecast correlations it is the FDM, on subsystem return
+    correlations the IDM."""
+    w = np.asarray(weights, dtype=float)
+    h = np.clip(np.asarray(corr, dtype=float), 0.0, None)
+    if w.ndim != 1 or h.shape != (len(w), len(w)) or not np.isclose(w.sum(), 1.0):
+        raise ValueError("weights must sum to 1 and match a square correlation matrix")
+    return float(min(max(1 / math.sqrt(w @ h @ w), 1.0), cap))
+
+
+def subsystem_corr(price_corr, factor: float = 0.7):
+    """Ch11, App C: a dynamic system's subsystem returns correlate about 0.7 times as much as the instruments'
+    returns; the diagonal stays 1."""
+    c = np.asarray(price_corr, dtype=float) * factor
+    np.fill_diagonal(c, 1.0)
+    return c
+
+
+def vol_target(realistic_sr: float, negative_skew: bool = False, kelly: float = 0.5, cap: float = 0.5) -> float:
+    """Ch9 Table 25: the annual volatility target as a fraction of current capital, `kelly` (half) of the full Kelly
+    target, which equals the realistic Sharpe, capped at `cap` (50%), and halved for a negatively skewed system (column
+    B). The book rounds its table to whole percent (0.40 gives 20%, 10% with negative skew)."""
+    target = min(kelly * max(realistic_sr, 0.0), cap)
+    return target / 2 if negative_skew else target
+
+
+def book_vol_target(risk_cfg: dict, negative_skew: bool = False) -> float:
+    """The one volatility target, from lab/crypto/suggest.toml [risk]: Table 25 at the achievable Sharpe until the
+    system has its own realistic Sharpe."""
+    return vol_target(risk_cfg["achievable_sr"], negative_skew, risk_cfg["kelly"], risk_cfg["vol_target_cap"])

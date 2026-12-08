@@ -15,7 +15,8 @@ def walk(n=800, seed=3):
 @pytest.mark.parametrize("fn", [
     lambda c: channels.donchian_score(c, [5, 20, 80]),
     lambda c: channels.donchian_score(c, [5, 20, 80], side=-1),
-    lambda c: channels.vol_scale(c, 0.4, 30, 365),
+    lambda c: channels.vol_scale(c, 0.4, 365),
+    lambda c: channels.vol_scale(c, 0.4, 365 * 24),
     lambda c: channels.zscore(c, 24),
 ])
 def test_a_value_never_changes_when_later_bars_arrive(fn):
@@ -43,9 +44,9 @@ def test_vol_scale_cuts_the_wild_coin_and_caps_the_calm_one_at_one():
     rng = np.random.default_rng(0)
     calm = pd.Series(100 * np.exp(np.cumsum(rng.normal(0, 0.005, 200))))
     wild = pd.Series(100 * np.exp(np.cumsum(rng.normal(0, 0.06, 200))))
-    assert channels.vol_scale(calm, 0.4, 30, 365).iloc[-1] == 1.0
-    assert channels.vol_scale(wild, 0.4, 30, 365).iloc[-1] == pytest.approx(0.4 / (0.06 * 365 ** 0.5), rel=0.3)
-    assert channels.vol_scale(wild, 0.4, 30, 365).iloc[:30].isna().all()
+    assert channels.vol_scale(calm, 0.4, 365).iloc[-1] == 1.0
+    assert channels.vol_scale(wild, 0.4, 365).iloc[-1] == pytest.approx(0.4 / (0.06 * 365 ** 0.5), rel=0.3)
+    assert channels.vol_scale(wild, 0.4, 365).iloc[:36].isna().all() and channels.vol_scale(wild, 0.4, 365).iloc[37:].notna().all()
 
 
 def candles(n=1200, seed=5, freq="h"):

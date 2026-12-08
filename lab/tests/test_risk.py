@@ -2,6 +2,7 @@ import math
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from lab.core import risk
 
@@ -69,3 +70,54 @@ def test_realistic_sharpe_haircuts_then_caps():
 def test_negative_skew_flags_below_the_floor_only():
     assert risk.negative_skew(-0.3) is True and risk.negative_skew(0.3) is False
     assert risk.negative_skew(None) is None
+
+
+def test_ewma_vol_is_app_d_recursion():
+    r = pd.Series(np.random.default_rng(4).normal(0, 0.02, 120))
+    a, var, want = 2 / 37, r.iloc[0] ** 2, []
+    for x in r:
+        var = a * x ** 2 + (1 - a) * var
+        want.append(math.sqrt(var))
+    got = risk.ewma_vol(r)
+    assert got.iloc[:35].isna().all()
+    np.testing.assert_allclose(got.iloc[35:], want[35:])
+    assert risk.VOL_LOOKBACK == 36 and round(a, 3) == 0.054
+
+
+def test_ewma_vol_finds_the_true_daily_vol_and_never_reads_ahead():
+    close = pd.Series(100 * np.exp(np.cumsum(np.random.default_rng(5).normal(0, 0.03, 900))))
+    whole = risk.price_vol(close)
+    assert whole.iloc[300:].mean() == pytest.approx(0.03, rel=0.1)
+    for cut in (100, 400, 700):
+        pd.testing.assert_series_equal(risk.price_vol(close.iloc[:cut]), whole.iloc[:cut])
+
+
+def test_diversification_multiplier_matches_the_book():
+    two = np.array([[1, 0.9], [0.9, 1]])
+    assert risk.diversification_multiplier([0.5, 0.5], two) == pytest.approx(1 / math.sqrt(0.95))  # 1.026
+    assert risk.diversification_multiplier(np.full(3, 1 / 3), np.eye(3)) == pytest.approx(math.sqrt(3))  # Table 18: 1.73
+    assert risk.diversification_multiplier(np.full(6, 1 / 6), np.eye(6)) == pytest.approx(math.sqrt(6))  # 2.45, under the cap
+    assert risk.diversification_multiplier(np.full(7, 1 / 7), np.eye(7)) == 2.5  # Ch8 cap
+    table19 = np.array([[1, 0.9, 0.6, 0.25], [0.9, 1, 0.9, 0.25], [0.6, 0.9, 1, 0.25], [0.25, 0.25, 0.25, 1]])
+    assert round(risk.diversification_multiplier([0.21, 0.08, 0.21, 0.5], table19), 2) == 1.31  # Ch15, Table 17 weights
+    negative = np.array([[1, -0.5], [-0.5, 1]])
+    assert risk.diversification_multiplier([0.5, 0.5], negative) == pytest.approx(math.sqrt(2))  # floored at 0, not 2
+    assert risk.diversification_multiplier([1.0], [[1.0]]) == 1.0
+    with pytest.raises(ValueError):
+        risk.diversification_multiplier([0.5, 0.4], two)
+
+
+def test_idm_uses_subsystem_correlation_of_seven_tenths_the_price_correlation():
+    price = np.array([[1, 0.5], [0.5, 1]])
+    np.testing.assert_allclose(risk.subsystem_corr(price), [[1, 0.35], [0.35, 1]])  # Ch11: 0.5 -> 0.35
+    assert risk.diversification_multiplier([0.5, 0.5], risk.subsystem_corr(price)) == pytest.approx(1 / math.sqrt(0.675))
+
+
+def test_vol_target_follows_table_25():
+    for sr, a, b in [(0.25, 0.12, 0.06), (0.40, 0.20, 0.10), (0.50, 0.25, 0.12), (0.75, 0.37, 0.19), (1.0, 0.50, 0.25),
+                     (1.5, 0.50, 0.25)]:
+        assert risk.vol_target(sr) == pytest.approx(a, abs=0.006)
+        assert risk.vol_target(sr, negative_skew=True) == pytest.approx(b, abs=0.006)
+    assert risk.vol_target(-0.2) == 0.0
+    from lab.crypto import suggest
+    assert risk.book_vol_target(suggest.load_config()["risk"]) == pytest.approx(0.20)
