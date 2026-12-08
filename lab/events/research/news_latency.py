@@ -33,7 +33,6 @@ import numpy as np
 
 from lab.core.api import Api
 
-UTC = dt.timezone.utc
 # coin -> (Binance.US symbol, regex on the item's text). Names that are also common words (sol, ether) are left out.
 COINS = {
     "BTC": ("BTCUSDT", r"\b(bitcoin|btc)\b"),
@@ -48,7 +47,7 @@ SIGMA_MIN = 120
 HORIZON_MIN = 60
 Z = 3.0
 PLACEBO_DAYS = 7
-PAGE = 1000
+KLINE_LIMIT = 1000
 API = Api("binanceus_candles", {"base_url": "https://api.binance.us/api/v3", "page_gap_s": 0.25, "retries": 4, "timeout_s": 30})
 ITEMS = ("SELECT source, id, ts, text FROM feed_items WHERE ts >= %s AND ts < %s AND source = ANY(%s) "
          "AND text ~* %s ORDER BY ts, source, id")
@@ -67,13 +66,13 @@ def decluster(events: list[tuple[dt.datetime, str]], minutes: int = DECLUSTER_MI
     return out
 
 
-def candles(symbol: str, start: dt.datetime, end: dt.datetime) -> dict[int, float]:
+def minute_closes(symbol: str, start: dt.datetime, end: dt.datetime) -> dict[int, float]:
     """Close of each 1m candle by its open time in epoch seconds, [start, end)."""
     out: dict[int, float] = {}
     at = int(start.timestamp() * 1000)
     stop = int(end.timestamp() * 1000)
     while at < stop:
-        rows = API.get("/klines", {"symbol": symbol, "interval": "1m", "startTime": at, "endTime": stop, "limit": PAGE})
+        rows = API.get("/klines", {"symbol": symbol, "interval": "1m", "startTime": at, "endTime": stop, "limit": KLINE_LIMIT})
         if not rows:
             break
         for r in rows:
@@ -123,7 +122,7 @@ def summarise(rows: list[dict]) -> dict:
     return out
 
 
-def measure(events: dict[str, list[tuple[dt.datetime, str]]], closes: dict[str, dict[int, float]]) -> list[dict]:
+def pair_with_placebo(events: dict[str, list[tuple[dt.datetime, str]]], closes: dict[str, dict[int, float]]) -> list[dict]:
     rows = []
     for coin, evs in events.items():
         for t0, src in decluster(evs):
@@ -134,14 +133,14 @@ def measure(events: dict[str, list[tuple[dt.datetime, str]]], closes: dict[str, 
     return rows
 
 
-def main(argv=None) -> int:
+def run(argv=None) -> int:
     import psycopg
     ap = argparse.ArgumentParser()
     ap.add_argument("--since", required=True)
     ap.add_argument("--until", required=True)
     ap.add_argument("--json")
     a = ap.parse_args(argv)
-    since, until = (dt.datetime.fromisoformat(x).replace(tzinfo=UTC) for x in (a.since, a.until))
+    since, until = (dt.datetime.fromisoformat(x).replace(tzinfo=dt.timezone.utc) for x in (a.since, a.until))
     rx = "|".join(rx for _, rx in COINS.values()).replace(r"\b", r"\y")
     events: dict[str, list] = defaultdict(list)
     with psycopg.connect(os.environ["FEED_DATABASE_URL"]) as conn:
@@ -149,8 +148,8 @@ def main(argv=None) -> int:
             for coin in mentions(text):
                 events[coin].append((ts, src))
     pad = dt.timedelta(days=PLACEBO_DAYS, minutes=SIGMA_MIN + 2)
-    closes = {c: candles(COINS[c][0], since - pad, until + dt.timedelta(minutes=HORIZON_MIN + 1)) for c in events}
-    rows = measure(events, closes)
+    closes = {c: minute_closes(COINS[c][0], since - pad, until + dt.timedelta(minutes=HORIZON_MIN + 1)) for c in events}
+    rows = pair_with_placebo(events, closes)
     res = summarise(rows)
     for src, s in res.items():
         print(src, json.dumps(s), flush=True)
@@ -162,4 +161,4 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run())

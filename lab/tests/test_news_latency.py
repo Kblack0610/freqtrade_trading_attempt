@@ -49,7 +49,7 @@ def test_a_gap_in_the_candles_is_not_measurable():
 def test_measure_pairs_each_item_with_its_placebo():
     closes = tape(3)
     shifted = {k - 7 * 86400: v for k, v in tape(None).items()}  # a flat tape 7 days earlier
-    rows = nl.measure({"BTC": [(T0, "bluesky")]}, {"BTC": {**closes, **shifted}})
+    rows = nl.pair_with_placebo({"BTC": [(T0, "bluesky")]}, {"BTC": {**closes, **shifted}})
     assert rows == [{"coin": "BTC", "source": "bluesky", "t0": T0.isoformat(), "seconds": 210.0, "placebo_seconds": None}]
     s = nl.summarise(rows)["bluesky"]
     assert s["n"] == 1 and s["moved_share"] == 1.0 and s["placebo_share"] == 0.0 and s["median_s"] == 210.0
