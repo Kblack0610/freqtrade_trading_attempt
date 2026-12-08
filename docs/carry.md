@@ -76,6 +76,12 @@ Lowest fifth of coins by the signal minus the highest fifth, mean forward log re
 
 The report also prints the forward return by quintile.
 
+### Does open interest forecast spot?
+
+Not testable yet, so there is no GO or NO-GO. Checked on 2026-12-08 against the recorded `open_interest` table: kucoin holds 130 days (2026-08-01 to 2026-12-08, 18 coins, 2340 rows) and okx 213 days (from 2026-05-10, 22 coins). Every day of both is on or after the lockbox start, 2026-05-01 (`lab/crypto/suggest.toml`), and the funding test above stopped at that date to keep those months unseen. Running the open interest test would spend the lockbox look on a feature that is not a strategy, and the 130 days are one regime, too short for a coin-against-its-own-history signal that needs a 60-day warm-up and a 30-day horizon. Neither exchange serves more than about 100 days of daily history, so nothing earlier can be backfilled.
+
+The test, when it runs, is the funding one with the signal swapped: open interest per coin (kucoin contracts, okx USD value) against its own mean so far, lowest fifth minus highest fifth, forward 7 and 30 day spot log return, 95% interval in blocks of the horizon, KCS and ZEC excluded. It is one more row in the trial register. It runs once the lockbox start moves by PR for a real lockbox look, or once pre-lockbox history exists.
+
 ## Limits
 
 - Basis is left out: the perpetual is assumed to track spot, so the harvest's only moves are funding and fees. In a spike the perpetual can trade well above spot and the short leg marks a loss until it converges, and at 1x margin a doubling of the price liquidates the short while the spot leg's gain sits on another venue. None of that is in the Sharpe above.
