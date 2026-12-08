@@ -16,7 +16,6 @@ from lab.crypto import suggest
 # The same settings as the long halves, read from the forecast family file.
 FAMILY = tomllib.loads((Path(__file__).resolve().parents[3] / "user_data" / "strategies" / "forecast" / "family.toml").read_text())
 SIZING = FAMILY["sizing"]
-BOOK_TARGET = risk.book_vol_target(suggest.load_config()["risk"])
 
 
 def signals(df: pd.DataFrame, spec: dict) -> pd.DataFrame:
@@ -25,7 +24,7 @@ def signals(df: pd.DataFrame, spec: dict) -> pd.DataFrame:
     out = df.copy()
     f = getattr(forecasts, spec["call"])(df["close"], **spec["args"])
     out["forecast"] = f
-    out["scale"] = channels.vol_scale(df["close"], BOOK_TARGET, SIZING["bars_per_year"])
+    out["scale"] = channels.vol_scale(df["close"], risk.book_vol_target(suggest.load_config()["risk"]), SIZING["bars_per_year"])
     out["weight"] = 1.0 if spec.get("size") == "flat" else (f.abs() / 10.0).clip(upper=1.0)
     ready = out["scale"].notna() & f.notna() & (df["volume"] > 0)
     out["enter_long"] = ((f > 0) & ready).astype(int)

@@ -231,7 +231,7 @@ def function_digest(path: Path, name: str) -> str:
     return f"# {path.relative_to(REPO)} {name} sha256 {hashlib.sha256(body.encode()).hexdigest()}\n"
 
 
-# channels.vol_scale and forecasts.price_vol call lab/core/risk.py's one estimator, so its code is part of the hash.
+# channels.vol_scale and forecasts.points_vol call lab/core/risk.py's one estimator, so its code is part of the hash.
 VOL_DIGEST = function_digest(RISK, "ewma_vol") + function_digest(RISK, "price_vol")
 
 

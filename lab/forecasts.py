@@ -18,7 +18,7 @@ CAP = 20.0
 EWMAC_SCALAR = {2: 10.6, 4: 7.5, 8: 5.3, 16: 3.75, 32: 2.65, 64: 1.87}
 
 
-def price_vol(close: pd.Series, lookback: float = risk.VOL_LOOKBACK) -> pd.Series:
+def points_vol(close: pd.Series, lookback: float = risk.VOL_LOOKBACK) -> pd.Series:
     """App B's EWMAC denominator, price volatility in price units: lab/core/risk.py price_vol times the close; NaN
     until `lookback` bars."""
     c = close.astype(float)
@@ -33,7 +33,7 @@ def hold_forecast(close: pd.Series, level: float = 10.0) -> pd.Series:
 def ewmac(close: pd.Series, fast: int) -> pd.Series:
     """EWMAC(fast, 4 * fast) over price volatility, times its scalar, capped at +-20 (AFTS 5, 7, 8)."""
     c = close.astype(float)
-    raw = (c.ewm(span=fast, adjust=False).mean() - c.ewm(span=4 * fast, adjust=False).mean()) / price_vol(c)
+    raw = (c.ewm(span=fast, adjust=False).mean() - c.ewm(span=4 * fast, adjust=False).mean()) / points_vol(c)
     return (raw * EWMAC_SCALAR[fast]).clip(-CAP, CAP)
 
 
@@ -75,7 +75,7 @@ def acceleration(close: pd.Series, fast: int, scalar: float) -> pd.Series:
     """The change in the EWMAC(fast, 4 * fast) trend over `fast` bars, in volatility units: a trend speeding up
     (AFTS 23). The scalar is approximate."""
     c = close.astype(float)
-    raw = (c.ewm(span=fast, adjust=False).mean() - c.ewm(span=4 * fast, adjust=False).mean()) / price_vol(c)
+    raw = (c.ewm(span=fast, adjust=False).mean() - c.ewm(span=4 * fast, adjust=False).mean()) / points_vol(c)
     return ((raw - raw.shift(fast)) * scalar).clip(-CAP, CAP)
 
 
@@ -93,7 +93,7 @@ def dip_forecast(close: pd.Series, eq_days: float, vol_days: float, scalar: floa
     c = close.astype(float)
     eq = c.ewm(span=max(round(eq_days * bars_per_day), 1), adjust=False).mean()
     vspan = max(round(vol_days * bars_per_day), 2)
-    out = ((eq - c) / price_vol(c, vspan) * scalar).clip(-CAP, CAP)
+    out = ((eq - c) / points_vol(c, vspan) * scalar).clip(-CAP, CAP)
     if trend_fast:
         out = out.where(ewmac(c, trend_fast) >= floor, 0.0)
     return out

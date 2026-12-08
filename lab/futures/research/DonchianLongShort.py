@@ -14,14 +14,13 @@ from lab.crypto import suggest
 # The same settings as TrendDonchian, read from its family file.
 FAMILY = tomllib.loads((Path(__file__).resolve().parents[3] / "user_data" / "strategies" / "trend" / "family.toml").read_text())
 SPEC, SIZING = FAMILY["strategies"]["Donchian"], FAMILY["sizing"]
-BOOK_TARGET = risk.book_vol_target(suggest.load_config()["risk"])
 
 
 def signals(df: pd.DataFrame) -> pd.DataFrame:
     """Long while half the lookbacks break up, short while half break down; each leaves when none still does."""
     out = df.copy()
     up, down = (channels.donchian_score(df["close"], SPEC["lookbacks"], side) for side in (1, -1))
-    out["scale"] = channels.vol_scale(df["close"], BOOK_TARGET, SIZING["bars_per_year"])
+    out["scale"] = channels.vol_scale(df["close"], risk.book_vol_target(suggest.load_config()["risk"]), SIZING["bars_per_year"])
     out["score_long"], out["score_short"] = up, down
     ready = out["scale"].notna() & (df["volume"] > 0)
     out["enter_long"] = ((up >= SPEC["enter_at"]) & ready).astype(int)
