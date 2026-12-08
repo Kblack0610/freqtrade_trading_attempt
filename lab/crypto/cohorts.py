@@ -28,13 +28,13 @@ from freqtrade.exchange import timeframe_to_minutes
 import pandas as pd
 from psycopg.rows import dict_row
 
+from lab.core.consts import BASE
 from lab.crypto import analyze, diversity, scorecard, variants
 from lab import metrics
 from lab.core.db import connect
 
 PATH = Path(os.environ.get("COHORTS_CONFIG", Path(__file__).with_name("cohorts.toml")))
 FAMILIES = Path(__file__).with_name("families.toml")
-BASE = "base"  # the roster's word for no overlay
 
 
 def load(path: Path | None = None) -> dict:

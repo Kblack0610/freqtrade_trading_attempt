@@ -27,9 +27,9 @@ from pathlib import Path
 from freqtrade.misc import pair_to_filename
 from pyarrow import fs as pafs
 
+from lab.core.consts import RESULTS
 from lab.core.util import s3_from_env
 
-RESULTS = Path(os.environ.get("LAB_RESULTS", "/lab"))
 ROOT = os.environ.get("SNAPSHOT_ROOT", "trader-markets/candles")  # bucket/prefix
 KEEP = int(os.environ.get("SNAPSHOT_KEEP", "2"))  # the one a running job may still read, and the new one
 CHUNK = 8 << 20

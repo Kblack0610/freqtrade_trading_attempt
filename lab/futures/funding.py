@@ -16,18 +16,16 @@ import json
 import os
 import sys
 import time
-from pathlib import Path
 from typing import Protocol
 
+from lab.core.consts import CCXT_ID, REPO_ENV as REPO
 from lab.core.db import connect
 from lab.core.util import utc
 
-REPO = Path(os.environ.get("REPO", "/repo"))
 VENUES = os.environ.get("FUTURES_EXCHANGES", "okx kucoin").split()
 FUNDING_FROM = dt.datetime.fromisoformat(os.environ.get("FUNDING_FROM", "2024-01-01")).replace(tzinfo=dt.timezone.utc)
 DAY_MS = 86_400_000
 WINDOW_MS = 30 * DAY_MS
-CCXT_ID = {"okx": "okx", "kucoin": "kucoinfutures"}
 # okx rejects a since on open interest ("Illegal time range") and serves 100 days without one;
 # kucoin serves 30 days unless ccxt pages back from a since, then about 98
 OI_PAGED = {"okx": False, "kucoin": True}

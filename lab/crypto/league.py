@@ -18,13 +18,10 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
+from lab.core.consts import API_PORT, BASE, ROSTER, USER_DATA
 from lab.crypto import bot
 
-USER_DATA = Path(os.environ.get("FT_USER_DATA", "/repo/user_data"))
-ROSTER = Path(os.environ.get("LEAGUE_ROSTER", "/etc/freqtrade-league/roster.tsv"))
 STATE = Path(os.environ.get("LEAGUE_STATE", "/freqtrade/state"))
-API_PORT = 8080
-BASE = "base"  # the roster's word for no overlay; stored as '', as backtest_chunks.overlay is
 
 
 class Row(NamedTuple):

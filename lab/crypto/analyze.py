@@ -88,6 +88,7 @@ from typing import Protocol
 import pandas as pd
 from psycopg.types.json import Jsonb
 
+from lab.core.consts import REPO_ENV as REPO, RESULTS, SHARD
 from lab.inputs import calls
 from lab import metrics
 from lab.core import risk
@@ -95,15 +96,12 @@ from lab.crypto import book, confidence, horizon, loop, markouts, mixtures, scor
 from lab.core.db import Reconnecting
 from lab.core.util import finite, utc
 
-REPO = Path(os.environ.get("REPO", "/repo"))
 REVISION = os.environ.get("TRADER_REVISION", "dev")  # the commit the image was built from; its GHCR tag is sha-<7 chars>
-RESULTS = Path(os.environ.get("LAB_RESULTS", "/lab"))
 USER_DATA = REPO / "user_data"
 EXCHANGES = os.environ.get("ANALYZE_EXCHANGES", "binanceus coinbase").split()
 ONLY = set(os.environ.get("ANALYZE_STRATEGIES", "").split())
 WORKERS = int(os.environ.get("ANALYZE_WORKERS", "6"))
 SHARDS = int(os.environ.get("ANALYZE_SHARDS", "1"))  # pods the backtests split over (module docstring, Shards)
-SHARD = int(os.environ.get("JOB_COMPLETION_INDEX", "0"))
 JOB = os.environ.get("ANALYZE_JOB", "")  # the Job's name, shared by its shards; unset: the night's date
 # What the freqtrade processes in flight may hold together, under the pod's memory limit with room for this one.
 MEMORY_GB = float(os.environ.get("ANALYZE_MEMORY_GB", "10"))

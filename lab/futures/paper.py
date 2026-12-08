@@ -29,8 +29,9 @@ import tomllib
 from collections import Counter, namedtuple
 from pathlib import Path
 
+from lab.core.consts import CCXT_ID, SOURCE
 from lab.core.db import connect
-from lab.core.decisions import decide, funnel
+from lab.core.decisions import check, decide, funnel, quote_checks
 from lab.core.grid import variant_of, variants
 from lab.market import bps_fee
 from lab.stages import paper as stage
@@ -38,9 +39,7 @@ from lab.stages import paper as stage
 CONFIG = Path(__file__).resolve().parent / "futures.toml"
 LEAGUE = "futures"   # decisions.league
 VENUE = "futures"    # paper_accounts.venue and decisions.venue
-SOURCE = "paper"     # the fills view's source: one paper ledger
 FAMILIES = ("funding",)
-CCXT_ID = {"okx": "okx", "kucoin": "kucoinfutures"}
 
 Quote = namedtuple("Quote", "bid ask ts")
 
@@ -78,26 +77,9 @@ def league_of(cfg: dict) -> list[tuple[str, str, dict]]:
     return sorted((account_of(f, variant_of(p)), f, p) for f, grid in cfg["families"].items() for p in variants(grid))
 
 
-def check(name: str, value, threshold, ok: bool) -> dict:
-    return {"name": name, "value": value, "threshold": threshold, "pass": bool(ok)}
-
-
 def rule_of(params: dict) -> str:
     return (f"funding: short a swap whose funding rate is at least {params['threshold']:.4%}, long one at or below its "
             f"negative, close after {params['hold_hours']} h")
-
-
-def quote_checks(q: Quote | None, now: dt.datetime, cfg: dict) -> list[dict]:
-    if q is None:
-        return [check("quote fresh", None, cfg["max_quote_age_min"], False),
-                check("quote valid", None, "0 < bid <= ask", False),
-                check("spread", None, cfg["max_spread_bps"], False)]
-    age = (now - q.ts).total_seconds() / 60
-    valid = 0 < q.bid <= q.ask
-    bps = (q.ask - q.bid) / ((q.ask + q.bid) / 2) * 1e4 if valid else None
-    return [check("quote fresh", age, cfg["max_quote_age_min"], age <= cfg["max_quote_age_min"]),
-            check("quote valid", [q.bid, q.ask], "0 < bid <= ask", valid),
-            check("spread", bps, cfg["max_spread_bps"], bps is not None and bps <= cfg["max_spread_bps"])]
 
 
 def funding_paid(conn, market_id: str, side: str, notional: float, since: dt.datetime, until: dt.datetime) -> float:

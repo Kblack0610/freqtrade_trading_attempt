@@ -10,12 +10,11 @@ PredictIt dates are Eastern time without an offset.
 import datetime as dt
 import re
 from typing import Iterator
-from zoneinfo import ZoneInfo
 
+from lab.core.consts import EASTERN
 from lab.core.api import Api, num
 from lab.market import Quote, Resolution
 
-EASTERN = ZoneInfo("America/New_York")
 
 
 def _eastern(v) -> dt.datetime | None:

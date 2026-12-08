@@ -37,10 +37,11 @@ from pathlib import Path
 from typing import Iterator
 from zoneinfo import ZoneInfo
 
+from lab.core.consts import SOURCE
 from lab.inputs import calls
 from lab import inputs
 from lab.core.db import connect
-from lab.core.decisions import decide, funnel
+from lab.core.decisions import check, decide, funnel, quote_checks
 from lab.core.grid import variant_of, variants
 from lab.market import Bar, Quote, Resolution, Settled, Span, bps_fee
 from lab.stages import paper as stage
@@ -48,7 +49,6 @@ from lab.stages import paper as stage
 CONFIG = Path(__file__).resolve().parent / "stocks.toml"
 LEAGUE = "stocks"   # decisions.league
 VENUE = "alpaca"    # decisions.venue and the fills view's venue
-SOURCE = "paper"    # the fills view's source: one paper ledger
 REGISTRY = inputs.load()
 QUOTE_CHECKS = ("quote fresh", "quote valid", "spread")
 
@@ -97,10 +97,6 @@ def account_of(family: str, variant: str) -> str:
 
 def sma(closes: list[float], n: int) -> float | None:
     return sum(closes[-n:]) / n if n > 0 and len(closes) >= n else None
-
-
-def check(name: str, value, threshold, ok: bool) -> dict:
-    return {"name": name, "value": value, "threshold": threshold, "pass": bool(ok)}
 
 
 class Trend:
@@ -170,20 +166,6 @@ def league_of(cfg: dict) -> list[tuple[str, str, dict]]:
 def in_session(now: dt.datetime, session: dict) -> bool:
     local = now.astimezone(ZoneInfo(session["tz"]))
     return local.weekday() < 5 and session["open"] <= local.strftime("%H:%M") < session["close"]
-
-
-def quote_checks(q: Quote | None, now: dt.datetime, cfg: dict) -> list[dict]:
-    """Is the quote a price to trade on: fresh, a real two-sided quote, and tight enough."""
-    if q is None:
-        return [check("quote fresh", None, cfg["max_quote_age_min"], False),
-                check("quote valid", None, "0 < bid <= ask", False),
-                check("spread", None, cfg["max_spread_bps"], False)]
-    age = (now - q.ts).total_seconds() / 60
-    valid = 0 < q.bid <= q.ask
-    bps = (q.ask - q.bid) / ((q.ask + q.bid) / 2) * 1e4 if valid else None
-    return [check("quote fresh", age, cfg["max_quote_age_min"], age <= cfg["max_quote_age_min"]),
-            check("quote valid", [q.bid, q.ask], "0 < bid <= ask", valid),
-            check("spread", bps, cfg["max_spread_bps"], bps is not None and bps <= cfg["max_spread_bps"])]
 
 
 def read_inputs(ticker: str, bars: list[tuple[dt.date, float]], q: Quote | None) -> list[dict]:

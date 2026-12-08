@@ -47,10 +47,10 @@ import numpy as np
 import pandas as pd
 from psycopg.types.json import Jsonb
 
+from lab.core.consts import REPO_ROOT as REPO
 from lab.crypto import calibration, cohorts
 from lab.core.db import connect
 
-REPO = Path(__file__).resolve().parents[2]
 AVENUES = ("backtest", "bias", "walkforward", "reproduce", "confidence", "paper")
 SCHEMA = os.environ.get("FLOW_SCHEMA", "flow_matrix_scratch")
 WORK = Path(os.environ.get("FLOW_WORK") or tempfile.gettempdir()) / "flow_matrix"
@@ -188,13 +188,6 @@ def scratch_env(repo: Path, results: Path, names: list[str] | None, exchanges: d
             "WF_EXCHANGES": " ".join(exchanges["walkforward"]), "WF_STRATEGIES": only, "WF_LIMIT": "100000",
             "WF_FOLDS": "1", "WF_TRAIN_DAYS": str(TRAIN_DAYS), "WF_EPOCHS": str(EPOCHS), "WF_EPOCHS_ROI": str(EPOCHS),
             "WF_EARLY_STOP": "0", "WF_WORKERS": str(WORKERS), "WF_SHARDS": "1", "WF_JOB": "", "WF_BUDGET_S": "0"}
-
-
-def step(name: str, code: str, env: dict, report: dict) -> int:
-    t0 = time.monotonic()
-    p = subprocess.run([sys.executable, "-c", code], env=env, cwd=REPO)
-    report["stage_s"][name] = round(time.monotonic() - t0, 1)
-    return p.returncode
 
 
 def probe(spec: dict) -> dict:
@@ -403,10 +396,10 @@ def run(conn, report: dict, names: list[str] | None = None, fams: dict[str, str]
                                     [(e, p, tf, max(first, since), last, n) for e, p, tf, first, last, n in cover])
                 sc.execute("TRUNCATE calls CASCADE")  # production's seeded calls have no prices in here (calibration)
             env = scratch_env(repo, results, names, ex)
-            report["analysis_exit"] = step("analysis", f"import sys, datetime; from lab.crypto import analyze; "
-                                           f"sys.exit(analyze.main(today=datetime.date.fromisoformat('{today}')))", env, report)
-            report["walkforward_exit"] = step("walkforward", f"import sys, datetime; from lab.crypto import walkforward; "
-                                              f"sys.exit(walkforward.main(today=datetime.date.fromisoformat('{today}')))", env, report)
+            report["analysis_exit"] = calibration.step("analysis", f"import sys, datetime; from lab.crypto import analyze; "
+                                           f"sys.exit(analyze.main(today=datetime.date.fromisoformat('{today}')))", env, report, REPO)
+            report["walkforward_exit"] = calibration.step("walkforward", f"import sys, datetime; from lab.crypto import walkforward; "
+                                              f"sys.exit(walkforward.main(today=datetime.date.fromisoformat('{today}')))", env, report, REPO)
             spec = Path(d) / "probe.json"
             spec.write_text(json.dumps({"names": names, "today": str(today), "reproduce": ex["reproduce"], "paper": ex["paper"]}))
             t0 = time.monotonic()

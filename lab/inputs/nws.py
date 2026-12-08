@@ -37,13 +37,13 @@ import sys
 
 import requests
 
+from lab.core.consts import UTC
 from lab import inputs
 from lab.core.db import connect
 from lab.core.api import Api
 
 NAME = "nws_high"
 OBS, CLI = "nws_obs", "nws_cli"
-UTC = dt.timezone.utc
 RAIN_IN = 0.01  # the least a gauge reports as rain; a trace is not rain (Kalshi: "strictly greater than 0 inches" of measured rain)
 MM_IN = 25.4
 FINAL_H = 12  # a day's CLI is final by the next morning; it is read once its day ended this long ago

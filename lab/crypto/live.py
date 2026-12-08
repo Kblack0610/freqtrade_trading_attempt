@@ -16,15 +16,14 @@ import sqlite3
 import sys
 from pathlib import Path
 
+from lab.core.consts import API_PORT, USER_DATA
 from lab.money import guard
 from lab.core import readiness
 from lab.crypto import bot, suggest
 from lab.core.db import connect
 
-USER_DATA = Path(os.environ.get("FT_USER_DATA", "/repo/user_data"))
 STATE = Path(os.environ.get("LIVE_STATE", "/freqtrade/state"))
 KEYS = Path(os.environ.get("LIVE_KEYS", "/etc/trader-live/exchange.json"))
-API_PORT = 8080
 
 
 def die(msg: str) -> None:

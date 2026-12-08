@@ -45,14 +45,13 @@ import pandas as pd
 import psycopg
 from psycopg.types.json import Jsonb
 
+from lab.core.consts import REPO_ROOT as REPO, TRAIN_DAYS
 from lab.crypto import confidence, suggest
 from lab import metrics
 from lab.core.db import connect, url
 
-REPO = Path(__file__).resolve().parents[2]
 SCHEMA = os.environ.get("CALIBRATION_SCHEMA", "calibration_scratch")
 WORK = Path(os.environ.get("CALIBRATION_WORK") or tempfile.gettempdir()) / "calibration"
-TRAIN_DAYS = int(os.environ.get("WF_TRAIN_DAYS", "180"))  # the walk-forward's, which reads the same variable
 EXCHANGE = "binanceus"  # whose fees and markets the synthetic venue borrows
 PAPER = ("venues agreeing", "drift", "dry run", "not decayed")  # outside the stack: no paper bot, one venue
 STACK = "stack"
@@ -272,9 +271,9 @@ def cover(conn, spans: dict[tuple[str, str], tuple]) -> None:
                      (EXCHANGE, pair, tf, first, last, rows))
 
 
-def step(name: str, code: str, env: dict, report: dict) -> int:
+def step(name: str, code: str, env: dict, report: dict, cwd=None) -> int:
     t0 = time.monotonic()
-    p = subprocess.run([sys.executable, "-c", code], env=env)
+    p = subprocess.run([sys.executable, "-c", code], env=env, cwd=cwd)
     report.setdefault("stage_s", {})[name] = round(time.monotonic() - t0, 1)
     return p.returncode
 
