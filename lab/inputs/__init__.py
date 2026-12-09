@@ -1,6 +1,6 @@
 """The inputs registry, lab/inputs/inputs.toml, and the readings our own readers write to input_readings (migration 056).
 
-lab/crypto/taxonomy.py checks the registry against lab/crypto/families.toml: each entry's signal_source is one of [signal_sources],
+lab/core/taxonomy.py checks the registry against lab/crypto/families.toml: each entry's signal_source is one of [signal_sources],
 and every crypto strategy's `inputs` names an entry. Families declare theirs in Family.INPUTS (test_families).
 """
 

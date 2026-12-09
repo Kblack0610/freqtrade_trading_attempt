@@ -7,8 +7,8 @@ import pyarrow.parquet as pq
 import pytest
 from pyarrow import fs as pafs
 
+from lab.core import config as core_config
 from lab.core import grid
-from lab.crypto import suggest
 from lab import inputs
 from lab.events import backtest, families
 from lab.events.backtest import Lookahead, Market
@@ -20,7 +20,7 @@ from lab.market import Resolution
 UTC = dt.timezone.utc
 T0 = dt.datetime(2026, 11, 1, tzinfo=UTC)
 CFG = load_config()
-CCFG = suggest.load_config()["confidence"]
+CCFG = core_config.load_config()["confidence"]
 BASE = {"stake": 10, "max_spread": 0.05}
 
 

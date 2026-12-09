@@ -18,27 +18,23 @@ import json
 import math
 import os
 import sys
-import tomllib
 from pathlib import Path
 
 from psycopg.types.json import Jsonb
 
 from lab import metrics
-from lab.core import risk
+from lab.core import config, risk
+from lab.core.config import gate
 from lab.core.db import connect
-from lab.core.util import finite
 
 CONFIG = Path(os.environ.get("SUGGEST_CONFIG", Path(__file__).resolve().parent / "suggest.toml"))
 DECAY = "kind = 'retire' AND exchange <> ''"  # the rows lab/crypto/confidence.py owns; the others are this module's
 ROSTER_STALE = dt.timedelta(days=1)  # a bot unseen this long no longer counts toward the league
 
 
-def load_config(path: Path = CONFIG) -> dict:
-    return tomllib.loads(path.read_text())
-
-
-def gate(name: str, value, need: str, ok: bool) -> dict:
-    return {"gate": name, "value": finite(value), "need": need, "pass": bool(ok)}
+def load_all(path: Path = CONFIG) -> dict:
+    """The shared thresholds (lab/core/gates.toml) with this lane's own sections (suggest.toml) over them."""
+    return {**config.load_config(), **config.load_config(path)}
 
 
 def edge_on(series: dict, p: dict) -> bool:
@@ -294,7 +290,7 @@ def store(conn, rows: list[dict], scope: str = "NOT (" + DECAY + ")") -> dict:
 
 
 def run(conn, cfg: dict | None = None) -> dict:
-    cfg = cfg or load_config()
+    cfg = cfg or load_all()
     return store(conn, decide(load_facts(conn, cfg), cfg))
 
 

@@ -7,7 +7,7 @@ import pytest
 
 from lab.crypto import markouts, suggest
 
-CFG = suggest.load_config()["markouts"]
+CFG = suggest.load_all()["markouts"]
 FEE = 0.001
 START = pd.Timestamp("2026-10-01", tz="UTC")
 

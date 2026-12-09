@@ -1,0 +1,277 @@
+# Thresholds shared by every lane: the confidence gates, lockbox, risk and book volatility target, bankroll, live stages and the watcher.
+# lab/core/config.py reads this file. Crypto-only suggestion and research settings stay in lab/crypto/suggest.toml.
+
+[risk]
+# The realistic Sharpe is the back-test Sharpe times fit_factor (Ch3 Table 14: 0.75 out-of-sample bootstrap, 0.60 to
+# 0.70 in sample; the nightly windows are in sample), capped at achievable_sr (Ch2: about 0.40 for one asset class).
+fit_factor = 0.65
+achievable_sr = 0.40
+# Returns whose skew is below this carry the negative_skew flag (Ch2).
+skew_floor = 0.0
+# The one volatility target (Ch9 Table 25), as a fraction of current capital: kelly of the full Kelly target (the
+# realistic Sharpe, achievable_sr until the system has its own), capped, halved when the system's returns are
+# negatively skewed. lab/core/risk.py book_vol_target: 20% at 0.40. Every sleeve and the system size to it.
+kelly = 0.5
+vol_target_cap = 0.5
+
+
+[lockbox]
+# Months from this day on stay out of walk-forward, scoring and the book. A strategy that clears everything
+# else gets one look: move this date by PR, with a migration adding that look to `trials` (see README).
+start = 2026-05-01
+
+
+[preregistered]
+# Strategies lab/crypto/walkforward.py runs as written, never tuned, each fold under the parameter defaults its source
+# declares, so each is one trial (docs/pipeline.md, The real-money bar). The value is the venues it walks on besides
+# WF_EXCHANGES. BtcTrend200 is the first-trade candidate on Kraken BTC/USD (tr-8 P3).
+BtcTrend200 = ["kraken"]
+
+
+[confidence]
+# Whether a strategy has earned real money, from lab/crypto/confidence.py. Stricter than [promote], which only decides
+# who enters the dry-run league. No literature sets these numbers; each one is a judgment call.
+# Every gate here passes and the score reaches this, or the strategy is not ready.
+ready_score = 90
+# The window the whole-history gates read.
+window = "all"
+# The empirical-Bayes prior needs this many strategies with at least this many out-of-sample trades. Six gave
+# scores near 100 on the 2026-11-05 data: too few to estimate a spread, so almost nothing shrank.
+min_population = 20
+min_member_trades = 30
+# Pooled tuned walk-forward trades: detects 0.2 SD per trade at z = 3.14, Bonferroni over about 56 tests.
+min_oos_trades = 250
+# The low end of this block-bootstrap interval on out-of-sample expectancy must clear zero.
+expectancy_level = 0.95
+# The betting bar's closing-line value interval (lab/events/families.py forward_of): 90%, not expectancy_level.
+clv_level = 0.90
+# Deflated Sharpe on daily net returns, with the trial count from the register.
+min_dsr = 0.95
+# Probability of backtest overfitting on the venue. 0.5 is the convention; this is tighter on purpose.
+max_pbo = 0.25
+# Minimum backtest length (Bailey et al 2014, theorem 3.1): the out-of-sample years must reach this multiple of
+# 2 ln(N) / SR^2, N the trial register's size and SR the annualized Sharpe of those out-of-sample days. 1 is the
+# paper's bound, a necessary condition only; N counts every trial, not independent ones, so it is the stricter side.
+min_btl_ratio = 1.0
+# Longevity (docs/pipeline.md, The real-money bar): at least this many years out of sample, and the newest this many
+# months of out-of-sample returns not negative. Set by the 2026-11-30 decision.
+min_oos_years = 3
+recent_months = 12
+# Walk-forward months: at least this many, and this share of them with a positive expectancy.
+min_folds = 6
+min_folds_positive = 0.70
+# BTC trend buckets: up or down when the close is this far from its 200-day mean, flat between. Each needs
+# enough days to count, at most this many may lose, and no bucket may earn over this share of the profit.
+trend_band = 0.05
+# Volatility terciles come from the volatility seen so far; a day has no bucket before this many days of it.
+vol_min_days = 90
+min_regime_days = 30
+max_negative_regimes = 1
+max_regime_share = 0.60
+# The low end of the 90% interval on the annual return over holding the same share of BTC.
+hold_excess_lo_above = 0.0
+# The deepest any trade may go against its entry. strategies holds no stoploss to compare with, so this is flat.
+max_open_loss = 0.25
+# fee_per_trade must sit this close to twice the venue's configured fee, or the rows predate the real fees.
+fee_tolerance = 0.20
+# Out-of-sample expectancy must stay positive with only this share of the edge before fees.
+stress_gross_share = 0.5
+# Additional round-trip execution costs; every point must leave the OOS interval's low end above zero.
+slippage_sweep = [0.001, 0.002, 0.004]
+# Replay each tuned test month with these execution and parameter perturbations, without retuning.
+entry_delay_candles = 1
+parameter_nudge_fraction = 0.10
+detail_timeframe = "1m"
+# The detail replay runs in pieces this many days long, each held in the walk-forward memory budget (WF_MEMORY_GB) by
+# its own size, so a fold never holds a whole month of intrabar candles at once. Shorter pieces force-exit more trades at
+# their boundaries; the stored scenario counts them (boundary_exits).
+detail_chunk_days = 7
+# Survivorship (lab/crypto/survivorship.py): each venue here reruns the newest survivorship_folds tuned folds of every
+# strategy over the pairs it listed at each test month's start (pair_listings), delisted ones included. The gate passes
+# when at least survivorship_min_coverage of those pairs have candles over their listed part of the month, the reruns
+# hold min_member_trades, and their interval low is above zero. A venue not listed here fails as not tested: it has no
+# point-in-time universe yet (okx and kucoin follow binanceus).
+survivorship_venues = ["binanceus"]
+survivorship_folds = 12
+survivorship_min_coverage = 0.9
+# Walk-forward replays entry delay and parameter nudges only for a pair passing every gate named here (a gate or the
+# start of its label); any other pair reads them as not run. Timeframe detail runs with every fold. Left out:
+# survivorship, which reruns on its own schedule (the analysis job), and the paper gates (dry run, drift, not
+# decayed), which need a bot that has run for weeks.
+replay_after = ["bias", "costs", "out-of-sample trades", "expectancy interval low", "deflated Sharpe",
+                "overfit probability", "minimum backtest length", "months positive", "regime spread",
+                "excess over hold, low", "worst open loss", "cost stress", "slippage sweep", "timeframe detail",
+                "trades reordered, worst fall", "without its best pair", "venues agreeing", "score"]
+# Positive out of sample on this many venues, so an edge is not one venue's fee or data.
+min_venues_agreeing = 2
+# Anytime-valid paper gates (docs/anytime-gates.md, option a): confidence sequences read after every closed trade, so
+# the nightly read costs no false passes. This is the league-wide false pass rate; each live bot's sequences get
+# alpha / (bots live now), Bonferroni. Fixed before any paper result is read; no result moves it.
+anytime_alpha = 0.05
+# Drift passes when its gap sequence sits inside the expectancy interval's half width; the gap per trade is clipped
+# to +- this (a gap beyond 10 points is a mismatched exit, not a fill difference). Dry run passes when the paper expectancy sequence's low end is above zero; a trade's return is clipped
+# to these bounds (the widest stop is -0.30).
+drift_bound = 0.10
+live_return_bounds = [-0.30, 0.30]
+# The behaviour a backtest cannot give stays as a floor: this long, through a BTC fall this deep, with a real stop.
+# 90 days since the 2026-11-30 decision (docs/pipeline.md, The real-money bar); it was 30.
+min_live_days = 90
+min_live_btc_drop = 0.10
+min_live_stopouts = 1
+# Retire on decay, apart from the hard stop: a CUSUM over live trades against the out-of-sample low end alarms at
+# ln of this. If the edge is at least that low end, one false alarm takes this many live trades on average.
+decay_false_alarm_trades = 1000
+
+
+[book]
+# What a scored strategy might return, from lab/crypto/book.py. Paths resample runs of this many months.
+horizon_months = [12, 60]
+block_months = 3
+# Down this share of capital from peak: exit everything and stay stopped. The day limit is [watcher] day_loss.
+hard_stop = 0.15
+# Guesses until there is a quote: a small VPS for a fixed exit IP, and a CPA once before Stage 1.
+vps_per_month = 6.0
+cpa_once = 500.0
+# The plain alternatives on /book. Fee per side is Kraken's entry maker tier. Tax rates are guesses at a
+# middle US bracket, short and long term, until a CPA says otherwise: they are not tax advice.
+benchmark_years = [1, 3, 5]
+benchmark_fee = 0.004
+trend_days = 200
+tax_short = 0.24
+tax_long = 0.15
+# What cash earns, the hurdle under everything on /book: the 1-year Treasury near 4.4% on 2026-11-04, read from
+# secondary sources. Refresh it by hand; a projection holds it flat, which no real rate does.
+tbill_yield = 0.044
+# A stage may hold in open trades at most this fraction of Kelly computed on the one-sided lower bound of the edge at
+# this z (lab docs/risk.md section 4): quarter Kelly keeps 44% of the growth. lab/crypto/book.py kelly_ceiling.
+kelly_fraction = 0.25
+kelly_z = 1.645
+# The coins whose equal-weight daily closes give that sigma, from REGIME_EXCHANGE's 1d candles: the bots are one bet
+# (lab docs/risk.md section 2), measured on these four there.
+kelly_basket = ["BTC", "ETH", "SOL", "XRP"]
+
+
+# One bankroll across every lane that holds money (docs/pipeline.md, The real-money bar). Set by the human 2026-11-30.
+# lab/money/watcher.py enforces it: past any of these, every money account's entries stop, a bot's resting entry orders
+# are cancelled, and lab/money/guard.py refuses a start until a human clears it (README, One bankroll).
+[bankroll]
+# The most capital across crypto and event contracts together. The [live] stage's capital may not exceed it (test_guard).
+ceiling = 500.0
+# Dollars of summed profit lost since the UTC day's first pass.
+day_stop = 100.0
+# A money account unread this long breaches it, so a blind account fails closed: 15 watcher cadences, and longer
+# than any lane's mark cadence (a 5-min paper pass), so one missed read never trips it.
+blind_after_seconds = 900
+
+
+# Set by the human. Paper only: lab/crypto/league.py refuses real money whatever this says.
+[[book.stages]]
+name = "Stage 1"
+capital = 500.0
+stake = 25.0
+max_open = 3
+
+
+[[book.stages]]
+name = "Stage 2, first step"
+capital = 1000.0
+stake = 100.0
+max_open = 3
+
+
+[[book.stages]]
+name = "Stage 2, second step"
+capital = 2000.0
+stake = 200.0
+max_open = 3
+
+
+[volatility]
+# From lab/crypto/volatility.py: a day's realized variance is the sum of its squared candle log returns at this timeframe,
+# kept when it has at least this share of its candles.
+timeframe = "5m"
+min_day_share = 0.9
+# HAR's terms: log mean variance over the last 1, 7 and 30 days (crypto trades every day, so a week is 7).
+har_days = [1, 7, 30]
+# What HAR has to beat: the mean of the last this-many days, and an EWMA with this decay (RiskMetrics' 0.94).
+baseline_days = 30
+ewma_lambda = 0.94
+# HAR is refit each month on every day before it, and a month is scored only with at least this many.
+min_train_days = 365
+# HAR wins on a venue when the high end of this block-bootstrap interval on the daily QLIKE difference, HAR minus
+# baseline, is below zero against each baseline. Blocks of days, since volatility clusters.
+level = 0.95
+block_days = 10
+# A month's HAR forecast is eligible only with this many previously scored days beating both baselines.
+target_min_score_days = 90
+
+
+[live]
+# What lab/crypto/live.py would run. Nothing deploys it, and its guard is on. Stake and slots come from this stage.
+stage = "Stage 1"
+# The first trade is one rule on Kraken spot, the bank where the USDC already sits, with a stop on the exchange through an
+# outage. Binance.US has 0% maker fees but a BTC book of about $3.6M a day against Kraken's $384M (measured 2026-11-05);
+# coinbase cannot keep a stop, and okx and kucoin are research venues.
+venues = ["kraken"]
+pairs = ["BTC/USD"]
+
+
+[live.order_types]
+entry = "limit"
+exit = "limit"
+emergency_exit = "market"
+stoploss = "limit"
+stoploss_on_exchange = true
+stoploss_on_exchange_interval = 60
+
+
+[watcher]
+# One pass over every bot. A bot has no equity event, so this is a poll.
+cadence_seconds = 60
+# A bot unread this long is blind (home-config TraderWatchBotBlind, through trader_watch_unseen_limit_seconds): five
+# cadences. A paper or stock account is marked only by its league's 5-min (or slower) pass, so it gets a longer
+# limit: README metrics table, trader_watch_unseen_limit_seconds.
+unseen_after_seconds = 300
+# Equity down this share of capital since the UTC day's first reading. Alert only at Stage 0.
+day_loss = 0.03
+
+
+[mixtures]
+# lab/crypto/mixtures.py: strategies run together, fit on past walk-forward months and scored on the next. Every spec
+# scored is a `trials` row, so a bigger search raises the deflated Sharpe bar. Judgment calls, not evidence.
+# Which walk-forward return a sleeve is: tuned (hyperopt's parameters on months it never saw) or base.
+variant = "tuned"
+# The pool: the best-scored pairs on /confidence, then the rest by name, with more months than training needs.
+pool = 8
+max_sleeves = 3
+weightings = ["equal", "inverse_vol", "hrp"]
+gates = [false, true]
+# Most specs scored a run, the 1/N baseline first. The order is fixed, so a run with the same pool adds no trials.
+budget = 120
+# Months of a sleeve's out-of-sample returns before its first sized month.
+min_train_months = 2
+# The regime gate turns a sleeve on in a climate where its training mean was positive over at least this many days.
+gate_min_days = 10
+level = 0.90
+block = 10
+pbo_blocks = 8
+# Mixtures listed on /book, best interval low end first, after the baseline.
+show = 10
+
+
+[diversity]
+# lab/crypto/diversity.py: the diversity archive behind /coverage and the diverse cohort (docs/strategy-coverage.md,
+# Diversity). A cell is family x holding period x climate x venue x trade frequency; its elite is the strategy with
+# the highest low end of the Sharpe interval in `window`. The families left out are the strategies cohort's
+# skip_families (lab/crypto/cohorts.toml). Judgment calls, not evidence.
+window = "365d"
+min_trades = 30
+# Holding-period bucket edges in hours of the median trade: under 1 h, 1 h to 1 day, 1 to 7 days, over 7 days.
+hold_hours = [1, 24, 168]
+# Trade frequency is cut into this many equal-count buckets across the archive's strategies.
+freq_buckets = 3
+# Two strategies whose daily returns correlate above this are one, whatever cells they sit in.
+max_rho = 0.5
+# The strategy card's haircut: per-trade expectancy again with every win cut to this share of its size, since a
+# backtest's wins tend to shrink out of sample (tr-211 review, payoff ratio beside win rate). Judgment, not evidence.
+payoff_haircut = 0.5

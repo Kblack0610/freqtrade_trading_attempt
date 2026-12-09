@@ -40,7 +40,8 @@ import pyarrow.parquet as pq
 from psycopg.types.json import Jsonb
 from pyarrow import fs as pafs
 
-from lab.crypto import confidence, suggest
+from lab.core import config as core_config
+from lab.crypto import confidence
 from lab import metrics
 from lab.core import risk
 from lab.core.grid import variant_of
@@ -306,7 +307,7 @@ def run(conn, strategy: Strategy, venue: str, book: pd.DataFrame, start: dt.date
     """Register the trial, replay, settle, evaluate and store. start and end bound the window's days. `known` is
     the book's markets and resolutions when they are not rows of the markets table (families.line_book)."""
     cfg = cfg or load_config()
-    ccfg = ccfg or suggest.load_config()["confidence"]
+    ccfg = ccfg or core_config.load_config()["confidence"]
     bcfg, variant = cfg["backtest"], variant_of(strategy.params)
     conn.execute("INSERT INTO trials (strategy, exchange, variant) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
                  (strategy.name, venue, f"{variant}:{pd.Timestamp(start).date()}"))

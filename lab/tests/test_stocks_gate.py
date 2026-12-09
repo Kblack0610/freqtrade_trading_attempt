@@ -7,14 +7,14 @@ import numpy as np
 import pytest
 from psycopg.types.json import Jsonb
 
+from lab.core import config as core_config
 from lab.core import readiness
 from lab.core.grid import variant_of, variants
-from lab.crypto import suggest
 from lab.stocks import gate
 
 START = dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc)
 BT = {"windows": 6, "window_days": 120, "lockbox_months": 4, "pbo_blocks": 4}
-CCFG = {**suggest.load_config()["confidence"], "min_oos_trades": 100, "min_dsr": 0.0, "max_pbo": 1.0, "min_btl_ratio": 0.0,
+CCFG = {**core_config.load_config()["confidence"], "min_oos_trades": 100, "min_dsr": 0.0, "max_pbo": 1.0, "min_btl_ratio": 0.0,
         "min_folds": 4, "min_folds_positive": 0.5}
 
 

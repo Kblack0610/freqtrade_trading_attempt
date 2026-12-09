@@ -1,6 +1,6 @@
 # The inputs registry (lab/inputs/__init__.py): every input a strategy reads, by the name the decision record writes it under.
 # A family declares the inputs it reads (lab/events/families.py Family.INPUTS) and a crypto strategy lists them in
-# lab/crypto/families.toml [strategies] `inputs`; both must name an entry here (lab/crypto/taxonomy.py). Adding a data source is one
+# lab/crypto/families.toml [strategies] `inputs`; both must name an entry here (lab/core/taxonomy.py). Adding a data source is one
 # entry here, one reader writing input_readings (migration 056) and one family that reads it.
 #
 # Each entry: title; signal_source, one of lab/crypto/families.toml [signal_sources]; origin, where the value comes from

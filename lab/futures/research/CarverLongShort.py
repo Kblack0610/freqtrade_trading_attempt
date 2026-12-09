@@ -9,9 +9,9 @@ from pathlib import Path
 import pandas as pd
 from freqtrade.strategy import IStrategy
 
+from lab.core import config as core_config
 from lab import channels, forecasts
 from lab.core import risk
-from lab.crypto import suggest
 
 # The same settings as the long halves, read from the forecast family file.
 FAMILY = tomllib.loads((Path(__file__).resolve().parents[3] / "user_data" / "strategies" / "forecast" / "family.toml").read_text())
@@ -24,7 +24,7 @@ def signals(df: pd.DataFrame, spec: dict) -> pd.DataFrame:
     out = df.copy()
     f = getattr(forecasts, spec["call"])(df["close"], **spec["args"])
     out["forecast"] = f
-    out["scale"] = channels.vol_scale(df["close"], risk.book_vol_target(suggest.load_config()["risk"]), SIZING["bars_per_year"])
+    out["scale"] = channels.vol_scale(df["close"], risk.book_vol_target(core_config.load_config()["risk"]), SIZING["bars_per_year"])
     out["weight"] = 1.0 if spec.get("size") == "flat" else (f.abs() / 10.0).clip(upper=1.0)
     ready = out["scale"].notna() & f.notna() & (df["volume"] > 0)
     out["enter_long"] = ((f > 0) & ready).astype(int)

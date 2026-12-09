@@ -16,11 +16,11 @@ from pathlib import Path
 
 import pandas as pd
 
+from lab.core import config as core_config
 from lab.core.consts import UTC
 from lab import metrics
 from lab.core import readiness
 from lab.core.db import connect
-from lab.crypto import suggest
 from lab.events.families import daily_of, verdict
 from lab.futures import funding
 from lab.futures.paper import load_config
@@ -102,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
             parts.append(bust.backtest(user, conf, s))
         trades[s] = pd.concat(parts, ignore_index=True)
     with connect(autocommit=True) as conn:
-        out = gate(conn, trades, cfg, suggest.load_config()["confidence"], bust.WALLET * len(bust.BASKETS))
+        out = gate(conn, trades, cfg, core_config.load_config()["confidence"], bust.WALLET * len(bust.BASKETS))
     print(out, flush=True)
     return 0
 

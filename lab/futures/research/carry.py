@@ -19,9 +19,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from lab.core import config as core_config
 from lab import forecasts, metrics
 from lab.core import risk
-from lab.crypto import suggest
 from lab.futures.research.bust import freqtrade
 
 REPO = Path(__file__).resolve().parents[3]
@@ -53,7 +53,7 @@ BASELINES = ("spot, every coin",)
 
 
 def lockbox() -> pd.Timestamp:
-    return pd.Timestamp(suggest.load_config()["lockbox"]["start"])
+    return pd.Timestamp(core_config.load_config()["lockbox"]["start"])
 
 
 def daily_funding(rates: pd.DataFrame) -> pd.DataFrame:

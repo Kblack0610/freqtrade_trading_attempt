@@ -1126,11 +1126,11 @@ def derive(conn) -> dict:
     # a generator: overlay series outnumber as-is ones as the grid fills in, so their days are never held as dicts
     overlay_daily = ({"strategy": s, "exchange": e, "overlay": o, **r} for (s, e, o), d in overlay_series.items()
                      for r in d.to_dict("records"))
-    deflate(windows + overlaid, suggest.load_config())
+    deflate(windows + overlaid, suggest.load_all())
     estimates = estimate_rows(series)
-    bench = book.benchmark_rows(close, daily_close("ETH"), suggest.load_config())
-    corr, reg, overfit = correlation_rows(series, league), regime_rows(close, suggest.load_config()), overfit_rows(series)
-    members, venues = cluster_rows(series, close, suggest.load_config()["diversity"]["max_rho"])
+    bench = book.benchmark_rows(close, daily_close("ETH"), suggest.load_all())
+    corr, reg, overfit = correlation_rows(series, league), regime_rows(close, suggest.load_all()), overfit_rows(series)
+    members, venues = cluster_rows(series, close, suggest.load_all()["diversity"]["max_rho"])
     with conn.transaction():
         conn.execute("TRUNCATE strategy_daily, overlay_daily, strategy_windows, overlay_windows, estimates, correlations, regimes, overfit,"
                      " benchmarks, residual_clusters, residual_venues")
@@ -1290,7 +1290,7 @@ def main(runner: Runner | None = None, today: dt.date | None = None) -> int:
             summary["bias_failed"] = conn.execute("SELECT count(*) FROM bias_checks WHERE has_bias IS NULL").fetchone()[0]
             summary.update(derive(conn))
             lap("derive")
-            cfg = suggest.load_config()
+            cfg = suggest.load_all()
             summary.update(volatility.run(conn, vol_files(first, cfg["volatility"]["timeframe"]), cfg))
             lap("volatility")
             summary.update(markouts.run(conn, RESULTS / "data", USER_DATA / "exchanges", cfg["markouts"]))

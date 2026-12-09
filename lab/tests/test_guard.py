@@ -1,7 +1,7 @@
 import pytest
 
+from lab.core import config as core_config
 from lab.money import guard
-from lab.crypto import suggest
 from lab.money.broker import AlpacaPaper
 from lab.events.kalshi_trade import KalshiDemo
 from lab.events.manifold_trade import ManifoldBets
@@ -36,7 +36,7 @@ def test_each_generic_check(monkeypatch, venue, stake, slots, ready, stopped, wa
     ("kraken", 26.0, "stake_amount"),
 ])
 def test_the_shipped_bar_refuses_what_the_2026_11_30_decision_left_out(monkeypatch, venue, stake, want):
-    cfg = suggest.load_config()
+    cfg = core_config.load_config()
     stage = guard.stage_of(cfg["live"], cfg["book"])
     monkeypatch.setattr(guard, "GUARD_LIFTED", True)
     assert guard.refusals("kraken", 25.0, 3, cfg["live"], stage, True, None) == []
@@ -45,7 +45,7 @@ def test_the_shipped_bar_refuses_what_the_2026_11_30_decision_left_out(monkeypat
 
 
 def test_the_bar_is_one_pair_on_one_venue_and_one_ceiling():
-    cfg = suggest.load_config()
+    cfg = core_config.load_config()
     assert (cfg["live"]["venues"], cfg["live"]["pairs"]) == (["kraken"], ["BTC/USD"])
     c = cfg["confidence"]
     assert (c["min_live_days"], c["min_oos_years"], c["recent_months"]) == (90, 3, 12)
@@ -54,7 +54,7 @@ def test_the_bar_is_one_pair_on_one_venue_and_one_ceiling():
 
 
 def test_the_live_stage_names_its_row_of_book_stages():
-    cfg = suggest.load_config()
+    cfg = core_config.load_config()
     assert guard.stage_of(cfg["live"], cfg["book"])["name"] == cfg["live"]["stage"]
 
 

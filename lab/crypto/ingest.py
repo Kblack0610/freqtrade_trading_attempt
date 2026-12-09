@@ -14,25 +14,19 @@ others carry on. Each run then thins old snapshots, see prune_snapshots.
 Exits 1 if any bot says it is not dry run, so the CronJob fails loudly.
 """
 
-import base64
 import datetime as dt
-import json
-import os
 import sys
 import urllib.parse
-import urllib.request
-from typing import Callable
 
 from psycopg.types.json import Jsonb
 
+from lab.core.api import Fetch, http_fetch
 from lab.core.consts import ROSTER
 from lab.core.db import connect
-from lab.entry_inputs import KEY as ENTRY_INPUTS
-from lab.crypto.league import roster_rows, Row
+from lab.core.roster import roster_rows, Row
 from lab.core.util import utc
+from lab.entry_inputs import KEY as ENTRY_INPUTS
 
-# Pod N of the StatefulSet answers at <set>-N.<service>; both names default to freqtrade-league.
-HOST_FMT = os.environ.get("LEAGUE_HOST_FMT", "freqtrade-league-{i}.freqtrade-league:8080")
 # Trades per /trades call. A run reads only the few that closed lately, and each read allocates in the bot (tr-551),
 # so a page is small; a bot's first run pages through its whole history once.
 PAGE = 50
@@ -45,17 +39,6 @@ LEAGUE = "crypto"  # decisions.league
 # It is also how far before the newest stored close each run re-reads /trades (read_back_to): raising it raises
 # every run's read, and the bot memory each read costs.
 TRACE_CLOSED_HOURS = 6
-
-Fetch = Callable[..., object]
-
-
-def http_fetch(i: int, path: str, method: str = "GET") -> object:
-    user = os.environ.get("FT_API_USERNAME", "freqtrader")
-    auth = base64.b64encode(f"{user}:{os.environ.get('FT_API_PASSWORD', '')}".encode()).decode()
-    req = urllib.request.Request(f"http://{HOST_FMT.format(i=i)}/api/v1/{path}",
-                                 headers={"Authorization": f"Basic {auth}"}, method=method)
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        return json.load(resp)
 
 
 def closed_at(t: dict):

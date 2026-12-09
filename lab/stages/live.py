@@ -10,9 +10,9 @@ strategy at ready on that venue (lab/core/readiness.py) and the bankroll kill sw
 toward max_open once it fills, since Orders lists no resting orders: a caller places one order at a time.
 """
 
+from lab.core import config as core_config
 from lab.money import guard
 from lab.core import readiness
-from lab.crypto import suggest
 from lab.market import Orders
 
 
@@ -24,7 +24,7 @@ def refusals(client: Orders, conn, market: str, strategy: str, ticker: str, stak
              config: dict | None = None) -> list[str]:
     """Why this order may not go out, empty when it may. The reasons that need no read come first, so a locked guard
     never reaches the client or the database; then it reads the client's positions and the database, never writes."""
-    config = config or suggest.load_config()
+    config = config or core_config.load_config()
     live = config["live"]
     stage = guard.stage_of(live, config["book"])
     first = guard.refusals(client.venue, stake, 1, live, stage, True, None)

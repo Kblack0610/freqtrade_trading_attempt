@@ -17,10 +17,15 @@ attempt, so a signature over a timestamp is fresh on each retry; body may be a c
 before headers, so a nonce in the body (Kraken) is fresh on each retry.
 """
 
+import base64
 import datetime as dt
 import email.utils
+import json
+import os
 import threading
 import time
+import urllib.request
+from typing import Callable
 from urllib.parse import urlparse
 
 import requests
@@ -150,3 +155,18 @@ class Api:
         r = self.request("GET", path, params or {}, label=label)
         r.raise_for_status()
         return r.json()
+
+
+# Pod N of the StatefulSet answers at <set>-N.<service>; both names default to freqtrade-league.
+HOST_FMT = os.environ.get("LEAGUE_HOST_FMT", "freqtrade-league-{i}.freqtrade-league:8080")
+
+Fetch = Callable[..., object]
+
+
+def http_fetch(i: int, path: str, method: str = "GET") -> object:
+    user = os.environ.get("FT_API_USERNAME", "freqtrader")
+    auth = base64.b64encode(f"{user}:{os.environ.get('FT_API_PASSWORD', '')}".encode()).decode()
+    req = urllib.request.Request(f"http://{HOST_FMT.format(i=i)}/api/v1/{path}",
+                                 headers={"Authorization": f"Basic {auth}"}, method=method)
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        return json.load(resp)

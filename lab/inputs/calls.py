@@ -32,7 +32,7 @@ import requests
 
 from lab.money import broker
 from lab import metrics
-from lab.crypto import taxonomy
+from lab.core import taxonomy
 from lab.core.db import connect
 from lab.market import bps_fee
 

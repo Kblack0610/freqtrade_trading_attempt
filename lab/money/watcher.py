@@ -39,12 +39,13 @@ from psycopg.rows import dict_row
 
 from lab.money import guard
 from lab.core.db import connect
-from lab.crypto.ingest import Fetch, http_fetch, ROSTER
-from lab.crypto.league import roster_rows
+from lab.core.api import Fetch, http_fetch
+from lab.core.consts import ROSTER
+from lab.core.roster import roster_rows
 from lab.events import paper_venues
 from lab.futures.paper import VENUE as FUTURES_VENUE
 from lab.stocks.paper import VENUE as STOCK_VENUE
-from lab.crypto.suggest import load_config
+from lab.core.config import load_config
 
 UPSERT = """
 INSERT INTO watch (bot, checked_at, seen_at, error, dry_run, state, capital, equity, day, day_open,

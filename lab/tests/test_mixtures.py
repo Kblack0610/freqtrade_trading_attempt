@@ -4,9 +4,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from lab.crypto import confidence, mixtures, scorecard, suggest
+from lab.core import config as core_config
+from lab.crypto import confidence, mixtures, scorecard
 
-CFG = suggest.load_config()
+CFG = core_config.load_config()
 C = CFG["mixtures"]
 
 

@@ -8,8 +8,9 @@ from freqtrade import exchange as venues
 from freqtrade.configuration import Configuration
 from freqtrade.configuration.config_validation import validate_config_consistency, validate_config_schema
 
+from lab.core import config as core_config
 from lab.money import guard
-from lab.crypto import league, live, suggest
+from lab.crypto import league, live
 
 USER_DATA = Path(__file__).resolve().parents[2] / "user_data"
 API = {"username": "u", "password": "p", "jwt_secret_key": "j" * 32, "ws_token": "w"}
@@ -19,7 +20,7 @@ ENV = {"LIVE_BOT": "live-1", "LIVE_STRATEGY": "Strat", "LIVE_EXCHANGE": "kraken"
 
 @pytest.fixture
 def cfg():
-    return suggest.load_config()
+    return core_config.load_config()
 
 
 @pytest.fixture

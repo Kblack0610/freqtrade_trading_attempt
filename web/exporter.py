@@ -17,7 +17,7 @@ from lab.futures import paper as futures
 from lab.stocks import paper as stocks
 from lab.core.db import connect
 from lab.events import paper_venues, quiet_limits, sweep_ages
-from lab.crypto.suggest import load_config
+from lab.core.config import load_config
 
 RUN_KINDS = ("analysis", "walkforward", "reproduce", "calibration")
 

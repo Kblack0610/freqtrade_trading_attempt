@@ -83,7 +83,7 @@ def build(close: pd.Series, spans: dict, daily: dict, cfg: dict, capital: dict |
 
 
 def run(conn, cfg: dict | None = None) -> dict:
-    cfg = cfg or suggest.load_config()
+    cfg = cfg or suggest.load_all()
     regimes = conn.execute("SELECT day, btc_close FROM regimes ORDER BY day").fetchall()
     close = pd.Series([r[1] for r in regimes], index=pd.to_datetime([r[0] for r in regimes]), dtype=float)
     box = (cfg["lockbox"]["start"],)

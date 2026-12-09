@@ -7,7 +7,8 @@ from freqtrade.configuration import Configuration
 
 from lab.crypto import league, variants
 from lab.core.grid import variant_of
-from lab.crypto.league import Row
+from lab.core import roster
+from lab.core.roster import Row
 
 TOML = "[overlays.slots]\nmax_open_trades = [5]\n[overlays.majors]\npairs = [2]\n"
 SLOTS5 = variant_of({"max_open_trades": 5})[:8]
@@ -37,7 +38,7 @@ def pod(tmp_path, monkeypatch):
 
 def test_a_three_column_row_is_the_league_on_its_own_settings(tmp_path):
     (tmp_path / "r.tsv").write_text("# c\n\nk-s kraken S\nk-a kraken S aggressive " + SLOTS5 + "\nk-b kraken S league base\n")
-    assert league.roster_rows(tmp_path / "r.tsv") == [Row("k-s", "kraken", "S", "league", ""),
+    assert roster.roster_rows(tmp_path / "r.tsv") == [Row("k-s", "kraken", "S", "league", ""),
                                                       Row("k-a", "kraken", "S", "aggressive", SLOTS5),
                                                       Row("k-b", "kraken", "S", "league", "")]
 
@@ -48,7 +49,7 @@ def test_a_three_column_row_is_the_league_on_its_own_settings(tmp_path):
 def test_a_row_of_another_width_is_refused(tmp_path, line, capsys):
     (tmp_path / "r.tsv").write_text(line + "\n")
     with pytest.raises(SystemExit):
-        league.roster_rows(tmp_path / "r.tsv")
+        roster.roster_rows(tmp_path / "r.tsv")
     assert "want 'name exchange strategy [cohort overlay] [ws=off]'" in capsys.readouterr().err
 
 
@@ -56,7 +57,7 @@ def test_ws_off_preserves_roster_order_and_metadata(tmp_path):
     roster = tmp_path / "r.tsv"
     roster.write_text("# comment\n\nk-s kraken S ws=off\nk-a kraken S aggressive " + SLOTS5 +
                       " ws=off\nk-b kraken S league base ws=off\nk-c kraken S\n")
-    assert league.roster_rows(roster) == [Row("k-s", "kraken", "S", ws_off=True),
+    assert roster.roster_rows(roster) == [Row("k-s", "kraken", "S", ws_off=True),
                                         Row("k-a", "kraken", "S", "aggressive", SLOTS5, True),
                                         Row("k-b", "kraken", "S", ws_off=True),
                                         Row("k-c", "kraken", "S")]
