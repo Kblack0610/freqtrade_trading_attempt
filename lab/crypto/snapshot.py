@@ -13,6 +13,12 @@ fetch [exchange ...] (in each lab pod, before its job): downloads the latest man
 its whitelist and informative pairs (backfill.read_pairs): the listings' universe stays on the PVC, where
 lab/crypto/survivorship.py reads it, and off the walk-forward pods' disk.
 
+Every fetch read and download retries a transient object-store error (a 503, a throttle, a dropped connection,
+a blob whose sha256 does not match: transient()) after each of RETRY_WAITS_S, jittered so shards that failed together
+do not retry together, past the SDK's own 3 quick attempts. publish does not retry: its next run is the retry. A CI pod preempts a walk-forward shard on the CI hosts, and
+each replacement pod fetches the whole snapshot again, so a short MinIO blip failed every index at once on
+2026-12-09 (tr-632). A missing key or a denied read is no blip and raises at once.
+
 The cache keys are unchanged: walk-forward and analysis still digest the candles they read (analyze.candle_digests),
 and the copy is byte for byte, so a fold run from the snapshot keys the same as one run on the PVC.
 """
@@ -21,7 +27,10 @@ import datetime as dt
 import hashlib
 import json
 import os
+import random
+import re
 import sys
+import time
 from pathlib import Path
 
 from freqtrade.misc import pair_to_filename
@@ -33,6 +42,10 @@ from lab.core.util import s3_from_env
 ROOT = os.environ.get("SNAPSHOT_ROOT", "trader-markets/candles")  # bucket/prefix
 KEEP = int(os.environ.get("SNAPSHOT_KEEP", "2"))  # the one a running job may still read, and the new one
 CHUNK = 8 << 20
+RETRY_WAITS_S = (5, 10, 20, 40, 60)  # about 2 min 15 s in all, then the error stands
+# AWS SDK error names pyarrow puts in an OSError's message, and any 5xx it reports by status alone
+TRANSIENT = re.compile(r"AWS Error (SERVICE_UNAVAILABLE|SLOW_DOWN|THROTTLING|REQUEST_TIMEOUT|NETWORK_CONNECTION"
+                       r"|INTERNAL_FAILURE)|HTTP status (5\d\d|429)")
 
 
 def sha256_file(path: Path) -> str:
@@ -52,6 +65,25 @@ def digest(manifest: dict[str, str]) -> str:
     return hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
 
 
+def transient(e: OSError) -> bool:
+    if isinstance(e, FileNotFoundError):
+        return False
+    return isinstance(e, (ConnectionError, TimeoutError)) or bool(TRANSIENT.search(str(e)))
+
+
+def retrying(what: str, call, sleep=time.sleep):
+    """call(), again after each RETRY_WAITS_S wait (times 0.5 to 1.5) while it raises a transient object-store error."""
+    for n, wait in enumerate((*RETRY_WAITS_S, None), 1):
+        try:
+            return call()
+        except OSError as e:
+            if wait is None or not transient(e):
+                raise
+            wait = round(wait * random.uniform(0.5, 1.5), 1)
+            print(f"snapshot: {what}: retry {n}/{len(RETRY_WAITS_S)} in {wait}s: {e}", file=sys.stderr, flush=True)
+            sleep(wait)
+
+
 def _names(fs: pafs.FileSystem, base: str) -> list[pafs.FileInfo]:
     return [i for i in fs.get_file_info(pafs.FileSelector(base, allow_not_found=True))
             if i.type == pafs.FileType.File]
@@ -62,9 +94,22 @@ def _write(fs: pafs.FileSystem, path: str, data: bytes) -> None:
         out.write(data)
 
 
-def _read(fs: pafs.FileSystem, path: str) -> bytes:
-    with fs.open_input_stream(path) as f:
-        return f.read()
+def _read(fs: pafs.FileSystem, path: str, sleep=time.sleep) -> bytes:
+    def read():
+        with fs.open_input_stream(path) as f:
+            return f.read()
+    return retrying(path, read, sleep)
+
+
+def _download(fs: pafs.FileSystem, path: str, part: Path, sha: str, sleep=time.sleep) -> None:
+    """Copies path to part, whole, and checks it against sha: a retry after a blip mid-file starts the file over."""
+    def copy():
+        with fs.open_input_stream(path) as src, part.open("wb") as out:
+            while b := src.read(CHUNK):
+                out.write(b)
+        if sha256_file(part) != sha:
+            raise ConnectionError(f"{path}: the copy's sha256 does not match, a short read")
+    retrying(path, copy, sleep)
 
 
 def publish(fs: pafs.FileSystem, root: str = ROOT, data: Path | None = None, keep: int = KEEP) -> dict:
@@ -112,10 +157,10 @@ def wanted(name: str, exchanges: list[str], stems: dict[str, set[str]]) -> bool:
 
 
 def fetch(fs: pafs.FileSystem, exchanges: list[str], root: str = ROOT, data: Path | None = None,
-          pairs: dict[str, set[str]] | None = None) -> dict:
+          pairs: dict[str, set[str]] | None = None, sleep=time.sleep) -> dict:
     data = data or RESULTS / "data"
-    d = _read(fs, f"{root}/latest").decode().strip()
-    files = json.loads(_read(fs, f"{root}/manifests/{d}.json"))["files"]
+    d = _read(fs, f"{root}/latest", sleep).decode().strip()
+    files = json.loads(_read(fs, f"{root}/manifests/{d}.json", sleep))["files"]
     stems = {ex: {pair_to_filename(p) for p in ps} for ex, ps in (pairs or {}).items()}
     want = {n: sha for n, sha in files.items() if wanted(n, exchanges, stems)}
     for name, sha in want.items():
@@ -124,9 +169,7 @@ def fetch(fs: pafs.FileSystem, exchanges: list[str], root: str = ROOT, data: Pat
         if dest.exists() and sha256_file(dest) == sha:
             continue
         part = dest.with_name(dest.name + ".part")
-        with fs.open_input_stream(f"{root}/blobs/{sha}") as src, part.open("wb") as out:
-            while b := src.read(CHUNK):
-                out.write(b)
+        _download(fs, f"{root}/blobs/{sha}", part, sha, sleep)
         part.replace(dest)
     return {"digest": d, "files": len(want)}
 
