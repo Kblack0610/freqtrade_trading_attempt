@@ -4,7 +4,7 @@
 Candidates, lookahead-clean, loadable and in this image, up to WF_LIMIT: the pre-registered strategies, the league's strategies, then the open promote and
 watch suggestions, then the best 365-day expectancy low end on each venue in turn. Each runs on every venue in
 WF_EXCHANGES whose candles for its timeframe are fully backfilled (coinbase is left out: its 2.4% round trip
-leaves nothing to tune). A strategy the `strategies` table still lists but whose file this image no longer has (deleted
+leaves nothing to tune). A strategy past the pre-registered ones that the `strategies` table still lists but whose file this image no longer has (deleted
 since the analysis job last synced the table, which it does after this job) is skipped, not run as a failure that
 would overwrite its stored folds. For every whole calendar month before the lockbox whose WF_TRAIN_DAYS training span starts on
 or after the venue's first candle, or only the last WF_FOLDS of them when that is set (a trade the backtest force-closes
@@ -357,9 +357,10 @@ def best_so_far(userdir: Path, strategy: str, params_file: Path) -> tuple[int, b
     return epochs, True
 
 
-def candidates(conn, has=lambda file: True) -> list[dict]:
+def candidates(conn, has) -> list[dict]:
     """The pre-registered strategies, then league strategies, then promote and watch suggestions by score, then each
-    venue's best 365-day expectancy low end, one venue after another; loadable, lookahead-clean and has(file)."""
+    venue's best 365-day expectancy low end, one venue after another; loadable, lookahead-clean and, past the
+    pre-registered ones, has(file). A pre-registered strategy with no file still runs, so its folds fail loudly."""
     fixed = conn.execute("""
         SELECT s.name, s.file, s.file_hash, s.timeframe FROM strategies s
         WHERE s.name = ANY(%s) AND s.load_error IS NULL
@@ -385,9 +386,10 @@ def candidates(conn, has=lambda file: True) -> list[dict]:
           AND NOT EXISTS (SELECT 1 FROM bias_checks c WHERE c.strategy = s.name AND c.kind = 'lookahead' AND c.has_bias)
         GROUP BY 1, 2, 3, 4 ORDER BY 5, 6 DESC NULLS LAST, 7 NULLS LAST, 8 DESC NULLS LAST, 1""",
         (EXCHANGES,)).fetchall()
+    pre = {x[0] for x in fixed}
     out = [{"name": n, "file": f, "file_hash": h, "timeframe": tf}
-           for n, f, h, tf, *_ in [*fixed, *(r for r in rows if r[0] not in {x[0] for x in fixed})]
-           if (not ONLY or n in ONLY) and has(f)]
+           for n, f, h, tf, *_ in [*fixed, *(r for r in rows if r[0] not in pre)]
+           if (not ONLY or n in ONLY) and (n in pre or has(f))]
     return out[:LIMIT]
 
 
@@ -493,13 +495,13 @@ def run_folds(conn, runner: Runner, today: dt.date, report: dict, stop_at: float
     LONE_FAILURES among several folds are tolerated, per shard. stop_at: deadline()."""
     found = candidates(conn, runner.has)
     todo, cached, skipped = plan(conn, found, analyze.coverage(conn), today, runner.version())
+    gone = SHARD == 0 and sum(not runner.has(f) for f, in conn.execute("SELECT file FROM strategies WHERE load_error IS NULL"))
+    if gone:  # one shard says it, as the shards' skipped lists are merged
+        skipped.insert(0, f"{gone} strategies the table lists have no file in this image, left out until analysis prunes them")
     report.update(candidates=[s["name"] for s in found], folds_run=len(todo), folds_cached=cached,
                   skipped=skipped[:100])
     print(f"walkforward: shard {SHARD + 1}/{SHARDS}: {len(found)} candidates on {' '.join(EXCHANGES)}, {len(todo)} folds "
           f"to run, {cached} cached, {len(skipped)} skipped, {WORKERS} workers", flush=True)
-    gone = sum(not runner.has(f) for f, in conn.execute("SELECT file FROM strategies"))
-    if gone:
-        print(f"walkforward: {gone} strategies in the table have no file in this image, left out", flush=True)
     failed, done, failures = 0, 0, []
     budget = analyze.Budget(MEMORY_GB)
     left = 0
@@ -569,7 +571,7 @@ ORDER BY w.fold_start DESC, w.strategy, w.exchange
 """
 
 
-def replay_plan(conn, pairs: set[tuple], ft_version: str) -> list[dict]:
+def replay_plan(conn, pairs: set[tuple], ft_version: str, has) -> list[dict]:
     """This shard's stored folds of pairs whose delay and nudge scenarios are missing: tuned, cache key current
     (a stale fold reruns in run_folds first), settings current. A fold with every scenario stored, failed or not,
     is done: an error is evidence, as in robustness.run."""
@@ -579,7 +581,7 @@ def replay_plan(conn, pairs: set[tuple], ft_version: str) -> list[dict]:
     out = []
     for (name, ex, train_start, fold_start, test_end, key, params, stored, file, file_hash,
          timeframe) in conn.execute(REPLAYS, (suggest.load_all()["lockbox"]["start"],)):
-        if ((name, ex) not in pairs or ex not in venues(name) or (ONLY and name not in ONLY)
+        if ((name, ex) not in pairs or not has(file) or ex not in venues(name) or (ONLY and name not in ONLY)
                 or analyze.shard_of(name, ex, SHARDS) != SHARD or stored.get("_settings") != settings
                 or set(robustness.plan(c, params, REPLAY_KINDS)) <= set(stored)):
             continue
@@ -600,8 +602,7 @@ def replay_folds(conn, runner: Runner, report: dict, stop_at: float | None = Non
     confidence gates pass (confidence.cleared_pairs), merged into each fold's stored robustness beside its detail
     scenario and _settings. It shares run_folds' deadline, so during a fold backlog the replays wait for it to drain,
     as a verdict does. False when replay runners raised more than run_folds tolerates; such a fold retries next run."""
-    todo = [t for t in replay_plan(conn, confidence.cleared_pairs(conn, suggest.load_all()), runner.version())
-            if runner.has(t["file"])]
+    todo = replay_plan(conn, confidence.cleared_pairs(conn, suggest.load_all()), runner.version(), runner.has)
     print(f"walkforward: shard {SHARD + 1}/{SHARDS}: {len(todo)} folds to replay for delay and nudges", flush=True)
     budget = analyze.Budget(MEMORY_GB)
     failures, done, left = [], 0, 0

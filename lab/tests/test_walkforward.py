@@ -209,7 +209,7 @@ def test_folds_are_the_last_whole_months_oldest_first():
 
 
 def test_candidates_are_the_league_then_promote_then_watch_and_skip_biased_or_broken(wlab):
-    assert [c["name"] for c in wf.candidates(wlab)] == ["Live", "Promising", "Watched"]
+    assert [c["name"] for c in wf.candidates(wlab, FakeRunner().has)] == ["Live", "Promising", "Watched"]
 
 
 def test_then_each_venues_best_year_in_turn_up_to_the_limit(wlab, monkeypatch):
@@ -220,9 +220,9 @@ def test_then_each_venues_best_year_in_turn_up_to_the_limit(wlab, monkeypatch):
                          ("Leaky", "okx", 0.009), ("Coin1", "coinbase", 0.05), ("Live", "binanceus", 0.004)):
         wlab.execute("INSERT INTO strategy_windows (strategy, exchange, win, days, trades, expectancy_lo) "
                      "VALUES (%s, %s, '365d', 365, 100, %s)", (name, ex, lo))
-    assert [c["name"] for c in wf.candidates(wlab)] == ["Live", "Promising", "Watched", "Okx1", "Bus1", "Okx2"]
+    assert [c["name"] for c in wf.candidates(wlab, FakeRunner().has)] == ["Live", "Promising", "Watched", "Okx1", "Bus1", "Okx2"]
     monkeypatch.setattr(wf, "LIMIT", 4)
-    assert [c["name"] for c in wf.candidates(wlab)] == ["Live", "Promising", "Watched", "Okx1"]
+    assert [c["name"] for c in wf.candidates(wlab, FakeRunner().has)] == ["Live", "Promising", "Watched", "Okx1"]
 
 
 def test_every_backfilled_venue_gets_its_own_folds(wlab, monkeypatch):
@@ -302,7 +302,7 @@ def test_a_strategy_whose_file_left_the_image_is_neither_run_nor_overwritten(wla
     assert wf.main(runner, TODAY) == 0
     assert {c[0] for c in runner.calls} == {"Promising"}, "the deleted file frees its place under WF_LIMIT"
     raw = wlab.execute("SELECT raw FROM runs WHERE kind = 'walkforward' ORDER BY id DESC LIMIT 1").fetchone()[0]
-    assert raw["candidates"] == ["Promising"]
+    assert raw["candidates"] == ["Promising"] and raw["skipped"][0].startswith("1 strategies the table lists have no file")
     assert wlab.execute("SELECT count(*) FILTER (WHERE ok), count(*) FROM walkforward WHERE strategy = 'Live'").fetchone() == (3, 3)
 
 
@@ -933,14 +933,16 @@ def test_a_preregistered_strategy_is_a_candidate_first_and_walks_on_its_own_venu
     monkeypatch.setattr(wf.suggest, "load_all", lambda: box)
     monkeypatch.setattr(wf, "LIMIT", 2)
     wlab.execute("INSERT INTO strategies (name, file, file_hash, timeframe) VALUES ('Pre', 'p.py', 'Pre-1', '5m')")
-    assert [c["name"] for c in wf.candidates(wlab)] == ["Pre", "Live"], "no bot, suggestion or backtest rank needed"
+    assert [c["name"] for c in wf.candidates(wlab, FakeRunner().has)] == ["Pre", "Live"], "no bot, suggestion or backtest rank needed"
+    gone = FakeRunner(gone={"p.py", "user_data/strategies/Live.py"}).has
+    assert [c["name"] for c in wf.candidates(wlab, gone)] == ["Pre", "Promising"], "a pre-registered file is never skipped"
     assert wf.venues("Pre") == ["binanceus", "kraken"] and wf.venues("Live") == ["binanceus"]
     backfilled(wlab, "kraken", "2019-09-01")
     runner = FakeRunner()
     assert wf.main(runner, TODAY) == 0
     assert sorted({(c[0], c[3]) for c in runner.calls}) == [("Live", "binanceus"), ("Pre", "binanceus"), ("Pre", "kraken")]
     wlab.execute("INSERT INTO bias_checks (strategy, kind, file_hash, has_bias) VALUES ('Pre', 'lookahead', 'Pre-1', true)")
-    assert [c["name"] for c in wf.candidates(wlab)] == ["Live", "Promising"], "a biased one is still left out"
+    assert [c["name"] for c in wf.candidates(wlab, FakeRunner().has)] == ["Live", "Promising"], "a biased one is still left out"
 
 
 def test_an_expanding_window_trains_every_fold_from_the_first_candle():
