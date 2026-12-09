@@ -135,7 +135,7 @@ def test_one_universe_end_to_end(conn, tmp_path, monkeypatch):
     monkeypatch.setattr(calibration, "SCHEMA", "calibration_test")
     cfg = suggest.load_all()
     cfg["calibration"] = {**C, "oos_months": [1, 2], "edges": [0.04], "per_edge": 1, "nulls": 1}
-    monkeypatch.setattr(suggest, "load_config", lambda path=suggest.CONFIG: cfg)
+    monkeypatch.setattr(suggest, "load_all", lambda path=suggest.CONFIG: cfg)
     assert calibration.main(dt.date(2026, 11, 12)) == 0
     assert conn.execute("SELECT count(*) FROM calibration_test.calls").fetchone()[0] == 0  # production's ledger stays out
     raw, ok = conn.execute("SELECT raw, ok FROM runs WHERE kind = 'calibration'").fetchone()

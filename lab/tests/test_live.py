@@ -60,7 +60,7 @@ def test_a_stopped_bankroll_refuses_a_start(tmp_path, cfg, stage, lifted):
 def test_main_refuses_before_it_reads_anything(monkeypatch, capsys):
     for k, v in ENV.items():
         monkeypatch.setenv(k, v)
-    monkeypatch.setattr(live.suggest, "load_config", lambda: pytest.fail("read config"))
+    monkeypatch.setattr(live.core_config, "load_config", lambda: pytest.fail("read config"))
     monkeypatch.setattr(live, "connect", lambda: pytest.fail("opened the database"))
     monkeypatch.setattr(live.os, "execvp", lambda *a: pytest.fail("started freqtrade"))
     with pytest.raises(SystemExit) as e:
