@@ -36,7 +36,7 @@ from lab.inputs import call_rules
 from lab.inputs import calls as calls_lab
 from lab.core import db, readiness
 from lab.core import taxonomy
-from lab.crypto import diversity, suggest, universe
+from lab.crypto import diversity, suggest, universe, variations
 from lab.crypto import tiers as tiers_lab
 from lab import metrics
 from lab.money import leagues as league_rows
@@ -180,6 +180,22 @@ SELECT coalesce(r.trend, 'any') AS trend, coalesce(r.vol_bucket, 'any') AS vol, 
 FROM strategy_daily d JOIN regimes r USING (day)
 WHERE d.strategy = %s AND d.exchange = %s AND r.trend IS NOT NULL
 GROUP BY GROUPING SETS ((r.trend), (r.vol_bucket)) ORDER BY 1, array_position(ARRAY['low', 'mid', 'high', 'any'], coalesce(r.vol_bucket, 'any'))
+"""
+# /calendar: per day, the BTC climate label, the system's return and each EWMAC variation's would-have return. A day
+# with no row stays NULL, so the page shows it missing, never as a flat day.
+CALENDAR_VENUES = """
+SELECT exchange, min(day) AS first, max(day) AS last
+FROM (SELECT exchange, day FROM variation_daily UNION ALL SELECT exchange, day FROM strategy_daily WHERE strategy = %s) d
+GROUP BY exchange ORDER BY exchange
+"""
+CALENDAR = """
+SELECT g.day::date AS day, r.trend, r.vol_bucket, s.ret AS system, v.rets
+FROM generate_series(%(first)s::date, %(last)s::date, interval '1 day') g(day)
+LEFT JOIN regimes r ON r.day = g.day::date
+LEFT JOIN strategy_daily s ON s.day = g.day::date AND s.strategy = %(system)s AND s.exchange = %(exchange)s
+LEFT JOIN (SELECT day, jsonb_object_agg(variation, ret) AS rets FROM variation_daily
+           WHERE exchange = %(exchange)s AND day BETWEEN %(first)s AND %(last)s GROUP BY day) v ON v.day = g.day::date
+ORDER BY g.day
 """
 
 # Event-contract markets (lab/events): the recorder's health per venue, the history backfill, cross-venue links,
@@ -1262,3 +1278,38 @@ def avenues(request: Request):
                                             link[2]) if link else None})
         avenues.append({"cells": row, "evidence": evidence})
     return page(request, "avenues.html", avenues=avenues)
+
+
+@app.get("/calendar", response_class=HTMLResponse)
+def calendar(request: Request, exchange: str = "", month: str = ""):
+    """One venue's month, a row per day: the climate label, the system's return, each variation's, and the system's
+    running total. A view only: Ch3 Table 5 says weights never follow who won a week (docs/systematic-trading.md)."""
+    user_of(request)
+    fam = variations.system_family()
+    system, labels = variations.system(fam), variations.variation_labels(fam)
+    venues = {r["exchange"]: r for r in rows(CALENDAR_VENUES, (system,))}
+    if not venues:
+        return page(request, "calendar.html", system=system, labels=labels, venues=[], days=[])
+    exchange = exchange or next(iter(venues))
+    if exchange not in venues:
+        raise HTTPException(404, f"No calendar for {exchange}")
+    span = venues[exchange]
+    try:
+        first = dt.datetime.strptime(month, "%Y-%m").date() if month else span["last"].replace(day=1)
+    except ValueError:
+        raise HTTPException(404, f"No month {month}: use YYYY-MM") from None
+    after = (first + dt.timedelta(days=32)).replace(day=1)
+    days = rows(CALENDAR, {"first": first, "last": min(after - dt.timedelta(days=1), span["last"]), "system": system,
+                           "exchange": exchange}) if first <= span["last"] else []
+    run = None
+    for d in days:
+        d["label"] = f"{d['trend']} / {d['vol_bucket'] or 'unlabelled'} vol" if d["trend"] else None
+        d["variations"] = [(d["rets"] or {}).get(name) for name in labels]
+        if d["system"] is not None:
+            run = (1 + (run or 0.0)) * (1 + d["system"]) - 1
+        d["cumulative"] = run if d["system"] is not None else None
+    before = (first - dt.timedelta(days=1)).replace(day=1)
+    return page(request, "calendar.html", system=system, labels=labels, venues=list(venues), exchange=exchange,
+                month=first, days=days, total=run,
+                prev=before.strftime("%Y-%m") if before >= span["first"].replace(day=1) else None,
+                next=after.strftime("%Y-%m") if after <= span["last"] else None)

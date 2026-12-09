@@ -1196,3 +1196,41 @@ def test_coverage_shows_futures_gate_and_paper_present_only_when_rows_exist(conn
     full = futures_row()
     assert "<code>lab.futures.gate</code>" in full and "<code>lab.futures.paper</code>" in full
     assert full.count('class="down"') == 1  # live
+
+
+def test_calendar_shows_a_month_of_days_and_a_missing_day_as_missing(conn, signed_in):
+    _, client = signed_in
+    for day, sys_ret, climate in (("2026-11-29", 0.01, ("up", "mid")), ("2026-11-30", 0.02, ("up", "mid")),
+                                  ("2026-12-01", 0.01, ("down", "high")), ("2026-12-02", None, (None, None)),
+                                  ("2026-12-03", 0.02, ("down", None))):
+        if sys_ret is not None:
+            conn.execute("INSERT INTO strategy_daily VALUES ('SystemD', 'binanceus', %s, %s, 0, 1)", (day, sys_ret))
+        conn.execute("INSERT INTO regimes VALUES (%s, 80000, %s, 0.5, %s)", (day, *climate))
+        for variation, ret in (("16:64", 0.004), ("32:128", -0.002), ("64:256", 0.0)):
+            if day != "2026-12-02" or variation == "16:64":
+                conn.execute("INSERT INTO variation_daily VALUES (%s, 'binanceus', %s, %s)", (variation, day, ret))
+    conn.execute("INSERT INTO variation_daily VALUES ('16:64', 'kraken', '2026-12-01', 0.003)")
+    conn.execute("INSERT INTO strategy_daily VALUES ('Strategy001', 'okx', '2026-12-01', 0.5, 0, 1)")  # not the system
+
+    body = client.get("/calendar").text  # the first venue, its newest month
+    assert "December 2026" in body and 'href="/calendar?exchange=binanceus&amp;month=2026-11">Previous month' in body
+    assert ">okx<" not in body and ">kraken<" in body and "Next month" not in body
+    assert [d for d in re.findall(r"<td>(2026-\d\d-\d\d)</td>", body)] == ["2026-12-01", "2026-12-02", "2026-12-03"]
+    day2 = body[body.index("<td>2026-12-02</td>"):].split("</tr>")[0]
+    assert "no label" in day2 and day2.count("missing") == 4 and "0.40%" in day2  # system, 32:128, 64:256, running total
+    assert "0.00%" not in day2
+    assert "down / high vol" in body and "down / unlabelled vol" in body
+    assert "EWMAC 16:64" in body and "EWMAC 64:256" in body
+    assert "3.02%" in body.split("<td>2026-12-03</td>")[1].split("</tr>")[0]  # 1.01 x 1.02 - 1, the missing day skipped
+    assert "SystemD over the month: 3.02%" in body
+
+    nov = client.get("/calendar?exchange=binanceus&month=2026-11").text
+    assert "<td>2026-11-29</td>" in nov and "3.02%" in nov and "Next month" in nov and "Previous month" not in nov
+    assert "<td>2026-12-01</td>" in client.get("/calendar?exchange=kraken").text
+    assert client.get("/calendar?exchange=nowhere").status_code == 404
+    assert client.get("/calendar?month=2026-13").status_code == 404
+    assert "No days for binanceus in January 2027" in client.get("/calendar?exchange=binanceus&month=2027-01").text
+
+
+def test_calendar_on_an_empty_database_says_why(conn, signed_in):
+    assert "No calendar yet" in signed_in[1].get("/calendar").text

@@ -17,7 +17,7 @@ The six phases of epic tr-570. This phase (P1) is the ledger itself.
 | P3 | (landed) One volatility estimator, FDM and IDM, one book volatility target |
 | P4 | (landed) The `system` family: combined forecast, forecast/10 sizing, instrument weight, IDM, 10% inertia, expanding pooled fit |
 | P5 | Retire the families that cannot be a volatility-standardised forecast or fail the speed limit; fold the promotion paths |
-| P6 | `/calendar`: per day, each rule variation's would-have return and the system's |
+| P6 | (landed) `/calendar`: per day, each rule variation's would-have return and the system's |
 
 ## Introduction
 

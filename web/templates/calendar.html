@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Calendar{% endblock %}
+{% macro ret(v) %}{% if v is none %}<td class="n muted">missing</td>{% else %}<td class="n {{ v | tone }}">{{ v | pct(2) }}</td>{% endif %}{% endmacro %}
+{% block body %}
+{% from "_head.html" import page_head %}
+{{ page_head("Day calendar") }}
+<p class="muted">One row per day on one venue: the day's market climate (BTC trend against its 200-day mean, and 30-day volatility by tercile), the {{ system }} system's return from its backtest, and what each EWMAC variation alone would have made, sized as the system sizes, before costs and the inertia buffer. A day with no row says missing, not 0%. This is a view, not a race: the variation weights are set once (Ch3 Table 5: a rule with a true Sharpe of 0.5 needs about 20 years to pass a T-test), so no week here moves them.</p>
+{% if venues %}
+<nav class="tabs">{% for v in venues %}<a href="/calendar?exchange={{ v }}&amp;month={{ month.strftime('%Y-%m') }}" {% if v == exchange %}aria-current="page"{% endif %}>{{ v }}</a>{% endfor %}</nav>
+<nav class="tabs">{% if prev %}<a href="/calendar?exchange={{ exchange }}&amp;month={{ prev }}">Previous month</a>{% endif %}<a href="/calendar?exchange={{ exchange }}&amp;month={{ month.strftime('%Y-%m') }}" aria-current="page">{{ month.strftime("%B %Y") }}</a>{% if next %}<a href="/calendar?exchange={{ exchange }}&amp;month={{ next }}">Next month</a>{% endif %}</nav>
+{% if days %}
+<div class="scroll">
+<table>
+  <thead><tr><th>Day</th><th>Climate</th><th class="n">{{ system }}</th>{% for l in labels %}<th class="n">EWMAC {{ l }}</th>{% endfor %}<th class="n" title="{{ system }}'s days compounded from the first of the month">{{ system }} so far</th></tr></thead>
+  <tbody>
+  {% for d in days %}
+  <tr><td>{{ d.day.isoformat() }}</td><td>{% if d.label %}{{ d.label }}{% else %}<span class="muted">no label</span>{% endif %}</td>{{ ret(d.system) }}{% for v in d.variations %}{{ ret(v) }}{% endfor %}{{ ret(d.cumulative) }}</tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="muted">{{ system }} over the month: {{ total | pct(2) }}.</p>
+{% else %}<p class="muted">No days for {{ exchange }} in {{ month.strftime("%B %Y") }}.</p>{% endif %}
+{% else %}<p class="muted">No calendar yet: the nightly analysis fills it once the system or its variations have a day.</p>{% endif %}
+{% endblock %}
