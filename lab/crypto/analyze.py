@@ -92,7 +92,7 @@ from lab.core.consts import REPO_ENV as REPO, RESULTS, SHARD
 from lab.inputs import calls
 from lab import metrics
 from lab.core import risk
-from lab.crypto import book, bot, confidence, horizon, loop, markouts, mixtures, scorecard, shadow, suggest, tiers, universe, variants, volatility
+from lab.crypto import book, bot, confidence, horizon, loop, markouts, mixtures, scorecard, shadow, suggest, tiers, universe, variants, variations, volatility
 from lab.core.db import Reconnecting
 from lab.core.util import finite, utc
 
@@ -1100,6 +1100,12 @@ def regime_rows(close: pd.Series, cfg: dict) -> list[dict]:
     return [finite(row) for row in metrics.regimes(close, c["trend_band"], c["vol_min_days"]).to_dict("records")]
 
 
+def candle_steps(conn, first: dict, cfg: dict) -> dict:
+    """The steps that read candle files: the volatility forecast, then each EWMAC variation's daily returns."""
+    return {**volatility.run(conn, vol_files(first, cfg["volatility"]["timeframe"]), cfg),
+            **variations.store_variations(conn, vol_files(first, "1d"), cfg)}
+
+
 def insert_many(conn, table: str, rows: Iterable[dict], cols: list[str]) -> None:
     if not rows:  # a generator is always truthy and streams
         return
@@ -1294,7 +1300,7 @@ def main(runner: Runner | None = None, today: dt.date | None = None) -> int:
             summary.update(derive(conn))
             lap("derive")
             cfg = suggest.load_all()
-            summary.update(volatility.run(conn, vol_files(first, cfg["volatility"]["timeframe"]), cfg))
+            summary.update(candle_steps(conn, first, cfg))
             lap("volatility")
             summary.update(markouts.run(conn, RESULTS / "data", USER_DATA / "exchanges", cfg["markouts"]))
             lap("markouts")
