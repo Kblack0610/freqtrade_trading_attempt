@@ -116,7 +116,7 @@ The book's frame is three trader types: the asset allocating investor, the semi-
 
 | Rule | Status | Where | Closes |
 |---|---|---|---|
-| Ch10, App D: predictable risk is the EWMA of squared daily percentage returns with look-back 36 (A is 2/37), on daily data only (Ch15's "35" is the book's slip) | follows on daily candles: App D's recursion, started at the first squared return with no demeaning, tested against a hand loop. Differs on the 15m, 1h and 4h rungs, which keep the look-back at 36 days of their bars until they retire | `lab/core/risk.py` `ewma_vol`, `lab/channels.py` `vol_scale` | P5 |
+| Ch10, App D: predictable risk is the EWMA of squared daily percentage returns with look-back 36 (A is 2/37), on daily data only (Ch15's "35" is the book's slip) | follows on daily candles: App D's recursion, started at the first squared return with no demeaning, tested against a hand loop and known daily closes (+10%, -10%, +20%), with fractional units and a 36-return warmup. Differs on the 15m, 1h and 4h rungs, which keep the look-back at 36 days of their bars until they retire | `lab/core/risk.py` `ewma_vol`, `lab/channels.py` `vol_scale` | P5 |
 | Ch10: position = forecast over 10 times the volatility scalar, so a forecast of 20 doubles the position | follows for the system: forecast/10 times the volatility scalar, so forecast 20 doubles it, floored at 0 on spot; the forecast family still truncates at 10 until it retires | `lab/core/risk.py` `position_value`, `user_data/strategies/system/SystemD.py:65` | P4 |
 | Ch10: a position is in instrument units, rounded to a whole lot | follows: spot sizes are near continuous | - | - |
 
