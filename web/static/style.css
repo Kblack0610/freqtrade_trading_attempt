@@ -123,3 +123,16 @@ code { font-size: 0.9em; }
   .kb-main p a { display: inline-block; padding: 14px 5px; margin: -14px -5px; }
 }
 .pager { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 8px 0; }
+
+.calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); min-width: 42rem; }
+.calendar-weekday { padding: 0.5rem; color: var(--muted); font-size: var(--fs-sm); }
+.calendar-cell { min-width: 0; padding: 0.5rem; border-top: 1px solid var(--line); border-right: 1px solid var(--line); }
+.calendar-cell[aria-current="date"] { outline: 2px solid var(--accent); outline-offset: -2px; }
+.calendar-cell details.cfold { margin: 0; }
+.calendar-cell details.cfold > summary { color: var(--ink); font-size: var(--fs-md); min-height: 44px; }
+.calendar-cell summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.calendar-today { display: block; color: var(--muted); font-size: var(--fs-sm); }
+.calendar-result { display: block; margin-top: 0.5rem; font-variant-numeric: tabular-nums; }
+.calendar-detail { font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.calendar-detail dt { margin-top: 0.5rem; color: var(--muted); }
+.calendar-detail dd { margin: 0; }
