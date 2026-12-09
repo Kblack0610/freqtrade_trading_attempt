@@ -403,7 +403,7 @@ def test_training_stops_an_embargo_before_the_test_month(monkeypatch):
 
 def test_the_embargo_is_part_of_the_cache_key(monkeypatch):
     fold = wf.folds(TODAY, 1, 180)[0]
-    monkeypatch.setattr(analyze, "config_files", lambda ex: [])
+    monkeypatch.setattr(analyze, "config_files", lambda ex, strategy=None: [])
     monkeypatch.setattr(wf, "EMBARGO_DAYS", 7)
     a = wf.fold_key("h", "binanceus", fold, "v", "candles", TUNE)
     monkeypatch.setattr(wf, "EMBARGO_DAYS", 3)
@@ -535,7 +535,7 @@ def test_every_fold_draws_a_sampler_arm_from_its_seed(monkeypatch):
 
 
 def test_the_tuning_settings_are_part_of_the_cache_key(monkeypatch):
-    monkeypatch.setattr(analyze, "config_files", lambda ex: [])
+    monkeypatch.setattr(analyze, "config_files", lambda ex, strategy=None: [])
     fold = wf.folds(TODAY, 1, 180)[0]
     keys = {wf.fold_key("h", "binanceus", fold, "v", "candles", {**TUNE, k: v})
             for k, v in (("spaces", "roi stoploss"), ("epochs", 60), ("early_stop", 0), ("sampler", "TPESampler"))}
@@ -929,3 +929,14 @@ def test_a_preregistered_strategy_is_a_candidate_first_and_walks_on_its_own_venu
     assert sorted({(c[0], c[3]) for c in runner.calls}) == [("Live", "binanceus"), ("Pre", "binanceus"), ("Pre", "kraken")]
     wlab.execute("INSERT INTO bias_checks (strategy, kind, file_hash, has_bias) VALUES ('Pre', 'lookahead', 'Pre-1', true)")
     assert [c["name"] for c in wf.candidates(wlab)] == ["Live", "Promising"], "a biased one is still left out"
+
+
+def test_an_expanding_window_trains_every_fold_from_the_first_candle():
+    since = dt.date(2025, 3, 13)
+    rolling = wf.folds(TODAY, 0, 180, lockbox=dt.date(2026, 9, 1), since=since)
+    grown = wf.folds(TODAY, 0, 180, lockbox=dt.date(2026, 9, 1), since=since, expanding=True)
+    assert [f[1:] for f in grown] == [f[1:] for f in rolling]  # the same test months
+    assert {f[0] for f in grown} == {since} and grown[-1][0] < rolling[-1][0]
+    assert wf.expanding("user_data/strategies/system/SystemD.py")
+    assert not wf.expanding("user_data/strategies/forecast/CarverEwmac64.py")
+    assert "SystemD" in wf.preregistered() and wf.tuning("SystemD", "user_data/strategies/system/SystemD.py", 1)["epochs"] == 0

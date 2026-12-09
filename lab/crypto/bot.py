@@ -9,6 +9,7 @@ lab/tests/test_league.py checks it.
 
 import gc
 import sys
+from pathlib import Path
 
 YOUNG = 50_000
 OLD = gc.get_threshold()[1:]
@@ -16,6 +17,13 @@ OLD = gc.get_threshold()[1:]
 
 def set_threshold() -> None:
     gc.set_threshold(YOUNG, *OLD)
+
+
+def strategy_configs(user_data, strategy: str) -> list[Path]:
+    """The config.json a strategy's family folder holds (the system's: its slots and paper wallet), layered over the base
+    and venue files by the bots, the nightly analysis and the walk forward; none for any other strategy."""
+    return [p.parent / "config.json" for p in sorted(Path(user_data).glob(f"strategies/*/{strategy}.py"))
+            if (p.parent / "config.json").is_file()]
 
 
 def command(user_data, strategy: str, state, configs) -> list[str]:

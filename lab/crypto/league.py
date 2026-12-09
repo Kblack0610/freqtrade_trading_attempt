@@ -125,7 +125,7 @@ def main() -> None:
     api_cfg.write_text(json.dumps(runtime_config, indent=2))
     api_cfg.chmod(0o600)
 
-    configs = [USER_DATA / "config.base.json", exchange_cfg]
+    configs = [USER_DATA / "config.base.json", exchange_cfg, *bot.strategy_configs(USER_DATA, strategy)]
     if overlay:
         overlay_cfg = STATE / "overlay.json"
         overlay_cfg.write_text(json.dumps(overlay_config(overlay, exchange_cfg), indent=2))
