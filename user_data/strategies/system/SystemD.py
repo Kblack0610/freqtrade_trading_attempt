@@ -15,10 +15,11 @@ from pandas import DataFrame
 from freqtrade.strategy import IStrategy
 from lab import forecasts
 from lab.core import risk
+from lab.exit_hold import ExitHold
 
 
 # jscpd:ignore-start  # each family file is a copy of this template; the template is the source
-class SystemD(IStrategy):
+class SystemD(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "1d"
     can_short = False

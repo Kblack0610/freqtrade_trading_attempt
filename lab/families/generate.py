@@ -213,10 +213,11 @@ from pandas import DataFrame
 from freqtrade.strategy import IStrategy
 from lab import forecasts
 from lab.core import risk
+from lab.exit_hold import ExitHold
 
 
 # jscpd:ignore-start  # each family file is a copy of this template; the template is the source
-class {name}(IStrategy):
+class {name}(ExitHold, IStrategy):
 ''' + CLASS_FIELDS + '''    # The inertia buffer resizes an open position; lab/crypto/live.py still refuses position adjustment for money.
     position_adjustment_enable = True
     weights = {weights}
