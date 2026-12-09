@@ -42,7 +42,7 @@ def venue_returns(closes: dict[str, pd.Series], fast: int, target: float, weight
     return pd.concat(parts, axis=1).fillna(0.0).sum(axis=1) if parts else pd.Series(dtype=float)
 
 
-def rows(files: dict[str, dict[str, Path]], cfg: dict) -> list[dict]:
+def series_rows(files: dict[str, dict[str, Path]], cfg: dict) -> list[dict]:
     """files: exchange -> pair -> its daily candle file."""
     fam = tomllib.loads(FAMILY.read_text(encoding="utf-8"))
     _, idm = generate.multipliers(fam)
@@ -60,14 +60,14 @@ def rows(files: dict[str, dict[str, Path]], cfg: dict) -> list[dict]:
     return out
 
 
-def run(conn, files: dict[str, dict[str, Path]], cfg: dict) -> dict:
+def write(conn, files: dict[str, dict[str, Path]], cfg: dict) -> dict:
     """Rebuilds variation_daily from the venues' daily candle files."""
-    data = rows(files, cfg)
+    data = series_rows(files, cfg)
 
-    def write():
+    def rebuild():
         conn.execute("DELETE FROM variation_daily")
         with conn.cursor() as cur:
             cur.executemany("INSERT INTO variation_daily (variation, exchange, day, ret) VALUES (%(variation)s, %(exchange)s,"
                             " %(day)s, %(ret)s)", data)
-    db.atomically(conn, write)
+    db.atomically(conn, rebuild)
     return {"variation_days": len(data), "variations": sorted({r["variation"] for r in data})}
