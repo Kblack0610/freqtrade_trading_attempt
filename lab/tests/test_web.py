@@ -1233,9 +1233,9 @@ def test_history_best_column_is_the_best_return_of_each_bucket(conn, signed_in):
     seed_ledger(conn)
     _, client = signed_in
     day = client.get("/history?from=2026-01-05&to=2026-01-05").text
-    assert "<th>Best fill</th>" in day and "22.0%" in day and "-11.0%" not in day and "5.0%" not in day.split("<tbody>")[1]
+    assert "<th>Best fill</th>" in day and "22.2%" in day and "ETH/USD" not in day and "M1" not in day
     venue = client.get("/history?from=2026-01-05&to=2026-01-05&by=venue").text.split("<tbody>")[1]
-    assert venue.count("<tr>") == 2 and "22.0%" in venue and "5.0%" in venue  # kalshi's best and kraken's
+    assert venue.count("<tr>") == 2 and "M0" in venue and "22.2%" in venue and "ETH/USD" in venue and "5.0%" in venue  # kalshi's best and kraken's
     assert 'href="/history?from=2026-01-05&amp;to=2026-01-05"' in client.get("/today?day=2026-01-05").text
 
 
