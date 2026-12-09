@@ -2,7 +2,7 @@
 {% block title %}Today{% endblock %}
 {% block body %}
 {% from "_head.html" import page_head %}
-{% set act %}<span class="muted">{{ day.isoformat() }} (UTC)</span> <a href="/today?day={{ prev.isoformat() }}">Previous day</a>{% if next %} <a href="/today?day={{ next.isoformat() }}">Next day</a>{% endif %}{% endset %}
+{% set act %}<span class="muted">{{ day.isoformat() }} (UTC)</span> <a href="/today?day={{ prev.isoformat() }}">Previous day</a>{% if next %} <a href="/today?day={{ next.isoformat() }}">Next day</a>{% endif %} <a href="/history?from={{ day.isoformat() }}&amp;to={{ day.isoformat() }}">History</a>{% endset %}
 {{ page_head("Today", act) }}
 <p><strong>{{ orders | num(0) }}</strong> orders - <strong>{{ fills | num(0) }}</strong> fills - <strong>{{ markets | num(0) }}</strong> markets - <strong>{{ venues }}</strong> venues</p>
 {% if table %}

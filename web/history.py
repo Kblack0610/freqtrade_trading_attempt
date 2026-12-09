@@ -112,3 +112,24 @@ def filled(found: list[dict], a: dt.date, b: dt.date, unit: str) -> list[dict]:
     """Time buckets oldest first, an empty one as zeros."""
     have = {r[unit]: r for r in found}
     return [have.get(d) or zero(**{unit: d}) for d in buckets(a, b, unit)]
+
+
+# The best closed fill of each bucket, by return, over the same range and filters as rollup. A bucket is keyed by its
+# group-by value; the DISTINCT ON picks the highest profit_ratio, ties by fill id.
+BEST = """
+SELECT b.*, m.title FROM (
+  SELECT DISTINCT ON ({group}) {key}, c.fill_id, c.source AS fill_source, c.account AS fill_account, c.instrument, c.venue AS fill_venue, c.profit_abs, c.profit_ratio
+  FROM (SELECT f.*, f.close_date AS ts, CASE WHEN f.source = 'freqtrade' THEN NULL ELSE f.strategy END AS family FROM fills f
+        WHERE f.source = ANY(%(src)s) AND f.close_date >= %(a)s AND f.close_date < %(b)s AND f.profit_ratio IS NOT NULL) c
+  WHERE (%(f_source)s::text[] IS NULL OR source = ANY(%(f_source)s)) AND (%(f_venue)s::text[] IS NULL OR venue = ANY(%(f_venue)s))
+    AND (%(f_family)s::text[] IS NULL OR family = ANY(%(f_family)s)) AND (%(f_account)s::text[] IS NULL OR account = ANY(%(f_account)s))
+  ORDER BY {group}, c.profit_ratio DESC, c.fill_id) b
+LEFT JOIN markets m ON b.fill_source = 'paper' AND m.venue = b.fill_venue AND m.market_id = b.instrument
+"""
+
+
+def best(query: Query, a: dt.datetime, b: dt.datetime, by: str, filters: dict | None = None) -> dict:
+    """The best closed fill (by return) of each `by` bucket, keyed by the bucket's value (None is the freqtrade family)."""
+    key = key_sql(by)
+    p = {"a": a, "b": b, "src": list(DRY_SOURCES), **{f"f_{c}": list((filters or {}).get(c) or []) or None for c in COLUMNS}}
+    return {r[by]: r for r in query(BEST.format(key=key, group=key.rsplit(" AS ", 1)[0]), p)}

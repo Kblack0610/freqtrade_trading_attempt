@@ -4,6 +4,7 @@
 {% block body %}
 {% from "_head.html" import page_head %}
 {{ page_head("Day calendar") }}
+<p class="muted">These are backtested returns. The paper ledger over a range of days is <a href="/history">History</a>.</p>
 <p class="muted">One row per day on one venue: the day's market climate (BTC trend against its 200-day mean, and 30-day volatility by tercile), the {{ system }} system's return from its backtest, and what each EWMAC variation alone would have made, sized as the system sizes, before costs and the inertia buffer. A day with no row says missing, not 0%. This is a view, not a race: the variation weights are set once (Ch3 Table 5: a rule with a true Sharpe of 0.5 needs about 20 years to pass a T-test), so no week here moves them.</p>
 {% if venues %}
 <nav class="tabs">{% for v in venues %}<a href="/calendar?exchange={{ v }}&amp;month={{ month.strftime('%Y-%m') }}" {% if v == exchange %}aria-current="page"{% endif %}>{{ v }}</a>{% endfor %}</nav>

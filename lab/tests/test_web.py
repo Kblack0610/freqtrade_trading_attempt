@@ -730,7 +730,7 @@ def test_book_sets_each_strategy_against_holding(conn, signed_in):
     assert "200-day filter" in body and ">beats<" in body
 
 
-def test_desk_shows_lot_size_best_of_day_and_weather_bets(conn, signed_in):
+def test_desk_shows_lot_size_and_weather_bets_and_links_best_of_day_to_history(conn, signed_in):
     day = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=1)
     seed(conn)
     conn.execute("INSERT INTO paper_accounts (account, family, venue, variant, params, capital, started_at, retired_at) VALUES "
@@ -741,7 +741,7 @@ def test_desk_shows_lot_size_best_of_day_and_weather_bets(conn, signed_in):
                      (market, day, day, price, day, profit))
     _, client = signed_in
     page = client.get("/desk").text
-    assert "Lot size" in page and "Best dry run of each day" in page
+    assert "Lot size" in page and "Best dry run of each day" not in page and 'href="/history?from=' in page
     assert page.count("<strong>extreme</strong>") == 1 and page.index("0.95") < page.index("0.40")
 
 
@@ -1227,6 +1227,16 @@ def test_history_for_one_day_matches_today(conn, signed_in):
     assert t["P&amp;L"][0] == "6.00" and t["Closed"][0] == "3" and t["Win rate"][0] == "66.7%"  # ETH +5, M0 +2, M1 -1
     assert t["Orders"][1] == "0"  # the previous period is 2026-01-04; OLD went on 2026-01-02
     assert 'href="/today?day=2026-01-05"' in page
+
+
+def test_history_best_column_is_the_best_return_of_each_bucket(conn, signed_in):
+    seed_ledger(conn)
+    _, client = signed_in
+    day = client.get("/history?from=2026-01-05&to=2026-01-05").text
+    assert "<th>Best fill</th>" in day and "22.2%" in day and "ETH/USD" not in day and "M1" not in day
+    venue = client.get("/history?from=2026-01-05&to=2026-01-05&by=venue").text.split("<tbody>")[1]
+    assert venue.count("<tr>") == 2 and "M0" in venue and "22.2%" in venue and "ETH/USD" in venue and "5.0%" in venue  # kalshi's best and kraken's
+    assert 'href="/history?from=2026-01-05&amp;to=2026-01-05"' in client.get("/today?day=2026-01-05").text
 
 
 def test_history_groups_filters_and_compares_with_the_previous_period(conn, signed_in):
