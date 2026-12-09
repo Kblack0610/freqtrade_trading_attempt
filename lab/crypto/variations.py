@@ -60,7 +60,7 @@ def series_rows(files: dict[str, dict[str, Path]], cfg: dict) -> list[dict]:
     return out
 
 
-def write(conn, files: dict[str, dict[str, Path]], cfg: dict) -> dict:
+def store_variations(conn, files: dict[str, dict[str, Path]], cfg: dict) -> dict:
     """Rebuilds variation_daily from the venues' daily candle files."""
     data = series_rows(files, cfg)
 

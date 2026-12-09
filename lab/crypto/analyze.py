@@ -1103,7 +1103,7 @@ def regime_rows(close: pd.Series, cfg: dict) -> list[dict]:
 def candle_steps(conn, first: dict, cfg: dict) -> dict:
     """The steps that read candle files: the volatility forecast, then each EWMAC variation's daily returns."""
     return {**volatility.run(conn, vol_files(first, cfg["volatility"]["timeframe"]), cfg),
-            **variations.write(conn, vol_files(first, "1d"), cfg)}
+            **variations.store_variations(conn, vol_files(first, "1d"), cfg)}
 
 
 def insert_many(conn, table: str, rows: Iterable[dict], cols: list[str]) -> None:
