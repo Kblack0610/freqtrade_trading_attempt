@@ -134,7 +134,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        # The sample is one class (SystemD) since tr-575: one shard runs it, the last runs the controls.
+        shard: [0, 1]
     services:
       postgres:
         image: postgres:17
@@ -151,7 +152,7 @@ jobs:
       - name: One strategy per family through every avenue of the flow (lab/crypto/flow_matrix.py)
         timeout-minutes: 10
         run: >-
-          docker run --rm --network host -e FLOW_MATRIX=gate -e FLOW_SHARD=${{ matrix.shard }} -e FLOW_SHARDS=4
+          docker run --rm --network host -e FLOW_MATRIX=gate -e FLOW_SHARD=${{ matrix.shard }} -e FLOW_SHARDS=${{ strategy.job-total }}
           -e DATABASE_URL=postgresql://postgres:test@localhost:5432/trader --entrypoint python trader:ci
           -m pytest -q -p no:cacheprovider -m flow_gate lab/tests/test_flow_matrix.py
 

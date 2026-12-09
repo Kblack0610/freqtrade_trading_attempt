@@ -104,8 +104,9 @@ def book(found: list[dict], fams: dict[str, str]) -> list[str]:
 
 
 def sample(fams: dict[str, str]) -> list[str]:
-    """The gate's fixed sample: the first class of each family in the book, in families.toml order."""
-    seen: set[str] = set()
+    """The gate's fixed sample: the first class of each family the flow trades (outside the cohorts' skip_families), in
+    families.toml order. The biased controls stay out: PlantedLookahead is the gate's bias control."""
+    seen = set(cohorts.load()["strategies"]["skip_families"])
     skip, out = research(), []
     for name, fam in fams.items():
         if fam not in seen and name not in skip:

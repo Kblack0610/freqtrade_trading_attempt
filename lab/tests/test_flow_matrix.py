@@ -55,7 +55,8 @@ def user_files() -> list[Path]:
 
 
 def test_the_sample_is_the_first_class_of_each_family_outside_the_research():
-    assert len(SAMPLE) == len(set(FAMS[n] for n in BOOK))
+    traded = {FAMS[n] for n in BOOK} - set(cohorts.load()["strategies"]["skip_families"])
+    assert len(SAMPLE) == len(traded) and SAMPLE == ["SystemD"]
     assert all(FAMS[n] != FAMS[m] for i, n in enumerate(SAMPLE) for m in SAMPLE[i + 1:])
     assert not set(SAMPLE) & flow_matrix.research() and flow_matrix.research() <= set(FAMS)
 
