@@ -696,11 +696,11 @@ def history_page(request: Request, from_: str = Query("", alias="from"), to: str
     prev = history.rollup(rows, utc_day(prev_start), a, (), filters)["total"]
     daily = now["rows"] if by == "day" else history.rollup(rows, a, b, ("day",), filters)["rows"]
     cum, points = 0.0, []
-    for r in history.series(daily, start, end, "day"):
+    for r in history.filled(daily, start, end, "day"):
         cum += r["pnl"] or 0.0
         points.append((utc_day(r["day"]), cum))
     if by in history.TIME:
-        table = history.series(now["rows"], start, end, by)
+        table = history.filled(now["rows"], start, end, by)
     else:
         table = sorted(now["rows"], key=lambda r: (-r["orders"], -r["fills"], str(r[by])))
     for r in table:

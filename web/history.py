@@ -63,7 +63,7 @@ def key_sql(by: str) -> str:
     raise ValueError(f"group by one of {BY}")
 
 
-def derive(r: dict) -> dict:
+def with_rates(r: dict) -> dict:
     """Adds win rate and return on stake; both are None with nothing closed, never 0."""
     return {**r, "win_rate": r["wins"] / r["closed"] if r["closed"] else None,
             "ret": r["pnl"] / r["stake"] if r["pnl"] is not None and r["stake"] else None}
@@ -79,11 +79,11 @@ def rollup(query: Query, a: dt.datetime, b: dt.datetime, by: tuple[str, ...], fi
                         groups=f"GROUPING SETS (({grouped}), ())" if keys else "()")
     p = {"a": a, "b": b, "src": list(DRY_SOURCES),
          **{f"f_{c}": list((filters or {}).get(c) or []) or None for c in COLUMNS}}
-    found = [derive(r) for r in query(sql, p)]
+    found = [with_rates(r) for r in query(sql, p)]
     return {"rows": [r for r in found if not r["total"]], "total": next(r for r in found if r["total"])}
 
 
-def start_of(d: dt.date, unit: str) -> dt.date:
+def bucket_start(d: dt.date, unit: str) -> dt.date:
     """The first day of the bucket that holds d."""
     return {"day": d, "week": d - dt.timedelta(days=d.weekday()), "month": d.replace(day=1)}[unit]
 
@@ -97,18 +97,18 @@ def next_start(d: dt.date, unit: str) -> dt.date:
 
 def buckets(a: dt.date, b: dt.date, unit: str) -> list[dt.date]:
     """Every bucket start that the UTC days a..b (inclusive) touch, so an empty bucket shows as 0, never as a gap."""
-    out = [start_of(a, unit)]
+    out = [bucket_start(a, unit)]
     while (nxt := next_start(out[-1], unit)) <= b:
         out.append(nxt)
     return out
 
 
 def zero(**key) -> dict:
-    return derive({**key, "total": False, "orders": 0, "fills": 0, "markets": 0, "closed": 0, "wins": 0, "pnl": None,
+    return with_rates({**key, "total": False, "orders": 0, "fills": 0, "markets": 0, "closed": 0, "wins": 0, "pnl": None,
                    "stake": None, "accounts": 0, "strategies": 0, "venues": 0})
 
 
-def series(found: list[dict], a: dt.date, b: dt.date, unit: str) -> list[dict]:
+def filled(found: list[dict], a: dt.date, b: dt.date, unit: str) -> list[dict]:
     """Time buckets oldest first, an empty one as zeros."""
     have = {r[unit]: r for r in found}
     return [have.get(d) or zero(**{unit: d}) for d in buckets(a, b, unit)]

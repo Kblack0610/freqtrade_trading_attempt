@@ -1205,7 +1205,7 @@ def test_history_buckets_fill_every_day_week_and_month_the_range_touches():
     assert history.buckets(d(2026, 1, 30), d(2026, 2, 2), "day") == [d(2026, 1, 30), d(2026, 1, 31), d(2026, 2, 1), d(2026, 2, 2)]
     assert history.buckets(d(2026, 1, 7), d(2026, 1, 19), "week") == [d(2026, 1, 5), d(2026, 1, 12), d(2026, 1, 19)]
     assert history.buckets(d(2025, 12, 31), d(2026, 2, 1), "month") == [d(2025, 12, 1), d(2026, 1, 1), d(2026, 2, 1)]
-    filled = history.series([{**history.zero(day=d(2026, 1, 2)), "fills": 3}], d(2026, 1, 1), d(2026, 1, 3), "day")
+    filled = history.filled([{**history.zero(day=d(2026, 1, 2)), "fills": 3}], d(2026, 1, 1), d(2026, 1, 3), "day")
     assert [r["fills"] for r in filled] == [0, 3, 0] and filled[0]["win_rate"] is None
 
 
