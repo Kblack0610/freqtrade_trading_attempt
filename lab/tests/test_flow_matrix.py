@@ -19,7 +19,8 @@ SHARD, SHARDS = int(os.environ.get("FLOW_SHARD", "0")), int(os.environ.get("FLOW
 FAMS = cohorts.families()
 BOOK = [n for n in FAMS if n not in flow_matrix.research()]
 SAMPLE = flow_matrix.sample(FAMS)
-PLANTED = flow_matrix.REPO / "lab" / "tests" / "fixtures" / "strategies" / "PlantedLookahead.py"
+FIXTURES = flow_matrix.REPO / "lab" / "tests" / "fixtures" / "strategies"
+PLANTED = FIXTURES / "PlantedLookahead.py"
 CRASH = '''
 from freqtrade.strategy import IStrategy
 
@@ -40,12 +41,12 @@ class FlowCrash(IStrategy):
     def populate_exit_trend(self, dataframe, metadata):
         return dataframe
 '''
-# A class the scan finds but families.toml has lost: its backtest cell must fail, as /coverage shows it untagged.
-UNTAGGED = next(n for n in BOOK if n not in SAMPLE and FAMS[n] == "trend")
+# A clean class with no families.toml line: its backtest cell must fail, as /coverage shows it untagged.
+UNTAGGED = "FiveMinute"
 # (strategy, avenue) -> what its fail reason holds
 CONTROLS = {("PlantedLookahead", "bias"): "lookahead", (UNTAGGED, "backtest"): "families.toml",
             ("FlowCrash", "backtest"): "planted crash"}
-EXTRA = ("PlantedLookahead", "FlowCrash")
+EXTRA = ("PlantedLookahead", "FlowCrash", UNTAGGED)
 
 
 def user_files() -> list[Path]:
@@ -54,7 +55,8 @@ def user_files() -> list[Path]:
 
 
 def test_the_sample_is_the_first_class_of_each_family_outside_the_research():
-    assert len(SAMPLE) == len(set(FAMS[n] for n in BOOK))
+    traded = {FAMS[n] for n in BOOK} - set(cohorts.load()["strategies"]["skip_families"])
+    assert len(SAMPLE) == len(traded) and SAMPLE == ["SystemD"]
     assert all(FAMS[n] != FAMS[m] for i, n in enumerate(SAMPLE) for m in SAMPLE[i + 1:])
     assert not set(SAMPLE) & flow_matrix.research() and flow_matrix.research() <= set(FAMS)
 
@@ -95,10 +97,11 @@ def matrix(tmp_path_factory):
     from lab import migrate
 
     assert migrate.main() == 0
-    names = SAMPLE[SHARD::SHARDS] + ([UNTAGGED, *EXTRA] if SHARD == SHARDS - 1 else []) if MODE == "gate" else None
-    fams = {**{n: f for n, f in FAMS.items() if n != UNTAGGED}, "PlantedLookahead": "control", "FlowCrash": "control"}
+    names = SAMPLE[SHARD::SHARDS] + (list(EXTRA) if SHARD == SHARDS - 1 else []) if MODE == "gate" else None
+    fams = {**FAMS, "PlantedLookahead": "control", "FlowCrash": "control"}
     work = tmp_path_factory.mktemp("controls")
     shutil.copy(PLANTED, work / PLANTED.name)
+    shutil.copy(FIXTURES / f"{UNTAGGED}.py", work / f"{UNTAGGED}.py")
     (work / "FlowCrash.py").write_text(CRASH)
     files = user_files()
     tables = ("strategies", "backtest_chunks", "bias_checks", "walkforward", "readiness", "book", "trials")

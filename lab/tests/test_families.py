@@ -17,41 +17,14 @@ from lab.crypto.flow_matrix import synthetic_candles
 LAB = Path(__file__).resolve().parents[1]
 FAMILIES = LAB / "families"
 ACTIVE = LAB.parent / "user_data" / "strategies"
-CANDLES = ACTIVE / "candles"
-CHART = ACTIVE / "chart"
-TREND = ACTIVE / "trend"
-RANGE = ACTIVE / "range"
-FORECAST = ACTIVE / "forecast"
 SYSTEM = ACTIVE / "system"
-BREAKOUT = ACTIVE / "breakout"
-CLOCK = ACTIVE / "clock"
-FLOW = ACTIVE / "flow"
 PLANTED = LAB / "tests" / "fixtures" / "strategies"
-CATALOGUE = LAB.parent / "user_data" / "strategies" / "catalogue"  # scanned, so these are counted trials
 
 
 def test_every_family_file_is_what_the_generator_writes():
-    assert {f.name for f in generate.families()} >= {"candles", "chart", "trend", "range"}
+    assert {f.name for f in generate.families()} == {"system"}
     for fam in generate.families():
         assert generate.stale(fam) == [], f"rerun python lab/families/generate.py ({fam.name})"
-
-
-def test_the_skipped_candle_patterns_are_bearish_only():
-    import talib
-
-    skip = tomllib.loads((CANDLES / "family.toml").read_text())["skip"]["bearish_only"]
-    # Random candles with gapped opens, a share of dojis and random wicks: each skipped pattern
-    # shows up bearish in it at least once, and never bullish.
-    rng = np.random.default_rng(0)
-    n = 400_000
-    c = 100 * np.exp(np.cumsum(rng.normal(0, 0.01, n)))
-    o = np.r_[c[0], c[:-1]] * np.exp(rng.normal(0, 0.003, n))
-    o = np.where(rng.random(n) < 0.1, c * np.exp(rng.normal(0, 0.0005, n)), o)
-    h = np.maximum(o, c) * np.exp(np.abs(rng.normal(0, 0.006, n)))
-    lo = np.minimum(o, c) * np.exp(-np.abs(rng.normal(0, 0.006, n)))
-    for p in skip:
-        v = getattr(talib, p)(o, h, lo, c)
-        assert (v > 0).sum() == 0 and (v < 0).sum() > 0, p
 
 
 def test_every_family_strategy_loads_by_name():
@@ -92,9 +65,8 @@ def bias_data(tmp_path, monkeypatch):
     now = dt.datetime.now(dt.timezone.utc).replace(minute=0, second=0, microsecond=0)
     data = tmp_path / "data" / analyze.BIAS_EXCHANGE
     data.mkdir(parents=True)
-    # BTC plus two coins on other seeds, so a ratio to BTC (RatioRevert) and a ranking (XSMomentumRotation) move.
-    # Each timeframe reaches back over its lookahead window, a 200-candle startup and, for 1d, the range family's
-    # BTC 200-day mean; each ends at its last closed candle.
+    # BTC plus two coins on other seeds. Each timeframe reaches back over its lookahead window and a 400-candle
+    # startup; each ends at its last closed candle.
     for seed, coin in ((11, "BTC"), (12, "ETH"), (13, "SOL")):
         for tf, freq in (("5m", "5min"), ("15m", "15min"), ("1h", "h"), ("4h", "4h"), ("1d", "D")):
             step = pd.tseries.frequencies.to_offset(freq)
@@ -111,15 +83,7 @@ def bias_data(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("strategy, folder, biased", [
-    # One of each family, across the rungs: every member of a family shares its template and signal module.
-    ("CandleENGULFING", CANDLES, False), ("ChartResistanceBreak", CHART, False),
-    ("TrendDonchianFast", TREND, False), ("TrendDonchian_4h", TREND, False), ("RangeZ24", RANGE, False),
-    ("CarverTrendStrength16_1h", FORECAST, False), ("CarverDipSafe_15m", FORECAST, False), ("CarverRegimeMix_1h", FORECAST, False),
     ("SystemD", SYSTEM, False),
-    ("BreakoutAtr", BREAKOUT, False), ("BreakoutSqueeze_15m", BREAKOUT, False),
-    ("ClockEvening_15m", CLOCK, False), ("ClockWeekend_1d", CLOCK, False),
-    ("FlowSurge_15m", FLOW, False), ("FlowObv", FLOW, False),
-    *[(f.stem, CATALOGUE, False) for f in sorted(CATALOGUE.glob("*.py"))],  # each one, as each is a trial
     ("PlantedLookahead", PLANTED, True),  # the control: the same check on the same data must catch it
 ])
 def test_the_nightly_lookahead_check_on_synthetic_prices(bias_data, strategy, folder, biased):
@@ -134,20 +98,6 @@ def test_a_slow_timeframe_gets_a_lookahead_window_of_enough_candles():
     assert [analyze.lookahead_days(tf) for tf in ("5m", "1h", "4h", "1d")] == [120, 120, 150, 900]
 
 
-def test_active_candles_cover_every_bullish_talib_pattern():
-    import talib
-    from lab.crypto import analyze
-
-    cfg = tomllib.loads((CANDLES / "family.toml").read_text())
-    expected = {cfg["prefix"] + p.removeprefix("CDL") for p in talib.get_function_groups()["Pattern Recognition"]
-                if p not in cfg["skip"]["bearish_only"]}
-    assert {p.stem for p in CANDLES.glob("*.py")} == expected
-    discovered = {s["name"]: s for s in analyze.Cli().discover()}
-    assert expected <= discovered.keys()
-    assert all(discovered[name]["load_error"] is None for name in expected)
-    assert not (FAMILIES / "candles").exists()
-
-
 ACTIVE_FAMILIES = [f for f in generate.families() if f.parent == ACTIVE]
 
 
@@ -155,8 +105,7 @@ def test_every_active_family_member_is_discovered():
     """Switched on means scanned: the nightly analysis finds every rung of every family under user_data/strategies."""
     from lab.crypto import analyze
 
-    assert {f.name for f in ACTIVE_FAMILIES} >= {"candles", "chart", "trend", "range", "breakout", "clock", "flow", "forecast",
-                                                 "system"}
+    assert {f.name for f in ACTIVE_FAMILIES} == {"system"}
     discovered = {s["name"]: s for s in analyze.Cli().discover()}
     for fam in ACTIVE_FAMILIES:
         expected = {p.stem for p in fam.glob("*.py")}
@@ -200,6 +149,6 @@ def test_the_system_takes_its_multipliers_from_the_book_and_its_config_from_its_
     cfg = tomllib.loads((SYSTEM / "family.toml").read_text())
     assert generate.multipliers(cfg) == (1.10, 1.33)  # Table 19 FDM; App D IDM on 0.7 x the measured price correlation
     assert bot.strategy_configs(analyze.USER_DATA, "SystemD") == [SYSTEM / "config.json"]
-    assert bot.strategy_configs(analyze.USER_DATA, "CarverEwmac64") == []
+    assert bot.strategy_configs(analyze.USER_DATA, "DevilStra") == []
     assert analyze.config_files(analyze.BIAS_EXCHANGE, "SystemD")[-1] == SYSTEM / "config.json"
     assert '"max_open_trades": 10' in (SYSTEM / "SystemD.py").read_text()  # embedded, so a config change reruns it

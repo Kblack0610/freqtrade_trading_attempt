@@ -22,7 +22,7 @@ Freqtrade runs one strategy per process, so many strategies per bot means one pr
 
 ### What every strategy on one venue costs
 
-61 strategy classes are on disk. Leaving out templates, exit examples, the lookahead-biased controls and the futures research (the `skip_families` of `[strategies]` in `lab/crypto/cohorts.toml`), 52 can trade: 23 on 5m, 12 on 1h, 6 on 1m, 5 on 4h, 3 on 15m, 3 on 1d.
+This sizing is from before tr-575 retired the zoo; today the only tradable class is SystemD. Then, 61 strategy classes were on disk. Leaving out templates, exit examples, the lookahead-biased controls and the futures research (the `skip_families` of `[strategies]` in `lab/crypto/cohorts.toml`), 52 could trade: 23 on 5m, 12 on 1h, 6 on 1m, 5 on 4h, 3 on 15m, 3 on 1d.
 
 | Venue | Calls a minute for 52 bots | Venue public limit | Fits |
 |---|---|---|---|
@@ -46,22 +46,24 @@ Run every tradable strategy on binanceus only, one bot each, under its own setti
 
 ## Strategy families
 
+Every family marked retired below left the repo with the zoo (tr-575, 2026-12): only the system (`user_data/strategies/system/`) and the bias controls (`lookahead_bias/`) are still scanned. Their trials stay in the register, so each one still counts toward deflation. The table records what was tried.
+
 Status is `scanned` (in `user_data/strategies/`, backtested nightly, a counted trial), `staged` (in `lab/families/`, loads and is checked but adds no trials; none today) or `blocked`. The generated families run each strategy on a timeframe ladder (15m, 1h, 4h, 1d) for the holding-period axis below; the candlestick family stays on 1h, as it is already the largest. The family of each scanned class is in `lab/crypto/families.toml`.
 
 | Family | Status | In the repo |
 |---|---|---|
-| Trend | scanned | 10 hand-written (MA crosses, Supertrend, ADX); `user_data/strategies/trend/` Donchian ensemble, 2 settings on 4 timeframes |
-| Breakout | scanned | Diamond, SqueezeBreakout; `user_data/strategies/breakout/` ATR, Keltner and squeeze breakouts on 4 timeframes (squeeze on all but 1h, where SqueezeBreakout is) |
-| Chart patterns | scanned | `user_data/strategies/chart/`, 5 long signals from the causal numeric detector in `lab/patterns.py`, on 4 timeframes |
-| Mean reversion | scanned | 24 hand-written (RSI, Bollinger, CCI dips); `user_data/strategies/range/` flat-climate z-score, 2 windows on 4 timeframes |
-| Momentum | scanned | 8 MACD-style; TSMomentum and XSMomentumRotation (new): time-series and cross-sectional |
-| Grid | scanned | GridLadder (new): layers a step apart under a 72-hour mean, each sold a step up |
-| DCA as a strategy | scanned | DCASafetyOrders (new): base order, four scaled safety orders, one take profit on the average. Plain buy-every-week DCA has no exit, so it is not a trade strategy; the book scores holding BTC instead |
-| Pairs, long leg | scanned | RatioRevert (new): buy a coin cheap against BTC. Unhedged, so it carries the market as well |
-| Candlestick and count patterns | scanned | PatternRecognition, TDSequential; `user_data/strategies/candles/`, 47 bullish TA-Lib patterns with a fixed exit |
-| Time based | scanned | HourBasedStrategy; `user_data/strategies/clock/` a set UTC hour (20:00, held 8 h) and the weekend (Saturday 00:00, held 48 h), each on the timeframes whose candles close then |
-| Volume flow | scanned | `user_data/strategies/flow/` a volume surge on an up close and on-balance volume at a new high before the close, on 4 timeframes |
-| FreqAI ML | scanned | `user_data/strategies/ml/` LightGBM, over the last `ML_DAYS` on the trader-ml image (a load failure on the plain one); a bounded lookahead check, no recursive check or walk-forward yet (README, Generated families and Bias) |
+| Trend | retired | 10 hand-written (MA crosses, Supertrend, ADX); `user_data/strategies/trend/` Donchian ensemble, 2 settings on 4 timeframes |
+| Breakout | retired | Diamond, SqueezeBreakout; `user_data/strategies/breakout/` ATR, Keltner and squeeze breakouts on 4 timeframes (squeeze on all but 1h, where SqueezeBreakout is) |
+| Chart patterns | retired | `user_data/strategies/chart/`, 5 long signals from the causal numeric detector in `lab/patterns.py`, on 4 timeframes |
+| Mean reversion | retired | 24 hand-written (RSI, Bollinger, CCI dips); `user_data/strategies/range/` flat-climate z-score, 2 windows on 4 timeframes |
+| Momentum | retired | 8 MACD-style; TSMomentum and XSMomentumRotation (new): time-series and cross-sectional |
+| Grid | retired | GridLadder (new): layers a step apart under a 72-hour mean, each sold a step up |
+| DCA as a strategy | retired | DCASafetyOrders (new): base order, four scaled safety orders, one take profit on the average. Plain buy-every-week DCA has no exit, so it is not a trade strategy; the book scores holding BTC instead |
+| Pairs, long leg | retired | RatioRevert (new): buy a coin cheap against BTC. Unhedged, so it carries the market as well |
+| Candlestick and count patterns | retired | PatternRecognition, TDSequential; `user_data/strategies/candles/`, 47 bullish TA-Lib patterns with a fixed exit |
+| Time based | retired | HourBasedStrategy; `user_data/strategies/clock/` a set UTC hour (20:00, held 8 h) and the weekend (Saturday 00:00, held 48 h), each on the timeframes whose candles close then |
+| Volume flow | retired | `user_data/strategies/flow/` a volume surge on an up close and on-balance volume at a new high before the close, on 4 timeframes |
+| FreqAI ML | retired | `user_data/strategies/ml/` LightGBM, over the last `ML_DAYS` on the trader-ml image (a load failure on the plain one); a bounded lookahead check, no recursive check or walk-forward yet (README, Generated families and Bias) |
 
 | Pairs, market neutral | blocked | the short leg needs margin or futures; `lab/crypto/league.py` runs spot only |
 | Funding carry and basis | paper, one leg | the futures league (`lab/futures/paper.py`, daily) shorts a perpetual whose funding is high, with funding charged; the long spot leg is not paired. Measured offline in [carry.md](carry.md): it paid in 2024 and not since |

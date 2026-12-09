@@ -5,7 +5,7 @@ timeframe). Each pass calls `execute_trade_exit`, and when the limit price moved
 cancels the open exit with reason REPLACE and places a new one. A replace never counts toward
 `unfilledtimeout.exit_timeout_count`, so a 1m bot re-pegged one exit 129 times in 3 hours (scalp trade 742).
 
-`ExitHold` is a strategy mixin (`class BinHV45(ExitHold, EntryInputs, IStrategy)`). Its `confirm_trade_exit` refuses
+`ExitHold` is a strategy mixin (`class SystemD(ExitHold, IStrategy)`). Its `confirm_trade_exit` refuses
 a new exit while the trade has an open exit order, so the order rests until `unfilledtimeout` cancels it, and
 `exit_timeout_count` (3, `user_data/config.base.json`) bounds the re-pegs. Freqtrade then places the emergency exit,
 after the cancel, so the trade has no open exit order and the mixin lets it through. A liquidation or partial exit
@@ -14,7 +14,7 @@ never asks `confirm_trade_exit`. Backtests and hyperopt skip the hold, so their 
 
 
 class ExitHold:
-    """Strategy mixin: list it before IStrategy (and before EntryInputs) so its confirm_trade_exit runs."""
+    """Strategy mixin: list it before IStrategy so its confirm_trade_exit runs."""
 
     def confirm_trade_exit(self, pair, trade, order_type, amount, rate, time_in_force, exit_reason, current_time,
                            **kwargs) -> bool:

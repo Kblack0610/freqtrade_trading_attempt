@@ -1,7 +1,6 @@
-"""The trend family's Donchian ensemble both ways, research only on futures candles. It lives outside
+"""A Donchian ensemble both ways, research only on futures candles. It lives outside
 user_data/strategies so no job or bot finds it; lab/futures/research/bust.py runs it with measured funding."""
 
-import tomllib
 from pathlib import Path
 
 import pandas as pd
@@ -11,16 +10,14 @@ from lab.core import config as core_config
 from lab import channels
 from lab.core import risk
 
-# The same settings as TrendDonchian, read from its family file.
-FAMILY = tomllib.loads((Path(__file__).resolve().parents[3] / "user_data" / "strategies" / "trend" / "family.toml").read_text())
-SPEC, SIZING = FAMILY["strategies"]["Donchian"], FAMILY["sizing"]
+SPEC = core_config.load_config(Path(__file__).with_name("settings.toml"))["donchian"]
 
 
 def signals(df: pd.DataFrame) -> pd.DataFrame:
     """Long while half the lookbacks break up, short while half break down; each leaves when none still does."""
     out = df.copy()
     up, down = (channels.donchian_score(df["close"], SPEC["lookbacks"], side) for side in (1, -1))
-    out["scale"] = channels.vol_scale(df["close"], risk.book_vol_target(core_config.load_config()["risk"]), SIZING["bars_per_year"])
+    out["scale"] = channels.vol_scale(df["close"], risk.book_vol_target(core_config.load_config()["risk"]), SPEC["bars_per_year"])
     out["score_long"], out["score_short"] = up, down
     ready = out["scale"].notna() & (df["volume"] > 0)
     out["enter_long"] = ((up >= SPEC["enter_at"]) & ready).astype(int)
@@ -34,9 +31,9 @@ class DonchianLongShort(IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "1d"
     can_short = True
-    startup_candle_count = FAMILY["startup_candle_count"]
-    stoploss = FAMILY["exit"]["stoploss"]
-    minimal_roi = FAMILY["exit"]["minimal_roi"]
+    startup_candle_count = SPEC["startup_candle_count"]
+    stoploss = SPEC["stoploss"]
+    minimal_roi = SPEC["minimal_roi"]
 
     def populate_indicators(self, dataframe, metadata):
         return signals(dataframe)

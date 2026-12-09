@@ -13,7 +13,6 @@ every position held on day d is decided from funding and closes through day d - 
 
 import json
 import sys
-import tomllib
 from pathlib import Path
 
 import numpy as np
@@ -24,15 +23,13 @@ from lab import forecasts, metrics
 from lab.core import risk
 from lab.futures.research.bust import freqtrade
 
-REPO = Path(__file__).resolve().parents[3]
 VENUE = "kucoin"
 FEE = 0.001  # Per leg per side: kucoin's 0.1% spot taker; the perp leg's taker is lower, the rest stands for slippage.
 CAPITAL = 2.0  # A harvest holds the spot and posts the same again as perp margin (1x), so capital is twice the notional.
 SPANS = (5, 20, 60, 120)  # Carver's carry smoothing spans, in days.
 CANDLES_FROM = "20230101"  # A year before the first funding, so the slowest EWMAC has warmed up.
-# The AFTS 9 mix's settings, from the forecast family's TrendMix (CarverTrendMix), so the two cannot drift.
-TREND = tomllib.loads((REPO / "user_data" / "strategies" / "forecast" / "family.toml").read_text())[
-    "strategies"]["TrendMix"]["args"]
+# The AFTS 9 mix's settings.
+TREND = core_config.load_config(Path(__file__).with_name("settings.toml"))["trend_mix"]
 TREND_WEIGHT = 0.6  # AFTS 11 and 16: Carver's 60/40 trend to carry.
 SEED = 346
 # Each rule's row in the trial register (migration 059). The forecast tests count too; a robustness cut of one

@@ -562,7 +562,7 @@ def test_every_strategy_class_has_a_family():
     from web import app as app_mod
 
     toml, on_disk = families(), app_mod.strategy_classes()
-    assert {"Strategy001", "ADXMomentum", "DevilStra"} <= on_disk and "StrategyHelper" not in on_disk
+    assert {"SystemD", "DevilStra", "wtc"} <= on_disk and "StrategyHelper" not in on_disk
     research = {c for f in (app_mod.HERE.parent / "lab/futures/research").glob("*.py") for c in app_mod.STRATEGY_CLASS.findall(f.read_text())}
     assert set(toml["strategies"]) == on_disk | set(research), "add the class to lab/crypto/families.toml, or drop a stale line"
     assert {t["family"] for t in toml["strategies"].values()} <= set(toml["families"])
@@ -579,36 +579,37 @@ def coverage_pages(client, query: str = "") -> str:
 def test_coverage_joins_the_families_to_the_results(conn, signed_in):
     seed(conn)
     conn.execute("TRUNCATE trials")  # family totals must exclude migration seeds and earlier tests' trials
-    conn.execute("INSERT INTO strategies (name, file, file_hash, timeframe) VALUES ('Mystery', 'x.py', 'h4', '5m')")
-    for name, exchange, trades in (("Strategy001", "binanceus", 120), ("Strategy001", "kraken", 30), ("Mystery", "binanceus", 7)):
+    conn.execute("INSERT INTO strategies (name, file, file_hash, timeframe) VALUES ('Mystery', 'x.py', 'h4', '5m'), "
+                 "('SystemD', 'user_data/strategies/system/SystemD.py', 'h5', '1d')")
+    for name, exchange, trades in (("SystemD", "binanceus", 120), ("SystemD", "kraken", 30), ("Mystery", "binanceus", 7)):
         conn.execute("INSERT INTO strategy_windows (strategy, exchange, win, days, trades) VALUES (%s, %s, 'all', 900, %s)",
                      (name, exchange, trades))
     for month, ok in ((8, False), (9, True), (10, True)):
         start = dt.date(2026, month, 1)
         conn.execute("INSERT INTO walkforward (strategy, exchange, fold_start, train_start, test_end, cache_key, ok) "
-                     "VALUES ('Strategy001', 'binanceus', %s, %s, %s, 'k', %s)", (start, start - dt.timedelta(days=180), start, ok))
-    conn.execute("INSERT INTO trials (strategy, exchange, variant) VALUES ('Strategy001', 'binanceus', 'as-is'), "
-                 "('Strategy001', 'binanceus', 'p1'), ('Strategy001', 'kraken', 'as-is'), ('Mystery', 'binanceus', 'as-is')")
+                     "VALUES ('SystemD', 'binanceus', %s, %s, %s, 'k', %s)", (start, start - dt.timedelta(days=180), start, ok))
+    conn.execute("INSERT INTO trials (strategy, exchange, variant) VALUES ('SystemD', 'binanceus', 'as-is'), "
+                 "('SystemD', 'binanceus', 'p1'), ('SystemD', 'kraken', 'as-is'), ('Mystery', 'binanceus', 'as-is')")
     gates = [{"gate": g, "pass": True} for g in "abcde"]
     for exchange, passed, oos in (("binanceus", 3, 42), ("kraken", 4, 8)):
         conn.execute("INSERT INTO readiness (market, strategy, venue, score, ready, passed, trades, gates) "
-                     "VALUES ('crypto', 'Strategy001', %s, NULL, false, %s, %s, %s)", (exchange, passed, oos, Jsonb(gates)))
+                     "VALUES ('crypto', 'SystemD', %s, NULL, false, %s, %s, %s)", (exchange, passed, oos, Jsonb(gates)))
     trend = sum(t["family"] == "trend" for t in families()["strategies"].values())
     body = coverage_pages(signed_in[1])
     for needle in (f'1 of {trend}<br><span class="muted">2 months, 2 trials</span>',  # binanceus: a failed fold is no month
                    f'1 of {trend}<br><span class="muted">0 months, 1 trials</span>',  # kraken
                    f'1 of {trend}<br><span class="muted">2 months, 3 trials</span>',  # all venues
-                   "binanceus, kraken", ">150<", ">50<", "4 of 5 on kraken", "Hyperopt picks which raw columns cross",
+                   "binanceus, kraken", ">150<", ">50<", "4 of 5 on kraken",
                    '<td title="In the results only, not on disk.">gone</td>'):
         assert needle in body, needle
     # Mystery has results but no file and no toml line: gone, not untagged, and listed after every family.
     assert re.search(r"<td>Mystery</td>\s*<td>gone</td>", body) and ">untagged<" not in body
-    assert body.index("/strategies/Strategy001") < body.index(">Mystery<")
+    assert body.index("/strategies/SystemD") < body.index(">Mystery<")
 
 
 def test_coverage_on_an_empty_database_has_no_untagged_row(conn, signed_in):
     body = coverage_pages(signed_in[1])
-    assert ">untagged<" not in body and ">Diamond</a>" in body and ">BustShort<" in body
+    assert ">untagged<" not in body and ">SystemD</a>" in body and ">BustShort<" in body
 
 
 def test_a_strategy_class_missing_from_the_toml_shows_untagged(conn, signed_in, tmp_path, monkeypatch):
@@ -809,7 +810,8 @@ def test_account_setup_catalog_uses_typed_refs_and_latest_observations(conn, sig
             'paper:paper-longshot-abcdef01'} <= refs
     assert all(set(a) == {'id', 'label'} for a in data['accounts'])
     strategy = next(s for s in data['strategies'] if s['name'] == 'Strategy001')
-    assert strategy['family'] == 'trend' and strategy['venues'] == ['binanceus', 'kraken']
+    # A retired class keeps its results but no families.toml line.
+    assert strategy['family'] == 'Not classified' and strategy['venues'] == ['binanceus', 'kraken']
     assert strategy['description'] == app_mod.strategy_method('Strategy001')['description']
     assert '2,345.67' in response.text and 'Unknown reported units' in response.text
 
@@ -927,20 +929,20 @@ def test_signal_filter_keeps_coverage_categories_separate(conn, signed_in):
     client = signed_in[1]
     price = coverage_pages(client, "signal_source=price")
     structural = coverage_pages(client, "signal_source=structural")
-    assert ">Strategy001</a>" in price and ">HourBasedStrategy</a>" not in price
-    assert ">HourBasedStrategy</a>" in structural and ">Strategy001</a>" not in structural
-    assert "Signal source" in structural and "strategy-exit" in structural
+    assert ">SystemD</a>" in price and ">SystemD</a>" not in structural
+    assert "Signal source" in structural  # no crypto family is structural since tr-575, so the table is empty
     assert '<h2 class="sec">Residual clusters</h2>' not in structural
     assert "Clear the signal source filter" in structural
     for path in ("/coverage", "/markets/book"):
         assert client.get(path + "?signal_source=unknown").status_code == 404
 
 
-def test_coverage_pages_the_strategies_table(conn, signed_in):
+def test_coverage_pages_the_strategies_table(conn, signed_in, monkeypatch):
     app_mod, client = signed_in
-    total = len(app_mod.strategy_classes())
+    monkeypatch.setattr(app_mod, "COVERAGE_PAGE", 3)
+    total = len(families()["strategies"])  # on an empty database, every row is a families.toml line
     pages = -(-total // app_mod.COVERAGE_PAGE)
-    assert pages > 1, "the repo's strategies no longer fill two pages: this test needs a smaller page"
+    assert pages > 2
     first = client.get("/coverage").text
     rows = first[first.index('id="strategies"'):].count("<tr>") - 1
     assert rows == app_mod.COVERAGE_PAGE and f"Page 1 of {pages}" in first

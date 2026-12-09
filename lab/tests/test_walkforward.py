@@ -17,6 +17,8 @@ from lab.crypto import walkforward as wf
 from lab.tests.test_analyze import REPO
 
 TODAY = dt.date(2026, 11, 4)
+PRE = "lab/tests/fixtures/strategies/PreTrend.py"  # a preregistered-style fixture with one parameter
+FIVE = "lab/tests/fixtures/strategies/FiveMinute.py"  # a 5m fixture with no parameters
 TUNE = {"spaces": "default", "epochs": 150, "early_stop": 40, "sampler": "NSGAIIISampler"}
 
 
@@ -123,7 +125,7 @@ def leaks(spy: WindowSpy, fold: tuple) -> list[tuple]:
     cli = wf.Cli.__new__(wf.Cli)
     cli.bt = spy
     spy.windows.clear()
-    res = cli.fold("Strategy001", "user_data/strategies/Strategy001.py", "binanceus", fold, 1)
+    res = cli.fold("FiveMinute", FIVE, "binanceus", fold, 1)
     assert res["ok"], res["error"]
     train_start, test_start, test_end = fold
     cutoff = test_start - dt.timedelta(days=wf.EMBARGO_DAYS)
@@ -154,7 +156,7 @@ def test_a_hyperopt_with_no_training_candles_is_no_data_and_a_crash_is_a_failure
                          ("WARNING - No data found for (ETH/USD, 5m, spot).\nKeyError: 'close'", False)):
         monkeypatch.setattr(wf.subprocess, "run", lambda cmd, out=out, **kw: types.SimpleNamespace(
             returncode=2, stdout=out, stderr=""))
-        res = cli.fold("Strategy001", "user_data/strategies/Strategy001.py", "binanceus", fold, 1)
+        res = cli.fold("FiveMinute", FIVE, "binanceus", fold, 1)
         assert res["ok"] is False and res.get("no_data", False) is no_data, res
 
 
@@ -173,18 +175,18 @@ def test_a_hyperopt_stopped_at_the_timeout_keeps_its_best_epoch_and_one_with_non
             out.mkdir()
             lines = [json.dumps({"loss": loss, "is_best": is_best, "params_details": details, "params_not_optimized": {}})
                      for loss, is_best, details in epochs]
-            (out / "strategy_Strategy001_test.fthypt").write_text("\n".join(lines) + '\n{"loss": 0.1, "is_be')
+            (out / "strategy_FiveMinute_test.fthypt").write_text("\n".join(lines) + '\n{"loss": 0.1, "is_be')
             raise wf.subprocess.TimeoutExpired(cmd, wf.TIMEOUT)
         return run
 
     monkeypatch.setattr(wf.subprocess, "run", killed([(2.0, True, {"roi": {"0": 0.2}, "stoploss": {"stoploss": -0.3}}),
                                                       (1.0, True, best),
                                                       (3.0, False, {"roi": {"0": 0.9}, "stoploss": {"stoploss": -0.9}})]))
-    res = cli.fold("Strategy001", "user_data/strategies/Strategy001.py", "binanceus", fold, 1)
+    res = cli.fold("FiveMinute", FIVE, "binanceus", fold, 1)
     assert res["ok"] and "stopped at WF_TIMEOUT" in res["error"] and res["epochs_run"] == 3, res
     assert res["params"] == best and res["tuned"]["trades"] == 1
     monkeypatch.setattr(wf.subprocess, "run", killed([(100000.0, False, best)]))  # no epoch reached MIN_TRADES
-    res = cli.fold("Strategy001", "user_data/strategies/Strategy001.py", "binanceus", fold, 1)
+    res = cli.fold("FiveMinute", FIVE, "binanceus", fold, 1)
     assert res["ok"] is False and res["error"].startswith(f"hyperopt timed out after {wf.TIMEOUT}s, 1 epochs"), res
 
 
@@ -513,10 +515,10 @@ def test_detail_candles_invalidate_fold_cache(wlab, monkeypatch):
 def test_a_strategy_without_parameters_tunes_roi_and_stoploss_with_fewer_epochs(monkeypatch):
     monkeypatch.setattr(analyze, "REPO", REPO)
     monkeypatch.setattr(wf, "SAMPLERS", ["NSGAIIISampler"])
-    assert wf.tuning("Diamond", "user_data/strategies/Diamond.py", 1) == {
+    assert wf.tuning("PreTrend", PRE, 1) == {
         "spaces": "default", "epochs": wf.EPOCHS, "early_stop": wf.EARLY_STOP, "sampler": "NSGAIIISampler"}
-    assert wf.tuning("BreakEven", "user_data/strategies/BreakEven.py", 1)["spaces"] == "roi stoploss"
-    assert wf.tuning("BreakEven", "user_data/strategies/BreakEven.py", 1)["epochs"] == wf.EPOCHS_ROI
+    assert wf.tuning("FiveMinute", FIVE, 1)["spaces"] == "roi stoploss"
+    assert wf.tuning("FiveMinute", FIVE, 1)["epochs"] == wf.EPOCHS_ROI
     assert wf.has_parameters("user_data/strategies/Missing.py"), "an unreadable file gets the full search"
 
 
@@ -609,27 +611,19 @@ def test_a_crashed_shard_is_recorded_and_the_run_still_finishes(wlab, monkeypatc
     assert not ok and "RuntimeError: db gone" in raw["error"]
 
 
-def test_a_freqai_strategy_is_no_candidate(wlab):
-    wlab.execute("INSERT INTO strategies (name, file, file_hash, timeframe) VALUES "
-                 "('MLLightGBMBaseline', 'user_data/strategies/ml/MLLightGBMBaseline.py', 'h', '1h')")
-    wlab.execute("INSERT INTO strategy_windows (strategy, exchange, win, days, trades, expectancy_lo) "
-                 "VALUES ('MLLightGBMBaseline', 'binanceus', '365d', 365, 100, 0.05)")
-    assert "MLLightGBMBaseline" not in [c["name"] for c in wf.candidates(wlab)]
-
-
 def with_confidence(monkeypatch, **changes):
     cfg = wf.suggest.load_all()
     monkeypatch.setattr(wf.suggest, "load_all", lambda: {**cfg, "confidence": {**cfg["confidence"], **changes}})
 
 
 def detail_fold(monkeypatch, spy, hold=None):
-    """One October fold (a 31-day test month) of Strategy001 through Cli.fold, its backtests answered by spy."""
+    """One October fold (a 31-day test month) of FiveMinute through Cli.fold, its backtests answered by spy."""
     monkeypatch.setattr(analyze, "USER_DATA", REPO / "user_data")
     cli = wf.Cli.__new__(wf.Cli)
     cli.bt = spy
     fold = wf.folds(TODAY, n=1)[0]
     assert (fold[2] - fold[1]).days == 31
-    return fold, cli.fold("Strategy001", "user_data/strategies/Strategy001.py", "binanceus", fold, 1, hold=hold)
+    return fold, cli.fold("FiveMinute", FIVE, "binanceus", fold, 1, hold=hold)
 
 
 def test_the_detail_replay_runs_in_contiguous_pieces_each_under_its_own_hold(monkeypatch):
@@ -697,9 +691,9 @@ def test_folds_share_a_budget_below_a_whole_month_of_detail_and_never_exceed_it(
     monkeypatch.setattr(wf, "MEMORY_GB", 3.0)
     monkeypatch.setattr(wf, "WORKERS", 2)
     wlab.execute("INSERT INTO strategies (name, file, file_hash, timeframe) "
-                 "VALUES ('Strategy001', 'user_data/strategies/Strategy001.py', 'h', '5m')")
+                 "VALUES ('FiveMinute', 'lab/tests/fixtures/strategies/FiveMinute.py', 'h', '5m')")
     monkeypatch.setattr(wf, "candidates", lambda conn: [
-        {"name": "Strategy001", "file": "user_data/strategies/Strategy001.py", "file_hash": "h", "timeframe": "5m"}])
+        {"name": "FiveMinute", "file": FIVE, "file_hash": "h", "timeframe": "5m"}])
     used, held = [], []
 
     class Budget(analyze.Budget):
@@ -803,14 +797,14 @@ def test_a_fold_runs_only_its_detail_scenario_and_stores_no_delay_or_nudge(wlab,
     cli = wf.Cli.__new__(wf.Cli)
     cli.bt = spy
     fold = wf.folds(TODAY, n=1)[0]
-    res = cli.fold("Strategy001", "user_data/strategies/Strategy001.py", "binanceus", fold, 1)
+    res = cli.fold("FiveMinute", FIVE, "binanceus", fold, 1)
     assert res["ok"], res["error"]
     replays = [r for r in spy.runs if r[0].endswith("Robustness")]
     assert [detail for _, detail in replays] == ["1m"] * 5, "only the detail replay, in 7-day pieces; no delay or nudge"
     assert list(res["robustness"]) == ["detail:1m"]
-    task = {"name": "Strategy001", "exchange": "binanceus", "fold": fold, "key": "k", "candles": "c", "seed": 1,
+    task = {"name": "FiveMinute", "exchange": "binanceus", "fold": fold, "key": "k", "candles": "c", "seed": 1,
             "attempts": 0, "tune": TUNE}
-    wlab.execute("INSERT INTO strategies (name, file, file_hash, timeframe) VALUES ('Strategy001', 'f.py', 'h', '5m')")
+    wlab.execute("INSERT INTO strategies (name, file, file_hash, timeframe) VALUES ('FiveMinute', 'f.py', 'h', '5m')")
     wf.store(wlab, task, res)
     stored = wlab.execute("SELECT robustness FROM walkforward").fetchone()[0]
     assert set(stored) == {"detail:1m", "_settings"}
@@ -822,7 +816,7 @@ def test_a_replay_writes_back_the_stored_params_and_runs_only_delay_and_nudges(m
     cli = wf.Cli.__new__(wf.Cli)
     cli.bt = spy
     fold = wf.folds(TODAY, n=1)[0]
-    res = cli.replay("Strategy001", "user_data/strategies/Strategy001.py", "binanceus", fold, {"buy": {"x": 10}})
+    res = cli.replay("FiveMinute", FIVE, "binanceus", fold, {"buy": {"x": 10}})
     assert list(res) == ["delay:1", "nudge:buy.x:down", "nudge:buy.x:up"]
     assert all(r["ok"] for r in res.values()), res
     assert all(detail is None for _, detail in spy.runs) and len(spy.runs) == 3
@@ -875,23 +869,25 @@ def test_the_replay_prerequisites_and_code_are_not_part_of_the_cache_key(monkeyp
     assert robustness.settings(cfg["confidence"])["implementation"] == robustness.IMPLEMENTATION
 
 
-PRE = "user_data/strategies/catalogue/BtcTrend200.py"
-
 
 def test_a_preregistered_strategy_declares_its_parameters_and_is_never_tuned(monkeypatch):
     """suggest.toml [preregistered] runs a strategy as written: no hyperopt search and one fixed parameter set, so its
     folds add a single params trial to the register; its own cache key changes, no other strategy's."""
     monkeypatch.setattr(analyze, "REPO", REPO)
-    assert wf.preregistered()["BtcTrend200"] == ["kraken"]
+    box = dict(wf.suggest.load_all(), preregistered={"PreTrend": ["kraken"]})
+    monkeypatch.setattr(wf.suggest, "load_all", lambda: box)
+    assert wf.preregistered()["PreTrend"] == ["kraken"]
     assert wf.declared(PRE) == {"buy": {"trend_days": 200}}
-    assert wf.tuning("BtcTrend200", PRE, 1) == {"spaces": "none", "epochs": 0, "early_stop": 0, "sampler": None}
-    assert wf.tuning("Diamond", "user_data/strategies/Diamond.py", 1)["spaces"] == "default"
+    assert wf.tuning("PreTrend", PRE, 1) == {"spaces": "none", "epochs": 0, "early_stop": 0, "sampler": None}
+    assert wf.tuning("Other", PRE, 1)["spaces"] == "default", "the same file, not pre-registered, is searched"
     assert wf.has_parameters(PRE), "its parameter exists only for the nudge replay, so preregistration must skip the search"
 
 
 def test_a_preregistered_fold_runs_no_hyperopt_and_scores_its_declared_parameters(monkeypatch):
     monkeypatch.setattr(analyze, "USER_DATA", REPO / "user_data")
     monkeypatch.setattr(analyze, "REPO", REPO)
+    box = dict(wf.suggest.load_all(), preregistered={"PreTrend": ["kraken"]})
+    monkeypatch.setattr(wf.suggest, "load_all", lambda: box)
     spy = WindowSpy(monkeypatch)
     cli = wf.Cli.__new__(wf.Cli)
     cli.bt = spy
@@ -904,14 +900,14 @@ def test_a_preregistered_fold_runs_no_hyperopt_and_scores_its_declared_parameter
 
     monkeypatch.setattr(robustness, "run", run)
     fold = wf.folds(TODAY, n=1)[0]
-    res = cli.fold("BtcTrend200", PRE, "kraken", fold, 1)
+    res = cli.fold("PreTrend", PRE, "kraken", fold, 1)
     assert res["ok"] and res["error"] is None, res
     assert not [w for w in spy.windows if w[0] == "hyperopt"], "a pre-registered strategy is never tuned"
     assert res["params"] == {"buy": {"trend_days": 200}} and res["epochs_run"] == 0 and res["hyperopt_s"] is None
     assert res["tuned"] == res["base"], "its out-of-sample month is the strategy as written"
     assert res["is"]["trades"] == 1 and [w[1:] for w in spy.windows if w[0] == "backtest"] == [
         (fold[1], fold[2]), (fold[0], wf.train_end(fold[1]))]
-    assert written == [{"strategy_name": "BtcTrend200", "params": {"buy": {"trend_days": 200}}, "ft_stratparam_v": 1}]
+    assert written == [{"strategy_name": "PreTrend", "params": {"buy": {"trend_days": 200}}, "ft_stratparam_v": 1}]
     assert set(robustness.plan(suggest.load_all()["confidence"], res["params"], {"nudge"})) == {
         "nudge:buy.trend_days:down", "nudge:buy.trend_days:up"}, "the parameter nudges gate can pass by construction"
 
@@ -938,5 +934,5 @@ def test_an_expanding_window_trains_every_fold_from_the_first_candle():
     assert [f[1:] for f in grown] == [f[1:] for f in rolling]  # the same test months
     assert {f[0] for f in grown} == {since} and grown[-1][0] < rolling[-1][0]
     assert wf.expanding("user_data/strategies/system/SystemD.py")
-    assert not wf.expanding("user_data/strategies/forecast/CarverEwmac64.py")
+    assert not wf.expanding(PRE)
     assert "SystemD" in wf.preregistered() and wf.tuning("SystemD", "user_data/strategies/system/SystemD.py", 1)["epochs"] == 0

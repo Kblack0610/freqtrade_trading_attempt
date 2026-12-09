@@ -85,8 +85,7 @@ PAPER_ORDERS = ("SELECT a.venue, max(o.sent_at) AS newest FROM paper_orders o JO
 PAPER = ("SELECT account, capital, equity, open_positions, marked_at FROM paper_accounts "
          "WHERE marked_at IS NOT NULL AND venue = ANY(%s)")
 # The decision record (lab/core/decisions.py, migration 055): decisions per action, each account's newest pass
-# through the funnel, and the fills since a league's first traced entry that have no decision (a bot trade counts
-# once an entry order filled; lab/crypto/ingest.py writes crypto decisions).
+# through the funnel, and the paper fills since a league's first traced entry that have no decision.
 DECISIONS = "SELECT league, account, action, count(*) AS n FROM decisions GROUP BY 1, 2, 3"
 FUNNEL = """
 SELECT f.league, f.account, f.reason, f.n FROM decision_funnel f
@@ -97,12 +96,6 @@ SELECT 'event_contracts' AS league, count(*) AS n FROM paper_orders o JOIN paper
 WHERE o.contracts > 0 AND a.venue <> 'alpaca'
   AND o.sent_at >= (SELECT min(decided_at) FROM decisions WHERE league = 'event_contracts' AND action = 'enter')
   AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.fill_source = 'paper' AND d.fill_id = o.id)
-UNION ALL
-SELECT 'crypto', count(*) FROM bot_trades t
-WHERE (t.raw->>'nr_of_successful_entries')::int > 0
-  AND t.open_date >= (SELECT min(decided_at) FROM decisions WHERE league = 'crypto')
-  AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.fill_source = 'freqtrade' AND d.account = t.bot
-                  AND d.fill_id = t.trade_id AND d.decided_at = t.open_date)
 UNION ALL
 SELECT 'stocks', count(*) FROM paper_orders p JOIN paper_accounts a USING (account) WHERE a.venue = 'alpaca'
   AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.fill_source = 'paper' AND d.fill_id = p.id)

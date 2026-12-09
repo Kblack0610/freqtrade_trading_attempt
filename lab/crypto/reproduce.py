@@ -63,7 +63,7 @@ def chunk_sample(conn, rng: random.Random, n: int, ft_version: str, today: dt.da
         tf = analyze.chunk_timeframe(tf, overlay)
         if (ex, tf) not in digests:
             digests[ex, tf] = analyze.candle_digests(ex, tf, "chunk", today)
-        cfg = analyze.chunk_config({"name": name, "file": file, "file_hash": file_hash}, ex, start, overlay)
+        cfg = analyze.overlay_config(ex, overlay)
         candles = digests[ex, tf].get(analyze.digest_key(start, today), "")
         if analyze.chunk_key(file_hash, ex, start, end, ft_version, candles, cfg) == key:
             out.append({"id": cid, "strategy": strategy, "exchange": ex, "start": start, "end": end,

@@ -22,9 +22,6 @@ images:
   - name: trader
     newName: ghcr.io/kblack0610/trader
     digest: {OLD}  # sha-1111111
-  - name: trader-ml
-    newName: ghcr.io/kblack0610/trader-ml
-    digest: {OLD}  # sha-1111111
   - name: after
     digest: {OLD}
 """
@@ -33,15 +30,8 @@ images:
 def test_bump_sets_only_the_trader_digest():
     out = bump(KUSTOMIZATION, NEW, "sha-2222222")
     assert f"    digest: {NEW}  # sha-2222222" in out.split("\n")
-    assert out.count(OLD) == 3
+    assert out.count(OLD) == 2
     assert out.replace(f"{NEW}  # sha-2222222", f"{OLD}  # sha-1111111") == KUSTOMIZATION
-
-
-def test_bump_sets_the_trader_ml_digest_by_name():
-    out = bump(KUSTOMIZATION, NEW, "sha-2222222", "trader-ml")
-    lines = out.split("\n")
-    assert lines[lines.index("  - name: trader-ml") + 2] == f"    digest: {NEW}  # sha-2222222"
-    assert out.count(OLD) == 3
 
 
 def test_bump_is_a_no_op_when_already_pinned():

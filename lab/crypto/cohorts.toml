@@ -22,7 +22,7 @@ venues = ["binanceus", "coinbase", "kraken"]
 # fees, live candles: the drift table). A strategy file added to the repo is a trial whether or not a bot runs it.
 kind = "all"
 venues = ["binanceus"]
-skip_families = ["template", "exit-example", "biased-control", "short"]
+skip_families = ["biased-control", "short"]
 
 [strategies.budget]
 # OHLCV calls a minute the cohort may make on a venue: one per pair per new candle, summed over its bots. binanceus
