@@ -79,6 +79,27 @@ What the numbers mean:
 | Trades still needed | How many more trades the average needs before its low end clears zero, if it holds |
 | Drift | For a strategy that is also a paper bot: how well the bot's trades match a backtest of the same days |
 
+### Strategy diversification versus the league
+
+`lab/crypto/analyze.py` builds `strategy_diversification` nightly from the same series map and league membership as `correlation_rows`. Candidate A is its raw daily fractional net return series, without BTC residualization. Basket B averages the other league strategies' returns on that exchange with equal fixed weights. A league candidate excludes itself. This reports the diversification benefit of a hypothetical 50/50 risk-weighted combination of A and B; it does not set allocations, promotion gates or forecast FDM/IDM settings.
+
+Use A's latest `CORR_DAYS` dates (365). A peer needs at least `CORR_MIN_DAYS` (60) finite overlapping returns and nonzero sample variance on that overlap. Align A and every eligible peer on their common finite dates before averaging peers. Missing returns are never filled with zero, and peer weights never change by day. Compute Pearson rho on A and B and pass it to `lab/core/risk.py`'s `diversification_multiplier([0.5, 0.5], [[1, rho], [rho, 1]])`. The helper floors negative correlations at zero for the multiplier, whose range is 1 to sqrt(2); higher means more diversification benefit. The stored `rho` retains its sign.
+
+Migration `078` keys the table by strategy and exchange. `as_of` is A's latest date, including when that date has a nonfinite return; it is null for an empty candidate. `days` counts common finite dates and `peers` lists eligible peer names. With no eligible peers, `days` counts A's finite dates in its window. A null multiplier carries one reason: `no_eligible_peers`, `insufficient_common_days`, `zero_candidate_variance`, `zero_basket_variance` or `nonfinite_rho`. The first applicable reason in that order wins. Unavailable rows retain their day and peer counts; rho is null. Each nightly refresh replaces all rows in the correlations transaction, removing stale strategies and exchanges.
+
+Read the report directly from SQL:
+
+```sql
+SELECT strategy, exchange, multiplier, rho, days,
+       cardinality(peers) AS peer_count, peers, as_of, unavailable_reason
+FROM strategy_diversification
+ORDER BY exchange, strategy;
+```
+
+| Symptom | Check |
+|---|---|
+| A diversification multiplier is null | Read `unavailable_reason`, `days` and `peers`; check peer overlap, then the variance of A and the aligned basket |
+
 Reference: [The analysis](../README.md#the-analysis).
 
 ## Step 3: walk-forward (tuning tested on unseen months)
