@@ -92,7 +92,7 @@ from lab.core.consts import REPO_ENV as REPO, RESULTS, SHARD
 from lab.inputs import calls
 from lab import metrics
 from lab.core import risk
-from lab.crypto import book, confidence, horizon, loop, markouts, mixtures, scorecard, shadow, suggest, tiers, universe, variants, volatility
+from lab.crypto import book, bot, confidence, horizon, loop, markouts, mixtures, scorecard, shadow, suggest, tiers, universe, variants, volatility
 from lab.core.db import Reconnecting
 from lab.core.util import finite, utc
 
@@ -154,8 +154,11 @@ def close_shard(conn, shard_id: int, job: str, summary: dict, ok: bool, shards: 
     return [r[0] for r in rows] if len(rows) >= shards else None
 
 
-def config_files(exchange: str) -> list[Path]:
-    return [USER_DATA / "config.base.json", USER_DATA / "exchanges" / f"{exchange}.json"]
+def config_files(exchange: str, strategy: str | None = None) -> list[Path]:
+    """The base and venue files, then the strategy's family config (lab/crypto/bot.py strategy_configs). The family
+    config is not in config_digest: generate.py writes its contents into the strategy file, whose hash keys the cache."""
+    return [USER_DATA / "config.base.json", USER_DATA / "exchanges" / f"{exchange}.json",
+            *(bot.strategy_configs(USER_DATA, strategy) if strategy else [])]
 
 
 def wallet() -> float:
@@ -486,7 +489,7 @@ class Cli:
                 return {"ok": False, "error": error, "duration_s": time.monotonic() - t0}
         with tempfile.TemporaryDirectory(prefix="bt-") as d:
             cmd = ["freqtrade", "backtesting", "--userdir", str(USER_DATA), "--recursive-strategy-search",
-                   *[a for p in config_files(exchange) for a in ("-c", str(p))],
+                   *[a for p in config_files(exchange, strategy) for a in ("-c", str(p))],
                    "--datadir", str(RESULTS / "data" / exchange), "--strategy", strategy,
                    "--timerange", f"{start:%Y%m%d}-{end:%Y%m%d}", "--export", "trades",
                    "--backtest-directory", d, "--cache", "none"]
@@ -574,7 +577,7 @@ def _bias_one(kind: str, strategy: str, strategy_path: str | None, scratch: Path
         return (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)).strftime("%Y%m%d") + "-"
 
     days = LOOKAHEAD_DAYS if kind == "lookahead" else RECURSIVE_DAYS
-    argv = [f"{kind}-analysis", "--userdir", str(USER_DATA), "--recursive-strategy-search", *[a for p in config_files(BIAS_EXCHANGE) for a in ("-c", str(p))],
+    argv = [f"{kind}-analysis", "--userdir", str(USER_DATA), "--recursive-strategy-search", *[a for p in config_files(BIAS_EXCHANGE, strategy) for a in ("-c", str(p))],
             "--datadir", str(RESULTS / "data" / BIAS_EXCHANGE), "--strategy", strategy, "--timerange", since(days)]
     if strategy_path:
         argv += ["--strategy-path", strategy_path]

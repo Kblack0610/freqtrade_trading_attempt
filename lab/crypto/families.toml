@@ -262,6 +262,9 @@ CarverTrendStrength64_1h = { family = "trend", inputs = ["ohlcv"] }
 CarverTrendStrength64_4h = { family = "trend", inputs = ["ohlcv"] }
 CarverVolHold = { family = "trend", inputs = ["ohlcv"], note = "Always long; only the volatility scale sizes it, so it is a risk-scaled hold, not a signal." }
 
+# user_data/strategies/system/: the system, Carver's Systematic Trading Ch15 (docs/systematic-trading.md)
+SystemD = { family = "trend", inputs = ["ohlcv"], note = "EWMAC 16:64, 32:128, 64:256 combined, sized by forecast/10 with 10% inertia." }
+
 # Signal origin is separate from inputs (the data dependency). Horizons describe the exit rule;
 # measured holding-time cohorts stay in the diversity archive rather than being guessed here.
 [signal_sources]
