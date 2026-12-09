@@ -93,6 +93,21 @@ def test_ewma_vol_finds_the_true_daily_vol_and_never_reads_ahead():
         pd.testing.assert_series_equal(risk.price_vol(close.iloc[:cut]), whole.iloc[:cut])
 
 
+def test_predictable_risk_from_known_daily_prices():
+    close = pd.Series([100.0] * 34 + [110.0, 99.0, 118.8],
+                      index=pd.date_range("2026-01-01", periods=37, freq="D"))
+    got = risk.price_vol(close)
+    # 33 flat days, then +10%, -10%, +20%; App D uses squared returns without demeaning.
+    alpha = 2 / 37
+    variance = alpha * 0.1 ** 2
+    variance = alpha * 0.1 ** 2 + (1 - alpha) * variance
+    variance = alpha * 0.2 ** 2 + (1 - alpha) * variance
+    assert got.iloc[:36].isna().all()
+    assert got.iloc[-1] == pytest.approx(math.sqrt(variance))
+    np.testing.assert_allclose(risk.price_vol(close * 10), got, equal_nan=True)
+    assert risk.price_vol(pd.Series([100.0] * 37)).iloc[-1] == 0.0
+
+
 def test_diversification_multiplier_matches_the_book():
     two = np.array([[1, 0.9], [0.9, 1]])
     assert risk.diversification_multiplier([0.5, 0.5], two) == pytest.approx(1 / math.sqrt(0.95))  # 1.026
