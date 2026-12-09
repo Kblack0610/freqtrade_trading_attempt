@@ -62,7 +62,7 @@ def test_split_measures_the_gap_against_every_whitelist_trade_and_on_fillable_pa
     liq = {"BTC/USDT": {"volume": 2e6, "spread": 0.002}, "THIN/USDT": {"volume": 5e3, "spread": 0.02}}
     uni = sb.tag([("BTC/USDT", 0.0), ("THIN/USDT", 0.06), ("THIN/USDT", 0.06)], liq, set())
     white = sb.tag([("BTC/USDT", 0.01)], liq, set())
-    r = sb.split(uni, white, [0.01, 0.01])
+    r = sb.band_gaps(uni, white, [0.01, 0.01])
     assert r["gap_all"]["gap"] == pytest.approx(0.04 - 0.01)
     assert r["gap_fillable"] == {"universe_trades": 1, "universe_mean": 0.0, "gap": pytest.approx(-0.01)}
     thin = next(b for b in r["volume"] if b["band"] == "<10k")

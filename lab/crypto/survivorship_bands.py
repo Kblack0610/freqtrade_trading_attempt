@@ -36,12 +36,12 @@ import pandas as pd
 
 from lab.crypto import backfill, survivorship
 
-EXCHANGE = "binanceus"
+VENUE = "binanceus"
 VOLUME_EDGES = (10_000.0, 100_000.0, 1_000_000.0)  # median daily quote volume, USDT
 SPREAD_EDGES = (0.003, 0.006, 0.012)  # the spread estimate, a share of price
 FILLABLE = {"volume": 100_000.0, "spread": 0.006}  # at least this volume, under this spread, not delisting
 
-FOLDS = """
+RERUN_FOLDS = """
 SELECT w.strategy, w.fold_start, w.test_end, w.train_start, w.params, w.survivorship, s.file, w.tuned_returns
 FROM walkforward w JOIN strategies s ON s.name = w.strategy
 WHERE w.exchange = %s AND w.strategy = ANY(%s) AND (w.survivorship->>'ok')::bool
@@ -59,16 +59,16 @@ def bands(edges: tuple, unit) -> list[str]:
     return lo + [">=" + unit(edges[-1])]
 
 
-def money(x: float) -> str:
+def usd_label(x: float) -> str:
     return f"{x / 1e6:g}M" if x >= 1e6 else f"{x / 1e3:g}k"
 
 
-def pct(x: float) -> str:
+def share_label(x: float) -> str:
     return f"{x:.1%}"
 
 
-VOLUME_BANDS = bands(VOLUME_EDGES, money)
-SPREAD_BANDS = bands(SPREAD_EDGES, pct)
+VOLUME_BANDS = bands(VOLUME_EDGES, usd_label)
+SPREAD_BANDS = bands(SPREAD_EDGES, share_label)
 
 
 def band(x: float | None, edges: tuple, names: list[str]) -> str:
@@ -122,7 +122,7 @@ def mean(xs: list[float]) -> float | None:
     return float(np.mean(xs)) if xs else None
 
 
-def split(universe: list[dict], whitelist: list[dict], whitelist_all: list[float]) -> dict:
+def band_gaps(universe: list[dict], whitelist: list[dict], whitelist_all: list[float]) -> dict:
     """Trades and mean a trade per band on both sides, and the gap against every whitelist trade with the universe
     pooled, on fillable pairs only, and without delisting pairs."""
     total = sum(t["ratio"] for t in universe)
@@ -161,7 +161,7 @@ def universe_trades(fold: dict, runner, ended: set[str]) -> list[tuple] | None:
     if runner is None:
         return None
     pairs = sorted(s["candles"])  # the rerun's own pairs, not today's coverage
-    res = runner.rerun(fold["strategy"], fold["file"], EXCHANGE, (fold["train_start"], fold["fold_start"],
+    res = runner.rerun(fold["strategy"], fold["file"], VENUE, (fold["train_start"], fold["fold_start"],
                                                                      fold["test_end"]), fold["params"], pairs)
     if not res["ok"]:
         raise RuntimeError(f"{fold['strategy']} {fold['fold_start']:%Y-%m}: {res.get('error')}")
@@ -172,11 +172,11 @@ def universe_trades(fold: dict, runner, ended: set[str]) -> list[tuple] | None:
     return [(p, r) for p, _, _, r in out["dated"]]
 
 
-def measure(conn, strategies: list[str], runner=None, workers: int = 4) -> dict:
+def measure_strategies(conn, strategies: list[str], runner=None, workers: int = 4) -> dict:
     folds = [dict(zip(["strategy", "fold_start", "test_end", "train_start", "params", "survivorship", "file",
                        "tuned_returns"], r))
-             for r in conn.execute(FOLDS, (EXCHANGE, strategies))]
-    last = dict(conn.execute(WINDOWS, (EXCHANGE,)).fetchall())
+             for r in conn.execute(RERUN_FOLDS, (VENUE, strategies))]
+    last = dict(conn.execute(WINDOWS, (VENUE,)).fetchall())
 
     def ended_of(f):
         cut = pd.Timestamp(f["test_end"], tz="UTC") - dt.timedelta(days=1)
@@ -192,7 +192,7 @@ def measure(conn, strategies: list[str], runner=None, workers: int = 4) -> dict:
             continue
         months = [f["fold_start"] for f, _ in mine]
         wl = {}
-        for fs, pair, ratio in conn.execute(WHITELIST, (name, EXCHANGE, months)):
+        for fs, pair, ratio in conn.execute(WHITELIST, (name, VENUE, months)):
             wl.setdefault(fs, []).append((pair, float(ratio)))
         uni, white, white_all = [], [], []
         for f, u in mine:
@@ -202,14 +202,14 @@ def measure(conn, strategies: list[str], runner=None, workers: int = 4) -> dict:
             dated = wl.get(f["fold_start"], [])
             dated = dated if len(dated) == len(returns) else []  # a fold with no or partial pairs stays out of the bands
             pairs = {p for p, _ in u} | {p for p, _ in dated}
-            liq = {p: liquidity(EXCHANGE, p, f["fold_start"], f["test_end"]) for p in pairs}
+            liq = {p: liquidity(VENUE, p, f["fold_start"], f["test_end"]) for p in pairs}
             uni += tag(u, liq, ended)
             white += tag(dated, liq, set())
-        out[name] = {"folds": len(mine), **split(uni, white, white_all)}
+        out[name] = {"folds": len(mine), **band_gaps(uni, white, white_all)}
     return out
 
 
-def fmt(x: float | None, share: bool = False) -> str:
+def cell(x: float | None, share: bool = False) -> str:
     return "n/a" if x is None else (f"{x:.0%}" if share else f"{x:+.4f}")
 
 
@@ -223,9 +223,9 @@ def markdown(res: dict) -> str:
             lines.append(f"| {name} | {r['error']} | | | | | |")
             continue
         thin_share = next((b["universe_share_of_sum"] for b in r["volume"] if b["band"] == thin), None)
-        lines.append(f"| {name} | {fmt(r['gap_all']['gap'])} | {r['gap_fillable']['universe_trades']} of "
-                     f"{r['gap_all']['universe_trades']} | {fmt(r['gap_fillable']['gap'])} | {fmt(thin_share, True)} | "
-                     f"{fmt(r['gap_without_delisting']['gap'])} | {r['delisting_trades']} |")
+        lines.append(f"| {name} | {cell(r['gap_all']['gap'])} | {r['gap_fillable']['universe_trades']} of "
+                     f"{r['gap_all']['universe_trades']} | {cell(r['gap_fillable']['gap'])} | {cell(thin_share, True)} | "
+                     f"{cell(r['gap_without_delisting']['gap'])} | {r['delisting_trades']} |")
     for key, names, title in (("volume", VOLUME_BANDS, "median daily volume, USDT"),
                               ("spread", SPREAD_BANDS, "spread estimate")):
         lines += ["", f"By {title}. U: universe trades, mean a trade, share of the universe's summed return. "
@@ -239,23 +239,23 @@ def markdown(res: dict) -> str:
             for b in names + ["no candles"]:
                 c = cells.get(b)
                 row.append("" if c is None else
-                           f"U {c['universe_trades']} {fmt(c['universe_mean'])} {fmt(c['universe_share_of_sum'], True)}; "
-                           f"W {c['whitelist_trades']} {fmt(c['whitelist_mean'])}")
+                           f"U {c['universe_trades']} {cell(c['universe_mean'])} {cell(c['universe_share_of_sum'], True)}; "
+                           f"W {c['whitelist_trades']} {cell(c['whitelist_mean'])}")
             lines.append(f"| {name} | {r['whitelist_dated']} of {r['whitelist_trades']} | " + " | ".join(row) + " |")
     return "\n".join(lines)
 
 
-def main(argv: list[str] | None = None) -> int:
+def run_cli(argv: list[str] | None = None) -> int:
     from lab.core.db import connect
 
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap = argparse.ArgumentParser(description=__doc__.band_gaps("\n\n")[0])
     ap.add_argument("strategies", nargs="+")
     ap.add_argument("--rerun", action="store_true", help="backtest folds whose stored rerun has no pairs")
     ap.add_argument("--json", help="also write the full result here")
     ap.add_argument("--workers", type=int, default=4)
     a = ap.parse_args(argv)
     with connect() as conn:
-        res = measure(conn, a.strategies, survivorship.Cli() if a.rerun else None, a.workers)
+        res = measure_strategies(conn, a.strategies, survivorship.Cli() if a.rerun else None, a.workers)
     if a.json:
         with open(a.json, "w") as f:
             json.dump(res, f, indent=1, default=str)
@@ -264,4 +264,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run_cli())
