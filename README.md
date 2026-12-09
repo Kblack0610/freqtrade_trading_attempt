@@ -439,6 +439,7 @@ The first run fetches full history (5m since 2019 on binanceus is the long pole)
 - `056`: `input_readings`, what our own input readers read (`lab/inputs/__init__.py`; the first is `lab/inputs/nws.py`), one row per input, key and read time.
 - `057`: `decisions` keyed by fill source, account, fill id and decided_at, so league bots (whose trade ids repeat across bots) join it: `lab/crypto/ingest.py` writes one `crypto` decision per traced bot trade.
 - `069`: the bankroll's day stop (`day`, `day_open`, `day_stop`) and `blind`, its cap now `[bankroll] ceiling`; `paper_accounts.money`, a lane account the bankroll sums.
+- `076`: range indexes on `paper_orders (sent_at)`, `paper_orders (settled_at)`, `bot_trades (open_date)` and `bot_trades (close_date)`, so `web/history.py`, the one definition of orders, fills, markets and P&L over a date range that `/today` reads, does not scan the ledger (tr-609).
 - `075`: `variation_daily`, one daily would-have return per EWMAC variation and venue, rebuilt by `lab/crypto/variations.py` on every analysis (tr-604).
 - `074`: drops the `har_target` research sleeve's rows from `walkforward_trades`; sizing uses the one estimator and book target in `lab/core/risk.py` (docs/systematic-trading.md Ch9, Ch10), and its `trials` rows stay counted.
 - `072`: `walkforward.survivorship`, a tuned fold's rerun over its venue's point-in-time universe with its candle coverage, written by `lab/crypto/survivorship.py`.

@@ -1159,6 +1159,34 @@ def test_today_counts_the_days_orders_fills_and_what_did_not_trade(conn, signed_
     assert "No dry run" in client.get("/today?day=2020-01-01").text and client.get("/today?day=nope").status_code == 404
 
 
+def test_history_ledger_counts_a_fill_on_its_open_and_its_pnl_on_its_close(conn):
+    """A fill opened before the range and closed in it adds P&L and no fill; markets count once across days."""
+    from psycopg.rows import dict_row
+
+    from web import history
+
+    a = dt.datetime(2026, 1, 5, tzinfo=dt.timezone.utc)
+    conn.execute("INSERT INTO paper_accounts (account, family, venue, variant, params, capital, started_at) VALUES "
+                 "('paper-longshot-aaaa1111', 'longshot', 'kalshi', 'aaaa1111', '{}', 1000, now())")
+    for market, sent, settled, profit in (("EARLY", a - dt.timedelta(days=2), a + dt.timedelta(hours=3), 4.0),
+                                          ("M0", a + dt.timedelta(hours=1), None, None),
+                                          ("M0", a + dt.timedelta(days=1), a + dt.timedelta(days=1, hours=2), -1.0),
+                                          ("LATE", a + dt.timedelta(days=2), a + dt.timedelta(days=2), 9.0)):
+        conn.execute("INSERT INTO paper_orders (account, market_id, side, stake, sent_at, quoted_at, contracts, price, fee, "
+                     "settled_at, payout, profit) VALUES ('paper-longshot-aaaa1111', %s, 'no', 10, %s, %s, 10, 0.9, 0, %s, 1, %s)",
+                     (market, sent, sent, settled, profit))
+
+    def query(sql, params=()):
+        return conn.cursor(row_factory=dict_row).execute(sql, params).fetchall()
+
+    two_days = history.ledger(query, a, a + dt.timedelta(days=2))
+    (row,) = two_days["fills"]
+    assert (row["fills"], row["pnl"]) == (2, 3.0)  # the two M0 opens; EARLY's +4 and M0's -1 closed in range
+    assert two_days["markets"] == 1 and two_days["orders"][0]["orders"] == 2  # M0 on two days counts once
+    first_day = history.ledger(query, a, a + dt.timedelta(days=1))
+    assert (first_day["fills"][0]["fills"], first_day["fills"][0]["pnl"]) == (1, 4.0)
+
+
 def test_coverage_shows_the_stage_gaps_red(conn, signed_in):
     body = signed_in[1].get("/coverage").text
     assert "Lifecycle stages" in body and '<td class="down">missing</td>' in body

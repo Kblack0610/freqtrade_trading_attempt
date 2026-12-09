@@ -44,7 +44,7 @@ from lab.stages import coverage as stage_coverage
 from lab.futures import paper as futures_lab
 from lab.stocks import paper as stocks_lab
 from lab.events import paper as paper_lab, paper_venues, sweep_ages as market_sweep_ages
-from web import auth, charts, exporter, glossary, lanes, nav
+from web import auth, charts, exporter, glossary, history, lanes, nav
 from web import venues as venue_roster
 
 HERE = Path(__file__).resolve().parent
@@ -582,32 +582,12 @@ PAPER_PROFITS = """
 SELECT account, array_agg(profit ORDER BY settled_at, id) AS profits FROM paper_orders
 WHERE contracts > 0 AND settled_at IS NOT NULL GROUP BY account
 """
-# /today: every dry run of one UTC day. Orders are the paper_orders sent that day (filled or not); a crypto
-# fill is its own order. Day P&L is the profit of fills that closed that day.
-DRY_SOURCES = ("freqtrade", "paper")
-TODAY_FILLS = """
-SELECT f.source, f.venue, CASE WHEN f.source = 'freqtrade' THEN NULL ELSE f.strategy END AS family,
-       count(DISTINCT f.account) AS accounts, count(DISTINCT f.strategy) AS strategies,
-       count(*) FILTER (WHERE f.open_date >= %(a)s AND f.open_date < %(b)s) AS fills,
-       count(DISTINCT f.instrument) FILTER (WHERE f.open_date >= %(a)s AND f.open_date < %(b)s) AS markets,
-       sum(f.profit_abs) FILTER (WHERE f.close_date >= %(a)s AND f.close_date < %(b)s) AS pnl
-FROM fills f
-WHERE f.source = ANY(%(src)s) AND ((f.open_date >= %(a)s AND f.open_date < %(b)s) OR (f.close_date >= %(a)s AND f.close_date < %(b)s))
-GROUP BY 1, 2, 3
-"""
-TODAY_ORDERS = """
-SELECT a.venue, a.family, count(*) AS orders FROM paper_orders o JOIN paper_accounts a USING (account)
-WHERE o.sent_at >= %s AND o.sent_at < %s GROUP BY 1, 2
-"""
+# /today: every dry run of one UTC day, the one-day case of web/history.py.
 TODAY_BEST = """
 SELECT f.*, m.title FROM fills f
 LEFT JOIN markets m ON f.source = 'paper' AND m.venue = f.venue AND m.market_id = f.instrument
 WHERE f.source = ANY(%s) AND f.close_date >= %s AND f.close_date < %s AND f.profit_ratio IS NOT NULL
 ORDER BY f.profit_ratio {order}, f.fill_id LIMIT 10
-"""
-# Distinct markets the day's fills opened in: a market two families traded counts once.
-TODAY_MARKETS = """
-SELECT count(DISTINCT (venue, instrument)) AS n FROM fills WHERE source = ANY(%s) AND open_date >= %s AND open_date < %s
 """
 TODAY_ACTIVE = """
 SELECT 'paper' AS source, venue, family FROM paper_accounts WHERE retired_at IS NULL GROUP BY 2, 3
@@ -645,13 +625,13 @@ def today(request: Request, day: str = ""):
         raise HTTPException(404, "day is YYYY-MM-DD")
     a = dt.datetime.combine(d, dt.time(), dt.timezone.utc)
     b = a + dt.timedelta(days=1)
-    board = today_board(rows(TODAY_FILLS, {"a": a, "b": b, "src": list(DRY_SOURCES)}), rows(TODAY_ORDERS, (a, b)),
-                        rows(TODAY_ACTIVE))
+    day_ledger = history.ledger(rows, a, b)
+    board = today_board(day_ledger["fills"], day_ledger["orders"], rows(TODAY_ACTIVE))
     return page(request, "today.html", day=d, prev=d - dt.timedelta(days=1),
                 next=d + dt.timedelta(days=1) if b <= dt.datetime.now(dt.timezone.utc) else None, **board,
-                markets=rows(TODAY_MARKETS, (list(DRY_SOURCES), a, b))[0]["n"],
-                best=rows(TODAY_BEST.format(order="DESC"), (list(DRY_SOURCES), a, b)),
-                worst=rows(TODAY_BEST.format(order="ASC"), (list(DRY_SOURCES), a, b)))
+                markets=day_ledger["markets"],
+                best=rows(TODAY_BEST.format(order="DESC"), (list(history.DRY_SOURCES), a, b)),
+                worst=rows(TODAY_BEST.format(order="ASC"), (list(history.DRY_SOURCES), a, b)))
 
 
 
@@ -688,7 +668,7 @@ def desk(request: Request):
     """Lot-size notes, the best dry run of each recent day and the weather bets, together."""
     user_of(request)
     since = dt.datetime.now(dt.timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0) - dt.timedelta(days=DESK_DAYS - 1)
-    sources = list(DRY_SOURCES)
+    sources = list(history.DRY_SOURCES)
     g = glossary.load()
     return page(request, "desk.html", days=DESK_DAYS, extreme=DESK_EXTREME,
                 sizing=[t for t in g["trading"] if t["group"] == "Sizing"],
