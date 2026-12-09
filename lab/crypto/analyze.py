@@ -92,7 +92,7 @@ from lab.core.consts import REPO_ENV as REPO, RESULTS, SHARD
 from lab.inputs import calls
 from lab import metrics
 from lab.core import risk
-from lab.crypto import book, bot, confidence, horizon, loop, markouts, mixtures, scorecard, shadow, suggest, tiers, universe, variants, volatility
+from lab.crypto import book, bot, confidence, horizon, loop, markouts, mixtures, scorecard, shadow, suggest, tiers, universe, variants, variations, volatility
 from lab.core.db import Reconnecting
 from lab.core.util import finite, utc
 
@@ -1296,6 +1296,8 @@ def main(runner: Runner | None = None, today: dt.date | None = None) -> int:
             cfg = suggest.load_all()
             summary.update(volatility.run(conn, vol_files(first, cfg["volatility"]["timeframe"]), cfg))
             lap("volatility")
+            summary.update(variations.run(conn, vol_files(first, "1d"), cfg))
+            lap("variations")
             summary.update(markouts.run(conn, RESULTS / "data", USER_DATA / "exchanges", cfg["markouts"]))
             lap("markouts")
             for step in (suggest, confidence, book, mixtures, scorecard, horizon, shadow, tiers, loop, calls):
