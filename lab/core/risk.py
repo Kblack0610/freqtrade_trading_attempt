@@ -19,6 +19,20 @@ YEAR = 365
 EULER_GAMMA = 0.5772156649015329
 
 
+def fit_normal(returns) -> tuple[float, float] | None:
+    """Normal maximum-likelihood (mean, deviation), in the input's units and period; deviation uses ddof=0.
+
+    None for fewer than two returns or non-finite data. Flat returns have zero deviation.
+    """
+    x = np.asarray(returns, dtype=float)
+    if x.ndim != 1:
+        raise ValueError("returns must be a one-dimensional series")
+    if len(x) < 2 or not np.isfinite(x).all():
+        return None
+    mean, deviation = norm.fit(x)
+    return float(mean), float(deviation)
+
+
 def moments(returns) -> tuple[float, float]:
     """Sample skew and plain (non-excess) kurtosis of a return series, 0 and 3 (the normal's) when too short to tell."""
     x = pd.Series(np.asarray(returns, dtype=float))

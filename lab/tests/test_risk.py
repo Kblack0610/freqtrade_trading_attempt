@@ -43,6 +43,28 @@ def test_moments_know_a_skewed_series_and_a_normal_one():
     assert risk.moments([0.1, 0.2]) == (0.0, 3.0)
 
 
+@pytest.mark.parametrize("container", [list, np.array, pd.Series])
+def test_normal_fit_matches_known_returns(container):
+    fitted = risk.fit_normal(container([-0.02, 0.0, 0.02, 0.04]))
+    assert fitted == pytest.approx((0.01, math.sqrt(0.0005)))
+
+
+@pytest.mark.parametrize("value", [0.0, 0.01, -0.02])
+def test_normal_fit_of_flat_returns_has_zero_deviation(value):
+    assert risk.fit_normal([value, value]) == pytest.approx((value, 0.0))
+
+
+@pytest.mark.parametrize("values", [[], [0.01], [0.01, np.nan], [np.inf, 0.0], [0.0, -np.inf]])
+def test_normal_fit_needs_two_finite_returns(values):
+    assert risk.fit_normal(values) is None
+
+
+@pytest.mark.parametrize("values", [0.01, [[0.01, 0.02], [0.03, 0.04]]])
+def test_normal_fit_rejects_non_series_input(values):
+    with pytest.raises(ValueError, match="one-dimensional"):
+        risk.fit_normal(values)
+
+
 def test_cost_in_sharpe_is_chapter_twelves_example():
     std = risk.standardised_cost(0.002 * 0.16, 0.16)  # a round trip costing 0.2% of an asset's 16% annual vol
     assert math.isclose(std, 0.002)

@@ -2,6 +2,8 @@
 
 This reference maps the code and data boundaries. The [README layout](../README.md#layout) is the module inventory; [overview](overview.md) describes the product.
 
+`lab/core/risk.py` owns shared return statistics. `fit_normal(returns)` fits a normal distribution and returns `(mean, deviation)` in the input's fractional units and period, without annualising. The maximum-likelihood deviation uses denominator N (ddof=0), unlike the sample deviation used for Sharpe and annual volatility. Supply a one-dimensional list, NumPy array or pandas Series with at least two finite returns; insufficient or non-finite data returns `None`, and other shapes raise `ValueError`. Flat returns give zero deviation. A fitted normal does not establish that returns follow a normal distribution.
+
 ## Layout
 
 | Path | What it is |
