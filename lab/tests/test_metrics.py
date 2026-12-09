@@ -138,6 +138,18 @@ def test_window_metrics_on_a_known_series():
     assert m == metrics.window_metrics(daily, t, 5)
 
 
+@pytest.mark.parametrize("returns, expected", [
+    ([0.0, 0.0, 0.0, 0.04], 2.0),
+    ([0.0, 0.0, 0.0, -0.04], -2.0),
+    ([-0.02, -0.01, 0.01, 0.02], 0.0),
+    ([0.01] * 4, 0.0),
+])
+def test_window_skew_uses_daily_returns_including_inactive_days(returns, expected):
+    daily = pd.DataFrame({"day": pd.date_range("2026-01-01", periods=len(returns)).date, "ret": returns})
+    t = trades(("2026-01-01", "2026-01-01", 1.0))
+    assert metrics.window_metrics(daily, t, 5)["skew"] == pytest.approx(expected)
+
+
 def test_regimes_need_200_days_for_a_trend():
     close = pd.Series(np.linspace(100, 300, 260), index=pd.date_range("2025-01-01", periods=260).date)
     r = metrics.regimes(close, 0.05, 30)
