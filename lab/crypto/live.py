@@ -153,7 +153,7 @@ def main() -> None:
     if problems:
         die("refusing to start: " + "; ".join(problems))
 
-    if edited_while_open(STATE, fingerprint(merged, strategy, USER_DATA), open_trades(STATE / "tradesv3.sqlite")):
+    if edited_while_open(STATE, fingerprint(merged, strategy, USER_DATA), open_trades(bot.trade_db(STATE))):
         die("refusing to start: the strategy, its params or the config changed while the bot holds open trades (docs/operating-rules.md)")
 
     print(f"live: {name}: {strategy} on {exchange}, REAL MONEY, {live['stage']}", flush=True)
