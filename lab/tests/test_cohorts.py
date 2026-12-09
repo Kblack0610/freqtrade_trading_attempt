@@ -7,7 +7,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from lab.crypto import analyze, cohorts, diversity, league, suggest, variants
+from lab.core.roster import roster_rows
+from lab.crypto import analyze, cohorts, diversity, suggest, variants
 
 _spec = importlib.util.spec_from_file_location(
     "cohort_roster", pathlib.Path(__file__).resolve().parents[2] / "ci" / "cohort_roster.py")
@@ -45,7 +46,7 @@ def test_the_shipped_cohort_config_picks_rows_league_accepts(tmp_path):
     assert len(lines) == cfg["top"] * len(cfg["venues"])
     roster = tmp_path / "roster.tsv"
     roster.write_text("\n".join(lines))
-    parsed = league.roster_rows(roster)
+    parsed = roster_rows(roster)
     assert {r.cohort for r in parsed} == {"aggressive"} and {r.overlay for r in parsed} == {oid}
 
 
@@ -155,7 +156,7 @@ def test_the_shipped_strategies_cohort_fits_its_budget_with_every_strategy_on_di
     assert len(lines) == len([s for s, _ in rows if family.get(s) not in cfg["skip_families"]]) * len(cfg["venues"])
     roster = tmp_path / "roster.tsv"
     roster.write_text("\n".join(lines))
-    assert {r.cohort for r in league.roster_rows(roster)} == {"strategies"}
+    assert {r.cohort for r in roster_rows(roster)} == {"strategies"}
 
 
 def test_strategy_rows_are_the_newest_discovery_less_biased_and_unloadable(conn):
@@ -240,7 +241,7 @@ def test_the_shipped_diverse_cohort_fits_its_budget_at_max_bots(tmp_path):
     assert len(lines) == cfg["max_bots"]
     roster = tmp_path / "roster.tsv"
     roster.write_text("\n".join(lines))
-    assert {r.cohort for r in league.roster_rows(roster)} == {"diverse"}
+    assert {r.cohort for r in roster_rows(roster)} == {"diverse"}
 
 
 def test_archive_elites_keep_the_timeframe_floor_and_venue(conn):
@@ -310,5 +311,5 @@ def test_the_shipped_winners_cohort_picks_rows_league_accepts(tmp_path):
     assert len(lines) == cfg["max_bots"]
     roster = tmp_path / "roster.tsv"
     roster.write_text("\n".join(lines))
-    parsed = league.roster_rows(roster)
+    parsed = roster_rows(roster)
     assert {r.cohort for r in parsed} == {"winners"} and {r.overlay for r in parsed} == {oid}

@@ -109,7 +109,7 @@ class {name}(IStrategy):
 
 
 def settings(cfg: dict | None = None) -> dict:
-    return (cfg or suggest.load_config())["calibration"]
+    return (cfg or suggest.load_all())["calibration"]
 
 
 def span(cfg: dict, today: dt.date) -> tuple[dt.date, dt.date]:
@@ -416,7 +416,7 @@ def run(conn, cfg: dict, today: dt.date, report: dict) -> bool:
 
 def main(today: dt.date | None = None) -> int:
     today = today or dt.datetime.now(dt.timezone.utc).date()
-    cfg = suggest.load_config()
+    cfg = suggest.load_all()
     with connect(autocommit=True) as conn:
         run_id = conn.execute("INSERT INTO runs (kind, name, raw, started_at) VALUES ('calibration', %s, '{}', now()) "
                               "RETURNING id", (str(today),)).fetchone()[0]

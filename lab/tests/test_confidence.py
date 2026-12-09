@@ -5,10 +5,11 @@ import pandas as pd
 import pytest
 from psycopg.types.json import Jsonb
 
+from lab.core import config as core_config
 from lab.crypto import confidence, robustness, suggest
 from lab import metrics
 
-CFG = suggest.load_config()
+CFG = suggest.load_all()
 C = CFG["confidence"]
 NOW = dt.datetime(2026, 11, 5, tzinfo=dt.timezone.utc)
 PAIR = ("Good", "binanceus")
@@ -407,7 +408,7 @@ def test_run_stores_a_row_and_replaces_the_last(conn):
 
 
 def test_nothing_inside_the_lockbox_reaches_the_score(conn):
-    cfg = {**suggest.load_config(), "lockbox": {"start": dt.date(2026, 5, 1)}}
+    cfg = {**suggest.load_all(), "lockbox": {"start": dt.date(2026, 5, 1)}}
     conn.execute("INSERT INTO strategies (name, file, file_hash) VALUES ('S', 'x', 'h')")
     for start, end in ((dt.date(2026, 4, 1), dt.date(2026, 5, 1)), (dt.date(2026, 5, 1), dt.date(2026, 6, 1))):
         conn.execute("INSERT INTO walkforward (strategy, exchange, fold_start, train_start, test_end, cache_key, ok) "
@@ -449,7 +450,7 @@ def test_no_reader_takes_a_stored_fold_whose_test_month_is_in_the_lockbox(conn):
     # Rows stored before the box existed (binanceus held 36): walk-forward no longer makes them, so every reader drops them.
     from lab.crypto import book, scorecard
 
-    cfg = {**suggest.load_config(), "lockbox": {"start": dt.date(2026, 5, 1)}}
+    cfg = {**suggest.load_all(), "lockbox": {"start": dt.date(2026, 5, 1)}}
     box = (cfg["lockbox"]["start"],)
     conn.execute("INSERT INTO strategies (name, file, file_hash) VALUES ('S', 'x', 'h')")
     for start, end in ((dt.date(2026, 4, 1), dt.date(2026, 5, 1)), (dt.date(2026, 5, 1), dt.date(2026, 6, 1))):
@@ -613,10 +614,10 @@ def test_survivorship_and_the_paper_gates_do_not_hold_back_the_replays():
 
 def test_a_prerequisite_naming_no_gate_is_refused():
     with pytest.raises(ValueError, match="no prerequisite gate: bais"):
-        confidence.cleared([suggest.gate("bias", "clean", "", True)], {**C, "replay_after": ["bias", "bais"]})
+        confidence.cleared([core_config.gate("bias", "clean", "", True)], {**C, "replay_after": ["bias", "bais"]})
     with pytest.raises(ValueError, match="entry delay"):
-        confidence.cleared([suggest.gate("entry delay", None, "", True)], {**C, "replay_after": ["entry delay"]})
-    named = [suggest.gate("deflated Sharpe, 40 trials", 0.99, "", True), suggest.gate("bias", "clean", "", False)]
+        confidence.cleared([core_config.gate("entry delay", None, "", True)], {**C, "replay_after": ["entry delay"]})
+    named = [core_config.gate("deflated Sharpe, 40 trials", 0.99, "", True), core_config.gate("bias", "clean", "", False)]
     assert confidence.cleared(named, {**C, "replay_after": ["deflated Sharpe"]})
     assert not confidence.cleared(named, {**C, "replay_after": ["deflated Sharpe", "bias"]})
 

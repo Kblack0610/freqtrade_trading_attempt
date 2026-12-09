@@ -16,10 +16,11 @@ import sqlite3
 import sys
 from pathlib import Path
 
+from lab.core import config as core_config
 from lab.core.consts import API_PORT, USER_DATA
 from lab.money import guard
 from lab.core import readiness
-from lab.crypto import bot, suggest
+from lab.crypto import bot
 from lab.core.db import connect
 
 STATE = Path(os.environ.get("LIVE_STATE", "/freqtrade/state"))
@@ -133,7 +134,7 @@ def main() -> None:
     if not (name and strategy and exchange and all(api.values())):
         die("need LIVE_BOT, LIVE_STRATEGY, LIVE_EXCHANGE and the FT_API secrets")
 
-    config = suggest.load_config()
+    config = core_config.load_config()
     live = config["live"]
     stage = guard.stage_of(live, config["book"])
     STATE.mkdir(parents=True, exist_ok=True)

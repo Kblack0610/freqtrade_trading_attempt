@@ -6,7 +6,7 @@ import pytest
 
 from lab import events
 from lab.inputs import calls
-from lab.crypto import taxonomy
+from lab.core import taxonomy
 from lab.events import families
 
 

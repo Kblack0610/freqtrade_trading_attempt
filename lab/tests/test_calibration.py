@@ -11,7 +11,7 @@ import pytest
 
 from lab.crypto import calibration, suggest
 
-C = {**suggest.load_config()["calibration"], "pairs": ["BTC/USD"]}
+C = {**suggest.load_all()["calibration"], "pairs": ["BTC/USD"]}
 START, END = dt.date(2024, 1, 1), dt.date(2025, 1, 1)
 
 
@@ -105,7 +105,7 @@ def test_a_resumed_universe_is_migrated_to_the_code(conn, tmp_path, monkeypatch)
     for f in migrations[:-1]:
         shutil.copy(f, behind / "migrations" / f.name)
     monkeypatch.setattr(calibration, "SCHEMA", "calibration_resume_test")
-    cfg = suggest.load_config()
+    cfg = suggest.load_all()
     newest = "SELECT count(*) FROM calibration_resume_test.schema_migrations WHERE version = %s"
     try:
         with monkeypatch.context() as m:
@@ -133,9 +133,9 @@ def test_one_universe_end_to_end(conn, tmp_path, monkeypatch):
     monkeypatch.setattr(calibration, "TRAIN_DAYS", 30)
     monkeypatch.setattr(calibration, "WORK", tmp_path)
     monkeypatch.setattr(calibration, "SCHEMA", "calibration_test")
-    cfg = suggest.load_config()
+    cfg = suggest.load_all()
     cfg["calibration"] = {**C, "oos_months": [1, 2], "edges": [0.04], "per_edge": 1, "nulls": 1}
-    monkeypatch.setattr(suggest, "load_config", lambda path=suggest.CONFIG: cfg)
+    monkeypatch.setattr(suggest, "load_all", lambda path=suggest.CONFIG: cfg)
     assert calibration.main(dt.date(2026, 11, 12)) == 0
     assert conn.execute("SELECT count(*) FROM calibration_test.calls").fetchone()[0] == 0  # production's ledger stays out
     raw, ok = conn.execute("SELECT raw, ok FROM runs WHERE kind = 'calibration'").fetchone()
@@ -158,7 +158,7 @@ def test_one_universe_end_to_end(conn, tmp_path, monkeypatch):
 def test_spa_and_stepm_find_the_one_real_edge(conn):
     """SPA rejects 'nothing beats cash' when one strategy has a real daily edge, and StepM names that strategy only."""
     pytest.importorskip("arch")
-    cfg = suggest.load_config()
+    cfg = suggest.load_all()
     end = cfg["lockbox"]["start"]
     rng = np.random.default_rng(3)
     rows = [(s, "binanceus", end - dt.timedelta(days=d), float(rng.normal(mu, 0.01)), 0.0, 1)

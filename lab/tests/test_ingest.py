@@ -2,7 +2,7 @@ import datetime as dt
 import pytest
 
 from lab.crypto import ingest
-from lab.crypto.league import Row
+from lab.core.roster import Row
 
 T0 = dt.datetime(2026, 11, 4, 12, tzinfo=dt.timezone.utc)
 

@@ -71,8 +71,10 @@ from pyarrow import fs as pafs
 
 from psycopg.types.json import Jsonb
 
+from lab.core import config as core_config
 from lab.core.consts import UTC
-from lab.crypto import confidence, suggest, taxonomy
+from lab.core import taxonomy
+from lab.crypto import confidence
 from lab import inputs, metrics
 from lab.core import risk
 from lab.core import readiness
@@ -84,7 +86,7 @@ from lab.events.backtest import Lookahead, Market
 from lab.events.history import _midnight
 from lab.events.links import LINE, outcome_word, pays
 from lab.stages.recorder import load_config
-from lab.crypto.suggest import gate as check
+from lab.core.config import gate as check
 from lab.core.util import s3_from_env
 
 LEAD = dt.timedelta(days=2)  # a line book reads quotes from this long before its window, for games early in it
@@ -1001,7 +1003,7 @@ def main(argv: list[str] | None = None, fs=None, today: dt.date | None = None) -
                     help="default: the venue's [family_venues] list, else every family its kind runs")
     ap.add_argument("--rerun", action="store_true", help="run every window again, stored or not")
     a = ap.parse_args(argv)
-    cfg, ccfg = load_config(), suggest.load_config()["confidence"]
+    cfg, ccfg = load_config(), core_config.load_config()["confidence"]
     fam = cfg["families"]
     if set(categories()) != {name for name, grid in fam.items() if isinstance(grid, dict)}:
         raise ValueError("every market family needs a category")

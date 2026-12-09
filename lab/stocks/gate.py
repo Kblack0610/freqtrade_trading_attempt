@@ -14,11 +14,11 @@ import datetime as dt
 import sys
 from collections import defaultdict
 
+from lab.core import config as core_config
 from lab import metrics
 from lab.core import readiness
 from lab.core.db import connect
 from lab.core.grid import variant_of, variants
-from lab.crypto import suggest
 from lab.events.families import daily_of, day, verdict
 from lab.stocks import paper
 
@@ -80,7 +80,7 @@ def main(argv: list[str] | None = None) -> int:
     argparse.ArgumentParser(prog="lab.stocks.gate", description="The readiness gate of the stock variants."
                             ).parse_args(argv)
     with connect(autocommit=True) as conn:
-        out = gate(conn, paper.load_config(), suggest.load_config()["confidence"])
+        out = gate(conn, paper.load_config(), core_config.load_config()["confidence"])
     print(out, flush=True)
     return 0
 

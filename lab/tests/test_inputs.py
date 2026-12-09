@@ -5,7 +5,7 @@ import requests
 
 from lab import inputs
 from lab.inputs import nws
-from lab.crypto import taxonomy
+from lab.core import taxonomy
 from lab.events import families
 from lab.core.api import Api
 from lab.tests.markets_fakes import Resp, Session

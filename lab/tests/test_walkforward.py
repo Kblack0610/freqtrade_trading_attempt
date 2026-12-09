@@ -10,6 +10,7 @@ import pytest
 
 from psycopg.types.json import Jsonb
 
+from lab.core import config as core_config
 from lab.crypto import analyze, confidence, robustness, suggest
 from lab import metrics
 from lab.crypto import walkforward as wf
@@ -51,7 +52,7 @@ class FakeRunner:
     def replay(self, strategy, file, exchange, fold, params):
         self.replays.append((strategy, fold[1], exchange))
         return {name: {"ok": True, "error": None, "trades": 12, "returns": [0.03 / 12] * 12}
-                for name in robustness.plan(suggest.load_config()["confidence"], params, wf.REPLAY_KINDS)}
+                for name in robustness.plan(suggest.load_all()["confidence"], params, wf.REPLAY_KINDS)}
 
 
 @pytest.fixture
@@ -61,8 +62,8 @@ def wlab(conn, monkeypatch):
     monkeypatch.setattr(wf, "FOLDS", 3)
     monkeypatch.setattr(wf, "WORKERS", 2)
     monkeypatch.setattr(wf, "EXCHANGES", ["binanceus"])
-    box = dict(wf.suggest.load_config(), lockbox={"start": dt.date(2099, 1, 1)})
-    monkeypatch.setattr(wf.suggest, "load_config", lambda: box)
+    box = dict(wf.suggest.load_all(), lockbox={"start": dt.date(2099, 1, 1)})
+    monkeypatch.setattr(wf.suggest, "load_all", lambda: box)
     monkeypatch.setattr(wf.suggest, "run", lambda c: {})  # keeps the fixture's suggestions, which pick the candidates
     backfilled(conn, "binanceus", "2019-09-01")
     now = dt.datetime.now(dt.timezone.utc)
@@ -301,8 +302,8 @@ def test_a_new_month_or_a_changed_file_reruns_only_what_it_touches(wlab):
 
 
 def test_a_run_tests_no_month_inside_the_lockbox(wlab, monkeypatch):
-    box = dict(wf.suggest.load_config(), lockbox={"start": dt.date(2026, 9, 1)})
-    monkeypatch.setattr(wf.suggest, "load_config", lambda: box)
+    box = dict(wf.suggest.load_all(), lockbox={"start": dt.date(2026, 9, 1)})
+    monkeypatch.setattr(wf.suggest, "load_all", lambda: box)
     runner = FakeRunner()
     wf.main(runner, TODAY)
     assert runner.calls and max(c[1] for c in runner.calls) == dt.date(2026, 8, 1)
@@ -374,9 +375,9 @@ def test_retune_rows_come_from_stored_folds(wlab, monkeypatch):
 
     monkeypatch.setattr(wf, "ONLY", {"Live"})
     wf.main(FakeRunner(), TODAY)
-    box = suggest.load_config()
+    box = suggest.load_all()
     monkeypatch.undo()
-    monkeypatch.setattr(suggest, "load_config", lambda: box)
+    monkeypatch.setattr(suggest, "load_all", lambda: box)
     assert "retune" not in suggest.run(wlab)["suggestions"], "no lookahead verdict yet, so no retune"
     wlab.execute("INSERT INTO bias_checks (strategy, kind, file_hash, has_bias) VALUES ('Live', 'lookahead', 'Live-1', false)")
     assert suggest.run(wlab)["suggestions"]["retune"] == 1
@@ -488,9 +489,9 @@ def test_a_rescheduled_shard_counts_the_budget_from_the_jobs_first_start(wlab, m
 
 
 def test_robustness_configuration_invalidates_cached_folds(monkeypatch):
-    cfg = wf.suggest.load_config()
+    cfg = wf.suggest.load_all()
     first = wf.fold_key('h', 'binanceus', (TODAY, TODAY, TODAY), 'v', 'candles', TUNE)
-    monkeypatch.setattr(wf.suggest, 'load_config', lambda: {**cfg, 'confidence': {
+    monkeypatch.setattr(wf.suggest, 'load_all', lambda: {**cfg, 'confidence': {
         **cfg['confidence'], 'entry_delay_candles': cfg['confidence']['entry_delay_candles'] + 1}})
     assert wf.fold_key('h', 'binanceus', (TODAY, TODAY, TODAY), 'v', 'candles', TUNE) != first
 
@@ -617,8 +618,8 @@ def test_a_freqai_strategy_is_no_candidate(wlab):
 
 
 def with_confidence(monkeypatch, **changes):
-    cfg = wf.suggest.load_config()
-    monkeypatch.setattr(wf.suggest, "load_config", lambda: {**cfg, "confidence": {**cfg["confidence"], **changes}})
+    cfg = wf.suggest.load_all()
+    monkeypatch.setattr(wf.suggest, "load_all", lambda: {**cfg, "confidence": {**cfg["confidence"], **changes}})
 
 
 def detail_fold(monkeypatch, spy, hold=None):
@@ -835,7 +836,7 @@ def prerequisite_rows(fail: set[str]):
         c = cfg["confidence"]
         out = []
         for pair in (("Live", "binanceus"), ("Promising", "binanceus")):
-            others = [suggest.gate(n, None, "", n != "bias" or pair[0] not in fail)
+            others = [core_config.gate(n, None, "", n != "bias" or pair[0] not in fail)
                       for n in c["replay_after"] if n != "timeframe detail"]
             g = confidence.robustness_gates(facts["walkforward"].get(pair, []), pair, c, others)
             out.append({"strategy": pair[0], "venue": pair[1], "gates": Jsonb([*others, *g])})
@@ -858,7 +859,7 @@ def test_the_second_pass_replays_only_the_pair_clearing_the_other_gates_and_once
         stored = dict(wlab.execute("SELECT strategy, robustness FROM walkforward").fetchall())
         assert set(stored["Live"]) == {"detail:1m", "_settings", "delay:1", "nudge:unsupported"}
         assert set(stored["Promising"]) == {"detail:1m", "_settings"}
-        assert stored["Live"]["_settings"] == robustness.settings(suggest.load_config()["confidence"])
+        assert stored["Live"]["_settings"] == robustness.settings(suggest.load_all()["confidence"])
         again = FakeRunner()
         assert wf.replay_folds(wlab, again, {}) and again.replays == [], "current evidence is not replayed"
     assert dict(wlab.execute("SELECT strategy || fold_start, cache_key FROM walkforward").fetchall()) == keys
@@ -867,9 +868,9 @@ def test_the_second_pass_replays_only_the_pair_clearing_the_other_gates_and_once
 
 
 def test_the_replay_prerequisites_and_code_are_not_part_of_the_cache_key(monkeypatch):
-    cfg = wf.suggest.load_config()
+    cfg = wf.suggest.load_all()
     first = wf.fold_key("h", "binanceus", (TODAY, TODAY, TODAY), "v", "candles", TUNE)
-    monkeypatch.setattr(wf.suggest, "load_config", lambda: {**cfg, "confidence": {**cfg["confidence"], "replay_after": []}})
+    monkeypatch.setattr(wf.suggest, "load_all", lambda: {**cfg, "confidence": {**cfg["confidence"], "replay_after": []}})
     assert wf.fold_key("h", "binanceus", (TODAY, TODAY, TODAY), "v", "candles", TUNE) == first
     assert robustness.settings(cfg["confidence"])["implementation"] == robustness.IMPLEMENTATION
 
@@ -911,13 +912,13 @@ def test_a_preregistered_fold_runs_no_hyperopt_and_scores_its_declared_parameter
     assert res["is"]["trades"] == 1 and [w[1:] for w in spy.windows if w[0] == "backtest"] == [
         (fold[1], fold[2]), (fold[0], wf.train_end(fold[1]))]
     assert written == [{"strategy_name": "BtcTrend200", "params": {"buy": {"trend_days": 200}}, "ft_stratparam_v": 1}]
-    assert set(robustness.plan(suggest.load_config()["confidence"], res["params"], {"nudge"})) == {
+    assert set(robustness.plan(suggest.load_all()["confidence"], res["params"], {"nudge"})) == {
         "nudge:buy.trend_days:down", "nudge:buy.trend_days:up"}, "the parameter nudges gate can pass by construction"
 
 
 def test_a_preregistered_strategy_is_a_candidate_first_and_walks_on_its_own_venues(wlab, monkeypatch):
-    box = dict(wf.suggest.load_config(), preregistered={"Pre": ["kraken", "binanceus"]})
-    monkeypatch.setattr(wf.suggest, "load_config", lambda: box)
+    box = dict(wf.suggest.load_all(), preregistered={"Pre": ["kraken", "binanceus"]})
+    monkeypatch.setattr(wf.suggest, "load_all", lambda: box)
     monkeypatch.setattr(wf, "LIMIT", 2)
     wlab.execute("INSERT INTO strategies (name, file, file_hash, timeframe) VALUES ('Pre', 'p.py', 'Pre-1', '5m')")
     assert [c["name"] for c in wf.candidates(wlab)] == ["Pre", "Live"], "no bot, suggestion or backtest rank needed"

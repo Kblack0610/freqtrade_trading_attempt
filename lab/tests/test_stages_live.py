@@ -3,7 +3,7 @@
 import pytest
 
 from lab.money import guard
-from lab.crypto import league, suggest
+from lab.crypto import league
 from lab.market import Position
 from lab.stages import live
 
@@ -97,7 +97,7 @@ def test_the_league_refuses_whatever_the_guard_says(tmp_path, monkeypatch, capsy
     monkeypatch.setattr(guard, "GUARD_LIFTED", True)
     lifted = {"live": {"stage": "s1", "venues": ["kraken"]},
               "book": {"stages": [{"name": "s1", "stake": 1e9, "max_open": 1000}]}}
-    monkeypatch.setattr(suggest, "load_config", lambda: lifted)
+    monkeypatch.setattr(live.core_config, "load_config", lambda: lifted)
     over = tmp_path / "overlay.json"
     over.write_text('{"dry_run": false, "stake_amount": 10, "max_open_trades": 1}')
     with pytest.raises(SystemExit):
@@ -106,7 +106,7 @@ def test_the_league_refuses_whatever_the_guard_says(tmp_path, monkeypatch, capsy
 
 
 def test_the_league_refuses_when_the_guard_cannot_be_read(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(suggest, "load_config", lambda: {"live": {"stage": "gone"}, "book": {"stages": []}})
+    monkeypatch.setattr(live.core_config, "load_config", lambda: {"live": {"stage": "gone"}, "book": {"stages": []}})
     over = tmp_path / "overlay.json"
     over.write_text('{"dry_run": false}')
     with pytest.raises(SystemExit) as e:

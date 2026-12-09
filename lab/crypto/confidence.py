@@ -34,6 +34,7 @@ import pandas as pd
 from psycopg.types.json import Jsonb
 from scipy.stats import norm
 
+from lab.core import config as core_config
 from lab.inputs import call_rules
 from lab import metrics
 from lab.core import risk
@@ -41,7 +42,7 @@ from lab.core import readiness
 from lab.crypto import robustness, suggest
 from lab.core.db import connect
 from lab.events import venues as market_venues
-from lab.crypto.suggest import gate
+from lab.core.config import gate
 
 USER_DATA = Path(os.environ.get("FT_USER_DATA", Path(__file__).resolve().parents[2] / "user_data"))
 REGISTER = [
@@ -542,7 +543,7 @@ def cleared_pairs(conn, cfg: dict) -> set[tuple]:
 
 
 def run(conn, cfg: dict | None = None) -> dict:
-    cfg = cfg or suggest.load_config()
+    cfg = cfg or suggest.load_all()
     trials = register(conn)
     facts = load(conn, cfg)
     out = rows(facts, trials, cfg)

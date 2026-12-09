@@ -5,7 +5,7 @@ import pandas as pd
 
 from lab.crypto import analyze, suggest, volatility
 
-CFG = suggest.load_config()
+CFG = suggest.load_all()
 LOCKBOX = CFG["lockbox"]["start"]
 
 

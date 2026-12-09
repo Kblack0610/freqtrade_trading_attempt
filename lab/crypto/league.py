@@ -16,44 +16,18 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import NamedTuple
 
+from lab.core import config as core_config
 from lab.core.consts import API_PORT, BASE, ROSTER, USER_DATA
+from lab.core.roster import roster_rows
 from lab.crypto import bot
 
 STATE = Path(os.environ.get("LEAGUE_STATE", "/freqtrade/state"))
 
 
-class Row(NamedTuple):
-    name: str
-    exchange: str
-    strategy: str
-    cohort: str = "league"
-    overlay: str = ""  # a lab/crypto/variants.toml overlay id, '' for none
-    ws_off: bool = False
-
-
 def die(msg: str) -> None:
     print(f"league: {msg}", file=sys.stderr)
     sys.exit(2)
-
-
-def roster_rows(path: Path) -> list[Row]:
-    rows = []
-    for n, raw in enumerate(path.read_text().splitlines(), 1):
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        parts = line.split()
-        ws_off = parts[-1] == "ws=off"
-        if ws_off:
-            parts.pop()
-        if len(parts) not in (3, 5):
-            die(f"{path}:{n}: want 'name exchange strategy [cohort overlay] [ws=off]', got {raw!r}")
-        if len(parts) == 5 and parts[4] == BASE:
-            parts[4] = ""
-        rows.append(Row(*parts, ws_off=ws_off))
-    return rows
 
 
 def overlay_config(overlay: str, exchange_cfg: Path) -> dict:
@@ -105,11 +79,11 @@ def guard(configs: list[Path]) -> None:
         from lab.crypto import suggest
 
         try:
-            config = suggest.load_config()
+            config = core_config.load_config()
             problems += door.refusals(ex.get("name"), cfg.get("stake_amount"), cfg.get("max_open_trades"),
                                       config["live"], door.stage_of(config["live"], config["book"]), True, None)
         except Exception as e:
-            problems.append(f"the guard could not read {suggest.CONFIG}: {e!r}")
+            problems.append(f"the guard could not read {core_config.CONFIG}: {e!r}")
         die("refusing to start: " + "; ".join(problems))
 
 

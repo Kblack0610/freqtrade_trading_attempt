@@ -79,7 +79,7 @@ def regimes(conn) -> pd.DataFrame:
 
 
 def run(conn, cfg: dict | None = None) -> dict:
-    cfg = cfg or suggest.load_config()
+    cfg = cfg or suggest.load_all()
     reg = regimes(conn)
     box = (cfg["lockbox"]["start"],)
     spans = {(s, e): (a, b) for s, e, a, b in conn.execute(SPANS, box)}

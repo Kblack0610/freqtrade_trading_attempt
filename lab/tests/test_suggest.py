@@ -2,7 +2,7 @@ import datetime as dt
 
 from lab.crypto import suggest
 
-CFG = suggest.load_config()
+CFG = suggest.load_all()
 
 
 def window(**kw):
@@ -176,7 +176,7 @@ def test_retune_needs_the_newest_months_beaten_and_a_tuned_interval_above_zero()
 
 
 def test_a_rule_too_fast_for_its_costs_fails_the_speed_limit_gate():
-    cfg = suggest.load_config()
+    cfg = suggest.load_all()
     base = {"windows": {"365d": window()}, "years": years(0.3, 0.1, 0.2), "max_rho": None}
     fast = {**base, "windows": {"365d": window(cost_sr=cfg["promote"]["max_cost_sr"] + 0.01)}}
     unknown = {**base, "windows": {"365d": window(cost_sr=None)}}

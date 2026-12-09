@@ -28,13 +28,15 @@ from psycopg_pool import ConnectionPool
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from lab.core import config as core_config
 from lab.crypto import book as book_lab
 from lab.money import guard as guard_lab
 from lab import inputs as inputs_lab
 from lab.inputs import call_rules
 from lab.inputs import calls as calls_lab
 from lab.core import db, readiness
-from lab.crypto import diversity, suggest, taxonomy, universe
+from lab.core import taxonomy
+from lab.crypto import diversity, suggest, universe
 from lab.crypto import tiers as tiers_lab
 from lab import metrics
 from lab.money import leagues as league_rows
@@ -689,7 +691,7 @@ def fills_today(source: str, venues: list[str] | None = None) -> int:
 def leagues(request: Request):
     """How the paper accounts are doing: one scorecard, the same columns for every league; the day's fills are /today."""
     user_of(request)
-    methods = suggest.load_config(FAMILIES)
+    methods = core_config.load_config(FAMILIES)
     watching = {w["bot"]: w for w in rows(KILL_SWITCH)}
     profits = {r["account"]: r["profits"] for r in rows(PAPER_PROFITS)}
     crypto = league_rows.crypto_rows(
@@ -715,7 +717,7 @@ def leagues(request: Request):
                       {"id": "futures", "title": "Futures", "rows": futures, "fills": fills_today("paper", [futures_lab.VENUE]),
                        "about": "One account per family variant, long or short on okx and kucoin perpetual swaps at the "
                                 "exchange's public ticker, funding charged while held (lab/futures/paper.py)."}],
-                hard_stop=suggest.load_config()["book"]["hard_stop"], tier_label=tiers_lab.LABELS)
+                hard_stop=suggest.load_all()["book"]["hard_stop"], tier_label=tiers_lab.LABELS)
 
 
 @app.get("/live", response_class=HTMLResponse)
@@ -872,7 +874,7 @@ def strategy(request: Request, name: str, exchange: str = ""):
         r["annual"] = (1 + r["mean"]) ** 365 - 1 if r["mean"] is not None and r["mean"] > -1 else None
     return page(
         request, "strategy.html", s=found[0], exchange=exchange, exchanges=exchanges, method=strategy_method(name),
-        max_cost_sr=suggest.load_config()["promote"]["max_cost_sr"],
+        max_cost_sr=suggest.load_all()["promote"]["max_cost_sr"],
         windows=sorted(rows("SELECT * FROM strategy_windows WHERE strategy = %s AND exchange = %s", key),
                        key=lambda w: WINDOWS.index(w["win"])),
         chart=charts.line(equity_points(daily), label=f"{name} on {exchange} cumulative return", fmt="%Y-%m-%d"),
@@ -976,7 +978,7 @@ def population(c: dict) -> dict:
 @app.get("/guide", response_class=HTMLResponse)
 def guide(request: Request):
     user_of(request)
-    c = suggest.load_config()["confidence"]
+    c = suggest.load_all()["confidence"]
     return page(request, "guide.html", need=c["min_population"], member_trades=c["min_member_trades"],
                 ready=c["ready_score"], oos=c["min_oos_trades"], glossary=glossary.load())
 
@@ -985,7 +987,7 @@ def guide(request: Request):
 def confidence(request: Request):
     user_of(request)
     board = rows(CONFIDENCE)
-    pop = None if any(r["score"] is not None for r in board) else population(suggest.load_config()["confidence"])
+    pop = None if any(r["score"] is not None for r in board) else population(suggest.load_all()["confidence"])
     return page(request, "confidence.html", board=board, pop=pop)
 
 
@@ -1018,7 +1020,7 @@ def survivor_venues() -> dict[str, dict]:
 @app.get("/book", response_class=HTMLResponse)
 def book(request: Request):
     user_of(request)
-    cfg = suggest.load_config()
+    cfg = suggest.load_all()
     bands = {(r["strategy"], r["exchange"], r["basis"], r["horizon_months"]): {**r, "after_tax": book_lab.median_after_tax(r, cfg)}
              for r in rows("SELECT * FROM book")}
     board = rows(BOOK)
@@ -1188,7 +1190,7 @@ def accounts(request: Request):
     refs += [{"id": f"bot:{b['name']}", "label": f"Bot: {b['name']}"} for b in bots]
     refs += [{"id": f"paper:{a['account']}", "label": f"Paper: {a['account']}"} for a in paper]
     catalog = research_catalog()
-    methods = suggest.load_config(FAMILIES)
+    methods = core_config.load_config(FAMILIES)
     research = {"user": user, "accounts": refs,
                 "strategies": [{"name": name, **strategy_method(name, methods), "venues": venues}
                                for name, venues in catalog.items()]}
@@ -1203,7 +1205,7 @@ def accounts(request: Request):
 
 
 def strategy_method(name: str, config: dict | None = None) -> dict:
-    config = config if config is not None else suggest.load_config(FAMILIES)
+    config = config if config is not None else core_config.load_config(FAMILIES)
     tag = config["strategies"].get(name, {})
     family = tag.get("family", "Not classified")
     return {"family": family, "description": config["families"].get(family, "Not classified"),

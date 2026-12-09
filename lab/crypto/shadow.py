@@ -165,7 +165,7 @@ def residual_frame(conn, keys: list[tuple[str, str, str]]) -> pd.DataFrame:
 
 def run(conn, cfg: dict | None = None, today: dt.date | None = None) -> dict:
     from lab.crypto.analyze import CORR_MIN_DAYS
-    cfg = (cfg or suggest.load_config())["shadow"]
+    cfg = (cfg or suggest.load_all())["shadow"]
     today = today or dt.datetime.now(dt.timezone.utc).date()
     with conn.transaction():
         cur = conn.cursor(row_factory=dict_row)
@@ -216,7 +216,7 @@ def funnel(conn, cfg: dict | None = None) -> dict:
     sequence below zero, a lost win), retired at max_days, still in trial. `limit` names the step that holds the most
     candidates: the entry gate that drops the most series, or "supply" when a cohort has free slots and no eligible
     series is left unshadowed."""
-    cfg = (cfg or suggest.load_config())["shadow"]
+    cfg = (cfg or suggest.load_all())["shadow"]
     first = conn.execute("SELECT min(started_at) FROM runs WHERE kind = 'analysis' AND ok").fetchone()[0]
     night = conn.execute("SELECT raw->'shadow_funnel', raw->'shadow_active_short', raw->'shadow_active_long' FROM runs "
                          "WHERE kind = 'analysis' AND ok AND raw ? 'shadow_funnel' ORDER BY started_at DESC LIMIT 1").fetchone()

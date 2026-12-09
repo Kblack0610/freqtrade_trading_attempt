@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from lab.core import config as core_config
 from lab.core import risk
 
 
@@ -119,8 +120,7 @@ def test_vol_target_follows_table_25():
         assert risk.vol_target(sr) == pytest.approx(a, abs=0.006)
         assert risk.vol_target(sr, negative_skew=True) == pytest.approx(b, abs=0.006)
     assert risk.vol_target(-0.2) == 0.0
-    from lab.crypto import suggest
-    assert risk.book_vol_target(suggest.load_config()["risk"]) == pytest.approx(0.20)
+    assert risk.book_vol_target(core_config.load_config()["risk"]) == pytest.approx(0.20)
 
 
 def test_a_position_is_forecast_over_ten_of_the_volatility_scaled_capital():

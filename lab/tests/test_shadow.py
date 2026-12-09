@@ -7,7 +7,7 @@ from psycopg.types.json import Jsonb
 from lab import metrics
 from lab.crypto import shadow, suggest
 
-CFG = suggest.load_config()["shadow"]
+CFG = suggest.load_all()["shadow"]
 DAY = dt.date(2026, 11, 1)
 
 
@@ -224,7 +224,7 @@ def test_funnel_reports_the_first_ok_night_the_exits_and_the_gate_holding_most(c
         conn.execute("INSERT INTO shadow_accounts (account, strategy, exchange, overlay, cohort, capital, promoted_on, "
                      "retired_on, state, entry) VALUES (%s, %s, 'binanceus', '', 'short', 1000, %s, %s, %s, '{}')",
                      (acct, acct, DAY + dt.timedelta(days=promoted), retired and DAY + dt.timedelta(days=retired), state))
-    f = shadow.funnel(conn, suggest.load_config())
+    f = shadow.funnel(conn, suggest.load_all())
     assert (f["first_ok_night"], f["admitted_total"], f["winning"], f["trial"]) == ("2026-11-02", 4, 1, 1)
     assert (f["retired_early"], f["retired_at_max_days"]) == (1, 1)
     assert f["limit"] == "expectancy_lo_above" and f["free_slots"] == {"short": 52, "long": 0}

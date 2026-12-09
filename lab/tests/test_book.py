@@ -4,10 +4,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from lab.crypto import book, suggest
+from lab.core import config as core_config
+from lab.crypto import book
 from lab import metrics
 
-CFG = suggest.load_config()
+CFG = core_config.load_config()
 PAIR = ("Good", "binanceus")
 
 

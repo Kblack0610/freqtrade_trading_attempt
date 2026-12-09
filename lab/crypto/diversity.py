@@ -21,7 +21,8 @@ import pandas as pd
 from scipy.cluster.hierarchy import fcluster, linkage
 from scipy.spatial.distance import squareform
 
-from lab.crypto import cohorts, suggest
+from lab.core import config as core_config
+from lab.crypto import cohorts
 
 DAYS_A_MONTH = 365.25 / 12
 AXES = ("family", "hold", "climate", "exchange", "freq")
@@ -38,7 +39,7 @@ CLIMATE_ROWS = "SELECT name, exchange, cell, lo FROM climate_scorecard WHERE kin
 
 
 def config(path: Path | None = None) -> dict:
-    cfg = (suggest.load_config(path) if path else suggest.load_config())["diversity"]
+    cfg = (core_config.load_config(path) if path else core_config.load_config())["diversity"]
     return {**cfg, "skip_families": cohorts.load()["strategies"]["skip_families"]}
 
 

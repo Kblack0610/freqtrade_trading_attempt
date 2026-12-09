@@ -15,10 +15,10 @@ import sys
 
 import pandas as pd
 
+from lab.core import config as core_config
 from lab import metrics
 from lab.core import risk
 from lab.core import readiness
-from lab.crypto import suggest
 from lab.core.db import connect
 
 FOLDS = f"""
@@ -261,7 +261,7 @@ def budget(cfg: dict, mu: float | None = None, sigma: float | None = None, years
 
 def run(conn, cfg: dict | None = None, closes: pd.DataFrame | None = None) -> dict:
     """closes: the basket's daily closes, one column a coin; read from the lab data when None."""
-    cfg = cfg or suggest.load_config()
+    cfg = cfg or core_config.load_config()
     folds: dict = {}
     for s, e, start, end, profit in conn.execute(FOLDS, (cfg["lockbox"]["start"],)):
         folds.setdefault((s, e), []).append((start, end, profit))

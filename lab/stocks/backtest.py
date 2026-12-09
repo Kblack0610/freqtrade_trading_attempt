@@ -24,10 +24,10 @@ from dataclasses import dataclass
 import pandas as pd
 from psycopg.types.json import Jsonb
 
+from lab.core import config as core_config
 from lab import metrics
 from lab.core.db import connect
 from lab.core.grid import variant_of
-from lab.crypto import suggest
 from lab.events.backtest import Lookahead, evaluate
 from lab.inputs import calls
 from lab.market import bps_fee
@@ -134,7 +134,7 @@ def store(conn, family: str, params: dict, res: Result, start: dt.date, end: dt.
 def run(conn, data, cfg: dict, today: dt.date, ccfg: dict | None = None, confidence: dict | None = None) -> dict:
     """Every variant on every window; `data` is an AlpacaData (closes). Returns {(account, window start): summary}."""
     ccfg = ccfg or calls.load_config()
-    confidence = confidence or suggest.load_config()["confidence"]
+    confidence = confidence or core_config.load_config()["confidence"]
     bt = cfg["backtest"]
     wins = windows(today, bt["windows"], bt["window_days"])
     closes = data.closes(list(cfg["universe"]), wins[0][0] - dt.timedelta(days=bt["warmup_days"]),

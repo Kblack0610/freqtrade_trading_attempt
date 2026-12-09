@@ -6,7 +6,7 @@ import pytest
 
 from lab.crypto import confidence, mixtures, scorecard, suggest
 
-CFG = suggest.load_config()
+CFG = suggest.load_all()
 C = CFG["mixtures"]
 
 

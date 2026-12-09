@@ -5,7 +5,7 @@ from pathlib import Path
 
 from lab import inputs
 
-CONFIG = Path(__file__).with_name("families.toml")
+CONFIG = Path(__file__).resolve().parents[1] / "crypto" / "families.toml"
 
 
 def load(path: Path = CONFIG) -> dict:

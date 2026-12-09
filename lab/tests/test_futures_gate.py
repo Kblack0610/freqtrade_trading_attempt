@@ -6,14 +6,14 @@ import datetime as dt
 import numpy as np
 import pandas as pd
 
+from lab.core import config as core_config
 from lab.core import readiness
-from lab.crypto import suggest
 from lab.futures import funding, gate, paper
 
 START = pd.Timestamp("2024-01-01")
 CFG = paper.load_config()
 GCFG = CFG["gate"]
-CCFG = {**suggest.load_config()["confidence"], "min_oos_trades": 100, "min_dsr": 0.0, "max_pbo": 1.0, "min_btl_ratio": 0.0,
+CCFG = {**core_config.load_config()["confidence"], "min_oos_trades": 100, "min_dsr": 0.0, "max_pbo": 1.0, "min_btl_ratio": 0.0,
         "min_folds": 4, "min_folds_positive": 0.5}
 STAKE, WALLET = 100.0, 1000.0
 PAIR = "BTC/USDT:USDT"

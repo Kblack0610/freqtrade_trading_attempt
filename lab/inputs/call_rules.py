@@ -29,7 +29,7 @@ import pandas as pd
 
 from lab.inputs import calls
 from lab.core import risk
-from lab.crypto import taxonomy
+from lab.core import taxonomy
 from lab.core.db import connect
 
 CONFIG = Path(__file__).resolve().parent / "call_rules.toml"

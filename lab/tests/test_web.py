@@ -555,7 +555,7 @@ def test_the_card_payoff_ratio_and_its_haircut_can_turn_a_winner_into_a_loser():
 def families():
     from web import app as app_mod
 
-    return app_mod.suggest.load_config(app_mod.FAMILIES)
+    return app_mod.suggest.load_all(app_mod.FAMILIES)
 
 
 def test_every_strategy_class_has_a_family():

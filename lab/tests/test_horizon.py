@@ -5,7 +5,7 @@ import pandas as pd
 
 from lab.crypto import horizon, suggest
 
-CFG = suggest.load_config()
+CFG = suggest.load_all()
 
 
 def market(days=500):

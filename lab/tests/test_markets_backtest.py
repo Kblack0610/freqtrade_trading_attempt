@@ -7,7 +7,7 @@ import pyarrow.parquet as pq
 import pytest
 from pyarrow import fs as pafs
 
-from lab.crypto import suggest
+from lab.core import config as core_config
 from lab.market import Order, Resolution, _cents, entry_fee, settlement_fee
 from lab.events import backtest
 from lab.events.backtest import Lookahead, Market
@@ -297,7 +297,7 @@ def test_results_split_by_the_category_of_each_trade(conn):
     series = {m: ("KXNBAGAME" if i % 2 else "KXFEDRATE") for i, m in enumerate(ids)}
     markets = {m: Market(m, "EV", series[m], "t", None, "binary", T0 - dt.timedelta(days=1), at(86400)) for m in ids}
     trades = pd.DataFrame({"market_id": ids, "profit_ratio": [0.1 if series[m] == "KXNBAGAME" else -0.1 for m in ids]})
-    out = {r[0]: r for r in backtest.by_category(trades, markets, CFG["categories"], 1, suggest.load_config()["confidence"])}
+    out = {r[0]: r for r in backtest.by_category(trades, markets, CFG["categories"], 1, core_config.load_config()["confidence"])}
     assert set(out) == {"sports", "economics"} and out["sports"][1] == out["economics"][1] == 40
     assert out["sports"][2] > 0 > out["economics"][2] and out["sports"][3] > 0 > out["economics"][4]
     assert backtest.by_category(trades.iloc[:0], markets, CFG["categories"], 1, {}) == []

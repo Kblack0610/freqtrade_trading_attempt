@@ -26,7 +26,8 @@ from psycopg.types.json import Jsonb
 from scipy.cluster.hierarchy import leaves_list, linkage
 from scipy.spatial.distance import squareform
 
-from lab.crypto import confidence, scorecard, suggest
+from lab.core import config as core_config
+from lab.crypto import confidence, scorecard
 from lab import metrics
 from lab.core import risk
 from lab.core import readiness
@@ -201,7 +202,7 @@ def rows(built: list[tuple], trials: int, cfg: dict) -> list[dict]:
 
 
 def run(conn, cfg: dict | None = None) -> dict:
-    cfg = cfg or suggest.load_config()
+    cfg = cfg or core_config.load_config()
     q = {"variant": cfg["mixtures"]["variant"], "lockbox": cfg["lockbox"]["start"]}
     months: dict = {}
     for s, e, a, b in conn.execute(MONTHS, q):
