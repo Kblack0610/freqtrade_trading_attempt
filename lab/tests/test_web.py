@@ -1345,7 +1345,21 @@ def test_coverage_shows_futures_gate_and_paper_present_only_when_rows_exist(conn
     assert full.count('class="down"') == 1  # live
 
 
-def test_calendar_shows_a_month_of_days_and_a_missing_day_as_missing(conn, signed_in):
+@pytest.fixture
+def calendar_clock(monkeypatch):
+    class Clock(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 9, 0, 30, tzinfo=dt.timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr(dt, "datetime", Clock)
+
+
+def calendar_cell(body, day):
+    return body.split(f'data-day="{day}"', 1)[1].split('<div class="calendar-', 1)[0]
+
+
+def test_calendar_shows_a_month_of_days_and_a_missing_day_as_missing(conn, signed_in, calendar_clock):
     _, client = signed_in
     for day, sys_ret, climate in (("2026-11-29", 0.01, ("up", "mid")), ("2026-11-30", 0.02, ("up", "mid")),
                                   ("2026-12-01", 0.01, ("down", "high")), ("2026-12-02", None, (None, None)),
@@ -1362,21 +1376,67 @@ def test_calendar_shows_a_month_of_days_and_a_missing_day_as_missing(conn, signe
     body = client.get("/calendar").text  # the first venue, its newest month
     assert "December 2026" in body and 'href="/calendar?exchange=binanceus&amp;month=2026-11">Previous month' in body
     assert ">okx<" not in body and ">kraken<" in body and "Next month" not in body
-    assert [d for d in re.findall(r"<td>(2026-\d\d-\d\d)</td>", body)] == ["2026-12-01", "2026-12-02", "2026-12-03"]
-    day2 = body[body.index("<td>2026-12-02</td>"):].split("</tr>")[0]
-    assert "no label" in day2 and day2.count("missing") == 4 and "0.40%" in day2  # system, 32:128, 64:256, running total
+    assert re.findall(r'data-day="(2026-\d\d-\d\d)"', body) == [f"2026-12-{n:02}" for n in range(1, 32)]
+    day2 = calendar_cell(body, "2026-12-02")
+    assert "no label" in day2 and day2.count(">Missing</span>") == 4 and "0.40%" in day2  # system, 32:128, 64:256, running total
     assert "0.00%" not in day2
     assert "down / high vol" in body and "down / unlabelled vol" in body
     assert "EWMAC 16:64" in body and "EWMAC 64:256" in body
-    assert "3.02%" in body.split("<td>2026-12-03</td>")[1].split("</tr>")[0]  # 1.01 x 1.02 - 1, the missing day skipped
+    assert "3.02%" in calendar_cell(body, "2026-12-03")  # 1.01 x 1.02 - 1, the missing day skipped
     assert "SystemD over the month: 3.02%" in body
+    assert 'class="up">+1.00%' in calendar_cell(body, "2026-12-01")
+    assert 'aria-current="date"' in calendar_cell(body, "2026-12-09")
+    assert "Today" in calendar_cell(body, "2026-12-09")
+    assert "Missing" in calendar_cell(body, "2026-12-04")
+    assert "Future" in calendar_cell(body, "2026-12-10")
+    assert "<details" not in calendar_cell(body, "2026-12-10")
+    assert "Backtested returns" in body and "Timezone: UTC" in body and 'href="/history"' in body
+    assert 'href="/calendar" aria-current="page">Backtested returns</a>' in body
+    assert 'href="/calendar?exchange=kraken&amp;month=2026-12"' in body
 
     nov = client.get("/calendar?exchange=binanceus&month=2026-11").text
-    assert "<td>2026-11-29</td>" in nov and "3.02%" in nov and "Next month" in nov and "Previous month" not in nov
-    assert "<td>2026-12-01</td>" in client.get("/calendar?exchange=kraken").text
+    assert 'data-day="2026-11-29"' in nov and "3.02%" in nov and "Next month" in nov and "Previous month" not in nov
+    assert 'data-day="2026-12-01"' in client.get("/calendar?exchange=kraken").text
     assert client.get("/calendar?exchange=nowhere").status_code == 404
     assert client.get("/calendar?month=2026-13").status_code == 404
     assert "No days for binanceus in January 2027" in client.get("/calendar?exchange=binanceus&month=2027-01").text
+
+
+@pytest.mark.parametrize(("month", "count", "leading", "trailing"), [
+    ("2024-02", 29, 3, 3), ("2026-11", 30, 6, 6), ("2026-12", 31, 1, 3),
+])
+def test_calendar_alignment_and_all_dates(conn, signed_in, calendar_clock, month, count, leading, trailing):
+    conn.execute("INSERT INTO strategy_daily VALUES ('SystemD', 'kraken', '2024-02-01', 0.01, 0, 1)")
+    body = signed_in[1].get(f"/calendar?exchange=kraken&month={month}").text
+    assert re.findall(r'data-day="([^"]+)"', body) == [f"{month}-{n:02}" for n in range(1, count + 1)]
+    assert re.findall(r'class="calendar-weekday">([^<]+)', body) == ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    grid = body.split('<div class="calendar-grid">')[1]
+    assert grid.split('data-day=')[0].count('class="calendar-blank"') == leading
+    assert grid.rsplit('data-day=', 1)[1].count('class="calendar-blank"') == trailing
+
+
+def test_calendar_zero_loss_and_future_records(conn, signed_in, calendar_clock):
+    for day, ret in (("2026-12-01", 0.01), ("2026-12-02", -0.02), ("2026-12-03", 0.0),
+                     ("2026-12-10", 0.99)):
+        conn.execute("INSERT INTO strategy_daily VALUES ('SystemD', 'kraken', %s, %s, 0, 1)", (day, ret))
+    body = signed_in[1].get("/calendar?exchange=kraken").text
+    assert 'class="down">-2.00%' in calendar_cell(body, "2026-12-02")
+    assert "0.00%" in calendar_cell(body, "2026-12-03")
+    assert "Missing" not in calendar_cell(body, "2026-12-03").split("</summary>")[0]
+    assert "Future" in calendar_cell(body, "2026-12-10") and "99.00%" not in body
+    assert "SystemD over the month: -1.02%" in body
+
+
+def test_calendar_today_uses_utc_in_a_local_timezone(conn, signed_in, calendar_clock, monkeypatch):
+    from zoneinfo import ZoneInfo
+
+    app_mod, client = signed_in
+    monkeypatch.setattr(app_mod, "TZ", ZoneInfo("America/Los_Angeles"))
+    conn.execute("INSERT INTO strategy_daily VALUES ('SystemD', 'kraken', '2026-12-09', 0, 0, 1)")
+    body = client.get("/calendar?exchange=kraken").text
+    assert "Timezone: UTC" in body
+    assert 'aria-current="date"' in calendar_cell(body, "2026-12-09")
+    assert 'aria-current="date"' not in calendar_cell(body, "2026-12-08")
 
 
 def test_calendar_on_an_empty_database_says_why(conn, signed_in):

@@ -1359,7 +1359,7 @@ def avenues(request: Request):
 
 @app.get("/calendar", response_class=HTMLResponse)
 def calendar(request: Request, exchange: str = "", month: str = ""):
-    """One venue's month, a row per day: the climate label, the system's return, each variation's, and the system's
+    """One venue's month, a cell per day: the climate label, the system's return, each variation's, and the system's
     running total. A view only: Ch3 Table 5 says weights never follow who won a week (docs/systematic-trading.md)."""
     user_of(request)
     fam = variations.system_family()
@@ -1378,6 +1378,8 @@ def calendar(request: Request, exchange: str = "", month: str = ""):
     after = (first + dt.timedelta(days=32)).replace(day=1)
     days = rows(CALENDAR, {"first": first, "last": min(after - dt.timedelta(days=1), span["last"]), "system": system,
                            "exchange": exchange}) if first <= span["last"] else []
+    today = dt.datetime.now(dt.timezone.utc).date()
+    days = [d for d in days if d["day"] <= today]
     run = None
     for d in days:
         d["label"] = f"{d['trend']} / {d['vol_bucket'] or 'unlabelled'} vol" if d["trend"] else None
@@ -1385,8 +1387,10 @@ def calendar(request: Request, exchange: str = "", month: str = ""):
         if d["system"] is not None:
             run = (1 + (run or 0.0)) * (1 + d["system"]) - 1
         d["cumulative"] = run if d["system"] is not None else None
+    slots = [None] * first.weekday() + [first + dt.timedelta(days=i) for i in range((after - first).days)]
+    slots += [None] * (-len(slots) % 7)
     before = (first - dt.timedelta(days=1)).replace(day=1)
     return page(request, "calendar.html", system=system, labels=labels, venues=list(venues), exchange=exchange,
-                month=first, days=days, total=run,
+                month=first, days=days, total=run, slots=slots, by_day={d["day"]: d for d in days}, today=today,
                 prev=before.strftime("%Y-%m") if before >= span["first"].replace(day=1) else None,
                 next=after.strftime("%Y-%m") if after <= span["last"] else None)
