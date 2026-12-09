@@ -9,7 +9,7 @@ from lab.core import config as core_config
 from lab.crypto import confidence, robustness, suggest
 from lab import metrics
 
-CFG = core_config.load_config()
+CFG = suggest.load_all()
 C = CFG["confidence"]
 NOW = dt.datetime(2026, 11, 5, tzinfo=dt.timezone.utc)
 PAIR = ("Good", "binanceus")
@@ -408,7 +408,7 @@ def test_run_stores_a_row_and_replaces_the_last(conn):
 
 
 def test_nothing_inside_the_lockbox_reaches_the_score(conn):
-    cfg = {**core_config.load_config(), "lockbox": {"start": dt.date(2026, 5, 1)}}
+    cfg = {**suggest.load_all(), "lockbox": {"start": dt.date(2026, 5, 1)}}
     conn.execute("INSERT INTO strategies (name, file, file_hash) VALUES ('S', 'x', 'h')")
     for start, end in ((dt.date(2026, 4, 1), dt.date(2026, 5, 1)), (dt.date(2026, 5, 1), dt.date(2026, 6, 1))):
         conn.execute("INSERT INTO walkforward (strategy, exchange, fold_start, train_start, test_end, cache_key, ok) "
@@ -450,7 +450,7 @@ def test_no_reader_takes_a_stored_fold_whose_test_month_is_in_the_lockbox(conn):
     # Rows stored before the box existed (binanceus held 36): walk-forward no longer makes them, so every reader drops them.
     from lab.crypto import book, scorecard
 
-    cfg = {**core_config.load_config(), "lockbox": {"start": dt.date(2026, 5, 1)}}
+    cfg = {**suggest.load_all(), "lockbox": {"start": dt.date(2026, 5, 1)}}
     box = (cfg["lockbox"]["start"],)
     conn.execute("INSERT INTO strategies (name, file, file_hash) VALUES ('S', 'x', 'h')")
     for start, end in ((dt.date(2026, 4, 1), dt.date(2026, 5, 1)), (dt.date(2026, 5, 1), dt.date(2026, 6, 1))):

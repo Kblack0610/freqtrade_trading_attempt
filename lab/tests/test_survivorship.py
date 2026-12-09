@@ -134,8 +134,8 @@ def test_a_spent_budget_starts_no_rerun(lab):
 
 
 def test_only_the_newest_folds_rerun(lab, monkeypatch):
-    real = survivorship.core_config.load_config
-    monkeypatch.setattr(survivorship.core_config, "load_config",
+    real = survivorship.suggest.load_all
+    monkeypatch.setattr(survivorship.suggest, "load_all",
                         lambda: (cfg := real()) | {"confidence": {**cfg["confidence"], "survivorship_folds": 1}})
     survivorship.run(lab, FakeRunner())
     assert [k for k, v in stored(lab).items() if v] == [MAR]

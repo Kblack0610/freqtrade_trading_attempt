@@ -31,8 +31,7 @@ import numpy as np
 import pandas as pd
 from psycopg.types.json import Jsonb
 
-from lab.core import config as core_config
-from lab.crypto import analyze, backfill
+from lab.crypto import analyze, backfill, suggest
 
 # Change when an edit changes a stored rerun's result, so every fold reruns once.
 IMPLEMENTATION = "tr-541"
@@ -150,7 +149,7 @@ def plan(conn, c: dict) -> list[dict]:
     or of other candles."""
     cols = ["strategy", "exchange", "train_start", "fold_start", "test_end", "cache_key", "params", "survivorship",
             "file", "timeframe"]
-    rows = [dict(zip(cols, r)) for r in conn.execute(FOLDS, (c["survivorship_venues"], core_config.load_config()["lockbox"]["start"]))]
+    rows = [dict(zip(cols, r)) for r in conn.execute(FOLDS, (c["survivorship_venues"], suggest.load_all()["lockbox"]["start"]))]
     want = settings(c)
     out = []
     for r in newest(rows, c["survivorship_folds"]):
@@ -177,7 +176,7 @@ def record(task: dict, c: dict, res: dict | None) -> dict:
 
 
 def run(conn, runner: Runner, stop_at: float | None = None) -> dict:
-    c = core_config.load_config()["confidence"]
+    c = suggest.load_all()["confidence"]
     todo = plan(conn, c)
     print(f"survivorship: {len(todo)} folds to rerun on {' '.join(c['survivorship_venues'])}", flush=True)
     budget = analyze.Budget(analyze.MEMORY_GB)

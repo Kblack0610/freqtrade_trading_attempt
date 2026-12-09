@@ -142,7 +142,7 @@ def has_parameters(file: str) -> bool:
 
 def preregistered() -> dict[str, list[str]]:
     """suggest.toml [preregistered]: the strategies run as written, never tuned, and the venues each adds."""
-    return core_config.load_config()["preregistered"]
+    return suggest.load_all()["preregistered"]
 
 
 def venues(strategy: str) -> list[str]:
@@ -174,7 +174,7 @@ def tuning(strategy: str, file: str, seed: int) -> dict:
 def fold_key(file_hash: str, exchange: str, fold: tuple, ft_version: str, candles: str, tune: dict) -> str:
     return analyze.sha256(json.dumps([file_hash, analyze.config_digest(exchange), ft_version, exchange,
                                       [str(d) for d in fold], tune, LOSS, MIN_TRADES, EMBARGO_DAYS, candles,
-                                      robustness.settings(core_config.load_config()["confidence"])]
+                                      robustness.settings(suggest.load_all()["confidence"])]
                                      + analyze.pair_part(exchange)).encode())
 
 
@@ -189,7 +189,7 @@ def sampler_override(strategy: str, sampler: str) -> str:
 def fold_candles(exchange: str, timeframe: str, fold: tuple, days: dict) -> str:
     """One digest for the native and detail candles, shared by planning and reproduction."""
     digests = []
-    for tf in (timeframe, core_config.load_config()["confidence"]["detail_timeframe"]):
+    for tf in (timeframe, suggest.load_all()["confidence"]["detail_timeframe"]):
         if (exchange, tf) not in days:
             days[exchange, tf] = analyze.candle_digests(exchange, tf, by="day")
         digests.append(analyze.span_digest(days[exchange, tf], fold[0], fold[2]))
@@ -298,7 +298,7 @@ class Cli:
                         return took({"ok": False, "no_data": r.get("no_data", False), "error": f"{side}: {r['error']}"})
                     out[side] = stats(r)
             out["robustness"] = robustness.run(self.bt, strategy, strat, params_file, exchange, test_start, test_end,
-                                               core_config.load_config()["confidence"], stats, FOLD_KINDS, hold)
+                                               suggest.load_all()["confidence"], stats, FOLD_KINDS, hold)
         return took(out)
 
     def replay(self, strategy: str, file: str, exchange: str, fold: tuple, params: dict) -> dict:
@@ -307,7 +307,7 @@ class Cli:
             strat, params_file = isolate(file, Path(d))
             params_file.write_text(json.dumps({"strategy_name": strategy, "params": params, "ft_stratparam_v": 1}))
             return robustness.run(self.bt, strategy, strat, params_file, exchange, fold[1], fold[2],
-                                  core_config.load_config()["confidence"], stats, REPLAY_KINDS)
+                                  suggest.load_all()["confidence"], stats, REPLAY_KINDS)
 
 
 def isolate(file: str, d: Path) -> tuple[Path, Path]:
@@ -384,7 +384,7 @@ def plan(conn, found: list[dict], first: dict, today: dt.date, ft_version: str) 
     done = {(s, e, f): (k, ok, n) for s, e, f, k, ok, n in conn.execute(
         "SELECT strategy, exchange, fold_start, cache_key, ok, attempts FROM walkforward")}
     todo, cached, skipped = [], 0, []
-    lockbox = core_config.load_config()["lockbox"]["start"]
+    lockbox = suggest.load_all()["lockbox"]["start"]
     days: dict[tuple[str, str], dict] = {}
     for s in found:
         for ex in venues(s["name"]):
@@ -442,7 +442,7 @@ def store(conn, task: dict, res: dict) -> None:
          side("base").get("trades"), side("base").get("profit"), side("base").get("expectancy"), side("base").get("returns"),
          side("tuned").get("trades"), side("tuned").get("profit"), side("tuned").get("expectancy"),
          side("tuned").get("returns"), res.get("duration_s"), analyze.REVISION, analyze.config_digest(task["exchange"]),
-         task["candles"], task["seed"], Jsonb({**res["robustness"], "_settings": robustness.settings(core_config.load_config()["confidence"])})
+         task["candles"], task["seed"], Jsonb({**res["robustness"], "_settings": robustness.settings(suggest.load_all()["confidence"])})
          if res.get("robustness") is not None else None,
          res.get("hyperopt_s"), res.get("backtest_s"), task["tune"]["sampler"], task["tune"]["spaces"], res.get("epochs_run")))
     conn.execute("DELETE FROM walkforward_trades WHERE strategy = %s AND exchange = %s AND fold_start = %s",
@@ -492,7 +492,7 @@ def run_folds(conn, runner: Runner, today: dt.date, report: dict, stop_at: float
         return stop_at is not None and time.monotonic() >= stop_at
 
     def run(t):
-        c = core_config.load_config()["confidence"]
+        c = suggest.load_all()["confidence"]
         gb = {"native": analyze.task_gb(t["exchange"], t["timeframe"], TRAIN_DAYS + 31, HYPEROPT_LOAD),
               "detail": analyze.task_gb(t["exchange"], c["detail_timeframe"], c["detail_chunk_days"])}
         started = []
@@ -556,12 +556,12 @@ def replay_plan(conn, pairs: set[tuple], ft_version: str) -> list[dict]:
     """This shard's stored folds of pairs whose delay and nudge scenarios are missing: tuned, cache key current
     (a stale fold reruns in run_folds first), settings current. A fold with every scenario stored, failed or not,
     is done: an error is evidence, as in robustness.run."""
-    c = core_config.load_config()["confidence"]
+    c = suggest.load_all()["confidence"]
     settings = robustness.settings(c)
     days: dict[tuple[str, str], dict] = {}
     out = []
     for (name, ex, train_start, fold_start, test_end, key, params, stored, file, file_hash,
-         timeframe) in conn.execute(REPLAYS, (core_config.load_config()["lockbox"]["start"],)):
+         timeframe) in conn.execute(REPLAYS, (suggest.load_all()["lockbox"]["start"],)):
         if ((name, ex) not in pairs or ex not in venues(name) or (ONLY and name not in ONLY)
                 or analyze.shard_of(name, ex, SHARDS) != SHARD or stored.get("_settings") != settings
                 or set(robustness.plan(c, params, REPLAY_KINDS)) <= set(stored)):
@@ -583,7 +583,7 @@ def replay_folds(conn, runner: Runner, report: dict, stop_at: float | None = Non
     confidence gates pass (confidence.cleared_pairs), merged into each fold's stored robustness beside its detail
     scenario and _settings. It shares run_folds' deadline, so during a fold backlog the replays wait for it to drain,
     as a verdict does. False when replay runners raised more than run_folds tolerates; such a fold retries next run."""
-    todo = replay_plan(conn, confidence.cleared_pairs(conn, core_config.load_config()), runner.version())
+    todo = replay_plan(conn, confidence.cleared_pairs(conn, suggest.load_all()), runner.version())
     print(f"walkforward: shard {SHARD + 1}/{SHARDS}: {len(todo)} folds to replay for delay and nudges", flush=True)
     budget = analyze.Budget(MEMORY_GB)
     failures, done, left = [], 0, 0

@@ -543,7 +543,7 @@ def cleared_pairs(conn, cfg: dict) -> set[tuple]:
 
 
 def run(conn, cfg: dict | None = None) -> dict:
-    cfg = cfg or core_config.load_config()
+    cfg = cfg or suggest.load_all()
     trials = register(conn)
     facts = load(conn, cfg)
     out = rows(facts, trials, cfg)
