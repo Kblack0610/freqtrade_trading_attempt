@@ -1,0 +1,60 @@
+# The system: Carver's Systematic Trading (2015), the staunch systems trader of Ch15, long only on spot (docs/systematic-trading.md).
+# One strategy per venue bot. Per pair: EWMAC 16:64, 32:128 and 64:256 (Table 49 scalars, lab/forecasts.py), each capped at 20,
+# weighted and times the FDM, capped at 20; position = combined / 10 x volatility scalar x instrument weight x IDM against
+# the book's one volatility target (lab/crypto/suggest.toml [risk]) on current capital, floored at 0; traded only past
+# the 10% position-inertia buffer. Every number here is set once and never re-fit (Epilogue; Ch4 Table 12 col C: no
+# Sharpe-based weights under 10 years of data). lab/families/generate.py writes SystemD.py and config.json from this file:
+# edit here, then rerun it.
+kind = "system"
+prefix = "System"
+timeframe = "1d"
+# Over EWMAC 64:256's slow span and App D's 36-day volatility.
+startup_candle_count = 300
+
+[exit]
+# Ch13, Ch15: the staunch trader has no stop and no profit target; the forecast alone closes a position. Freqtrade
+# needs a stoploss, so it sits where it cannot fire on spot.
+minimal_roi = { "0" = 100 }
+stoploss = -0.99
+
+[forecast]
+# Ch15's rule set, EWMAC 16:64, 32:128 and 64:256 at 21/8/21 with carry's 50 dropped (spot has no carry), rescaled to 1:
+# 42/16/42. EWMAC 8:32 waits for a pair that passes the speed limit, with weights re-handcrafted by Table 8.
+weights = { "16" = 0.42, "32" = 0.16, "64" = 0.42 }
+# Table 19's correlations between those three forecasts, in that order; generate.py takes the FDM from them
+# (lab/core/risk.py diversification_multiplier: 1.10), never from returns.
+correlations = [[1.0, 0.9, 0.6], [0.9, 1.0, 0.9], [0.6, 0.9, 1.0]]
+
+[instruments]
+# Every venue's whitelist holds 10 pairs; each gets an equal weight (Ch11 handcrafting: similar coins, similar
+# correlations). price_corr is the mean pairwise correlation of the 10 pairs' daily returns on binance.us, 2025-03-13 to
+# 2026-12-09 (637 days), measured once on 2026-12-09; the IDM is App D's on 0.7 times it (Ch11, App C): 1.33.
+count = 10
+price_corr = 0.735
+# Ch6, Ch12, Ch13 instrument choice, applied per pair by the strategy: no pegged or wrapped coin (a near-duplicate), at most this standardised cost
+# per round trip (2 x (fee + slippage) over the pair's annual volatility to date, so kraken's and coinbase's fees drop
+# every pair), and a position at forecast 20 of at least min_lots venue minimum orders.
+pegged = ["USDT", "USDC", "DAI", "TUSD", "USDP", "PYUSD", "FDUSD", "PAXG", "XAUT", "WBTC", "STETH", "WETH"]
+max_std_cost = 0.01
+slippage = 0.0005
+min_lots = 4
+
+[position]
+# Ch11 Table 33: no trade while the position is within this share of its target.
+buffer = 0.10
+
+[config]
+# Layered over config.base.json and the venue's file by the bots, the nightly analysis and the walk forward
+# (lab/crypto/bot.py strategy_configs). One slot per pair. A paper wallet of $10,000 keeps a forecast-20 position of
+# the most volatile pair (DOT, about 0.9 a year) at about $580, over 4 minimum orders at every venue; at $1,000 it
+# was about $58, under 4 freqtrade minimum stakes.
+max_open_trades = 10
+dry_run_wallet = 10000
+
+[walkforward]
+# Ch3, App A: fit on an expanding window. The system is pre-registered (lab/crypto/suggest.toml), so nothing is tuned;
+# each fold's in-sample span runs from the venue's first candle.
+window = "expanding"
+
+[strategies.D]
+rule = "Ch15 staunch systems trader, long only on spot: EWMAC 16:64, 32:128, 64:256 at 42/16/42."

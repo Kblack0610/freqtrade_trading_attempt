@@ -22,6 +22,7 @@ CHART = ACTIVE / "chart"
 TREND = ACTIVE / "trend"
 RANGE = ACTIVE / "range"
 FORECAST = ACTIVE / "forecast"
+SYSTEM = ACTIVE / "system"
 BREAKOUT = ACTIVE / "breakout"
 CLOCK = ACTIVE / "clock"
 FLOW = ACTIVE / "flow"
@@ -100,6 +101,11 @@ def bias_data(tmp_path, monkeypatch):
             end = pd.Timestamp(now).floor(freq) - step
             start = (end - pd.Timedelta(days=analyze.lookahead_days(tf) + 30) - 400 * step).floor(freq)
             synthetic_candles(start, end, freq, seed).to_feather(data / f"{coin}_USD-{tf}.feather")
+    # The rest of the venue's whitelist on 1d only, at a coin's daily volatility (3.5%, about 0.67 a year): the
+    # system holds a daily trend for months, and its cost filter drops a pair at 1.2% a day, so the three coins above
+    # give it too few trades for the check's minimum of 10. start, end, freq and tf are the loop's 1d pass.
+    for seed, coin in enumerate(("XRP", "ADA", "DOGE", "LINK", "LTC", "AVAX", "DOT"), start=14):
+        synthetic_candles(start, end, freq, seed, vol=0.035).to_feather(data / f"{coin}_USD-{tf}.feather")
     monkeypatch.setattr(analyze, "RESULTS", tmp_path)
     return analyze
 
@@ -109,6 +115,7 @@ def bias_data(tmp_path, monkeypatch):
     ("CandleENGULFING", CANDLES, False), ("ChartResistanceBreak", CHART, False),
     ("TrendDonchianFast", TREND, False), ("TrendDonchian_4h", TREND, False), ("RangeZ24", RANGE, False),
     ("CarverTrendStrength16_1h", FORECAST, False), ("CarverDipSafe_15m", FORECAST, False), ("CarverRegimeMix_1h", FORECAST, False),
+    ("SystemD", SYSTEM, False),
     ("BreakoutAtr", BREAKOUT, False), ("BreakoutSqueeze_15m", BREAKOUT, False),
     ("ClockEvening_15m", CLOCK, False), ("ClockWeekend_1d", CLOCK, False),
     ("FlowSurge_15m", FLOW, False), ("FlowObv", FLOW, False),
@@ -148,7 +155,8 @@ def test_every_active_family_member_is_discovered():
     """Switched on means scanned: the nightly analysis finds every rung of every family under user_data/strategies."""
     from lab.crypto import analyze
 
-    assert {f.name for f in ACTIVE_FAMILIES} >= {"candles", "chart", "trend", "range", "breakout", "clock", "flow", "forecast"}
+    assert {f.name for f in ACTIVE_FAMILIES} >= {"candles", "chart", "trend", "range", "breakout", "clock", "flow", "forecast",
+                                                 "system"}
     discovered = {s["name"]: s for s in analyze.Cli().discover()}
     for fam in ACTIVE_FAMILIES:
         expected = {p.stem for p in fam.glob("*.py")}
@@ -184,3 +192,14 @@ def test_each_active_family_member_is_a_trial_even_with_no_trades(conn, monkeypa
     conn.execute("DELETE FROM strategy_windows")
     conn.execute("DELETE FROM strategies")
     assert confidence.register(conn) == len(expected)
+
+
+def test_the_system_takes_its_multipliers_from_the_book_and_its_config_from_its_family():
+    from lab.crypto import analyze, bot
+
+    cfg = tomllib.loads((SYSTEM / "family.toml").read_text())
+    assert generate.multipliers(cfg) == (1.10, 1.33)  # Table 19 FDM; App D IDM on 0.7 x the measured price correlation
+    assert bot.strategy_configs(analyze.USER_DATA, "SystemD") == [SYSTEM / "config.json"]
+    assert bot.strategy_configs(analyze.USER_DATA, "CarverEwmac64") == []
+    assert analyze.config_files(analyze.BIAS_EXCHANGE, "SystemD")[-1] == SYSTEM / "config.json"
+    assert '"max_open_trades": 10' in (SYSTEM / "SystemD.py").read_text()  # embedded, so a config change reruns it

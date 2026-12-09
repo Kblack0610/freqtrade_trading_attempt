@@ -121,3 +121,19 @@ def test_vol_target_follows_table_25():
     assert risk.vol_target(-0.2) == 0.0
     from lab.crypto import suggest
     assert risk.book_vol_target(suggest.load_config()["risk"]) == pytest.approx(0.20)
+
+
+def test_a_position_is_forecast_over_ten_of_the_volatility_scaled_capital():
+    # Ch10: $10,000 at a 20% target on a coin with 80% annual volatility is $2,500 at forecast 10.
+    assert risk.position_value(10_000, 0.2, 10, 0.8) == pytest.approx(2500)
+    assert risk.position_value(10_000, 0.2, 20, 0.8) == pytest.approx(5000)
+    assert risk.position_value(10_000, 0.2, 10, 0.8, weight=0.1, idm=1.33) == pytest.approx(332.5)
+    assert risk.position_value(10_000, 0.2, -5, 0.8) == 0.0  # long only: floored at 0
+    assert risk.position_value(10_000, 0.2, 10, 0.0) == 0.0
+    assert risk.position_value(10_000, 0.2, float("nan"), 0.8) == 0.0
+
+
+def test_position_inertia_trades_only_outside_ten_percent_of_the_target():
+    assert not risk.inertia(105, 100) and not risk.inertia(91, 100)
+    assert risk.inertia(111, 100) and risk.inertia(89, 100)
+    assert risk.inertia(5, 0) and not risk.inertia(0, 0)

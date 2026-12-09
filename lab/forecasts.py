@@ -97,3 +97,11 @@ def dip_forecast(close: pd.Series, eq_days: float, vol_days: float, scalar: floa
     if trend_fast:
         out = out.where(ewmac(c, trend_fast) >= floor, 0.0)
     return out
+
+
+def combined(close: pd.Series, weights: dict[int, float], fdm: float) -> pd.Series:
+    """Ch8: the weighted mean of EWMAC forecasts, each capped at +-20 first, times the forecast diversification
+    multiplier, capped again (the system family; weights and FDM set once in its family.toml)."""
+    if not np.isclose(sum(weights.values()), 1.0):
+        raise ValueError(f"forecast weights must sum to 1, not {sum(weights.values())}")
+    return (sum(w * ewmac(close, n) for n, w in weights.items()) * fdm).clip(-CAP, CAP)

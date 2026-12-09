@@ -22,6 +22,7 @@ CASES = {
     "skew": lambda c: forecasts.skew_forecast(c, 90, 10.0),
     "dip": lambda c: forecasts.dip_forecast(c, 5, 1, 2.0, 24),
     "dip_safe": lambda c: forecasts.dip_forecast(c, 5, 1, 2.0, 24, trend_fast=16),
+    "combined": lambda c: forecasts.combined(c, {16: 0.42, 32: 0.16, 64: 0.42}, 1.10),
 }
 
 
@@ -94,3 +95,12 @@ def test_the_dip_is_long_under_its_equilibrium_and_the_safe_one_stands_aside_in_
     safe = forecasts.dip_forecast(fall, 5, 1, 2.0, 24, trend_fast=16)
     assert (plain.iloc[-100:] > 0).any()
     assert (safe.iloc[-100:] == 0).all()
+
+
+def test_the_combined_forecast_is_the_weighted_capped_rules_times_the_fdm():
+    close = walk(drift=0.002)
+    rules = {n: forecasts.ewmac(close, n) for n in (16, 32, 64)}
+    want = ((0.42 * rules[16] + 0.16 * rules[32] + 0.42 * rules[64]) * 1.10).clip(-20, 20)
+    pd.testing.assert_series_equal(forecasts.combined(close, {16: 0.42, 32: 0.16, 64: 0.42}, 1.10), want)
+    with pytest.raises(ValueError):
+        forecasts.combined(close, {16: 0.5, 64: 0.42}, 1.10)

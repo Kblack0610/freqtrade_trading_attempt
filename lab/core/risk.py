@@ -144,3 +144,21 @@ def book_vol_target(risk_cfg: dict, negative_skew: bool = False) -> float:
     """The one volatility target, from lab/crypto/suggest.toml [risk]: Table 25 at the achievable Sharpe until the
     system has its own realistic Sharpe."""
     return vol_target(risk_cfg["achievable_sr"], negative_skew, risk_cfg["kelly"], risk_cfg["vol_target_cap"])
+
+
+def position_value(capital: float, target: float, forecast: float, annual_vol: float, weight: float = 1.0,
+                   idm: float = 1.0) -> float:
+    """Ch10 and Ch11 Table 32: the cash value of a position, capital times the volatility target over the instrument's
+    annual volatility (the volatility scalar), times forecast over 10, the instrument weight and the IDM; 0 with no
+    volatility and floored at 0 for a long-only book."""
+    if not annual_vol or not math.isfinite(annual_vol) or not math.isfinite(forecast):
+        return 0.0
+    return max(capital * target / annual_vol * forecast / 10 * weight * idm, 0.0)
+
+
+def inertia(current: float, target: float, buffer: float = 0.1) -> bool:
+    """Ch11, the "Position inertia" box: True when the current position is far enough from the target to trade, more
+    than `buffer` (10%) of the target away; a trade then goes to the target. A flat target trades any position."""
+    if target <= 0:
+        return current > 0
+    return abs(current - target) > buffer * target

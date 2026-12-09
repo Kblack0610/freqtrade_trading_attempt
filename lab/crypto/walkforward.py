@@ -14,7 +14,8 @@ at a span's end straddles the fold boundary, so `stats` purges it from every spa
 How a fold tunes (`tuning`): a strategy whose source declares no hyperopt parameter has only ROI and stoploss to
 tune, so it gets WF_EPOCHS_ROI epochs instead of WF_EPOCHS. A strategy in suggest.toml [preregistered] is not tuned at all: each fold
 scores the parameter defaults its source declares (`declared`), its tuned month is its base, and it walks on the venues
-it lists besides WF_EXCHANGES, ahead of every other candidate. Every fold stops after WF_EARLY_STOP epochs without a
+it lists besides WF_EXCHANGES, ahead of every other candidate. A strategy whose family.toml sets [walkforward]
+window = "expanding" (the system) trains every fold from the venue's first candle (`expanding`). Every fold stops after WF_EARLY_STOP epochs without a
 better loss. A hyperopt still running at WF_TIMEOUT is stopped there and keeps the best epoch it saved, as an early
 stop does (`best_so_far`), with a note in its row's error, which lab/crypto/reproduce.py skips: a cut by the clock does not
 rerun the same; with none saved the fold fails. The optuna sampler is an A/B: each fold draws one of
@@ -64,6 +65,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -102,9 +104,10 @@ REPLAY_KINDS = {"delay", "nudge"}  # the rest, replayed by replay_folds for pair
 
 
 def folds(today: dt.date, n: int | None = None, train_days: int | None = None, lockbox: dt.date | None = None,
-          since: dt.date | None = None) -> list[tuple[dt.date, dt.date, dt.date]]:
+          since: dt.date | None = None, expanding: bool = False) -> list[tuple[dt.date, dt.date, dt.date]]:
     """(train_start, test_start, test_end) for the whole months before the lockbox whose training starts on or after
-    since (the venue's first candle), oldest first: the last n (FOLDS) of them, or all when n is 0."""
+    since (the venue's first candle), oldest first: the last n (FOLDS) of them, or all when n is 0. Expanding, every
+    fold's training starts at since and still spans at least train_days."""
     n, train_days = FOLDS if n is None else n, train_days or TRAIN_DAYS
     if not n and since is None:
         raise ValueError("every fold back to the first candle needs that candle's date")
@@ -113,7 +116,7 @@ def folds(today: dt.date, n: int | None = None, train_days: int | None = None, l
         start = (end - dt.timedelta(days=1)).replace(day=1)
         if since is not None and start - dt.timedelta(days=train_days) < since:
             break
-        out.append((start - dt.timedelta(days=train_days), start, end))
+        out.append((since if expanding and since is not None else start - dt.timedelta(days=train_days), start, end))
         end = start
     return out[::-1]
 
@@ -137,6 +140,13 @@ def has_parameters(file: str) -> bool:
         return True
     siblings = [src.parent / f"{a or b}.py" for a, b in IMPORT.findall(text)]
     return any(PARAMETER.search(t) for t in [text, *(f.read_text() for f in siblings if f.is_file())])
+
+
+def expanding(file: str) -> bool:
+    """Whether the strategy's family.toml asks for an expanding window ([walkforward] window), so each fold's
+    training runs from the venue's first candle (the system family, Ch3)."""
+    fam = (analyze.REPO / file).parent / "family.toml"
+    return fam.is_file() and tomllib.loads(fam.read_text()).get("walkforward", {}).get("window") == "expanding"
 
 
 def preregistered() -> dict[str, list[str]]:
@@ -258,7 +268,7 @@ class Cli:
                 else:
                     before = params_file.stat().st_mtime_ns if params_file.exists() else None
                     cmd = ["freqtrade", "hyperopt", "--userdir", d,
-                           *[a for p in analyze.config_files(exchange) for a in ("-c", str(p))],
+                           *[a for p in analyze.config_files(exchange, strategy) for a in ("-c", str(p))],
                            "--datadir", str(analyze.RESULTS / "data" / exchange), "--strategy", strategy,
                            "--strategy-path", str(strat), "--timerange", f"{train_start:%Y%m%d}-{train_end(test_start):%Y%m%d}",
                            "--hyperopt-loss", LOSS, "--spaces", *tune["spaces"].split(), "--ignore-missing-spaces",
@@ -398,7 +408,7 @@ def plan(conn, found: list[dict], first: dict, today: dt.date, ft_version: str) 
             except analyze.MarketsUnavailable as e:
                 skipped.append(f"{s['name']} on {ex}: {e}")
                 continue
-            for fold in folds(today, lockbox=lockbox, since=since.date()):
+            for fold in folds(today, lockbox=lockbox, since=since.date(), expanding=expanding(s["file"])):
                 candles = fold_candles(ex, s["timeframe"], fold, days)
                 seed = metrics.seed_of(s["name"], ex, fold[1])
                 tune = tuning(s["name"], s["file"], seed)
@@ -492,7 +502,7 @@ def run_folds(conn, runner: Runner, today: dt.date, report: dict, stop_at: float
 
     def run(t):
         c = suggest.load_config()["confidence"]
-        gb = {"native": analyze.task_gb(t["exchange"], t["timeframe"], TRAIN_DAYS + 31, HYPEROPT_LOAD),
+        gb = {"native": analyze.task_gb(t["exchange"], t["timeframe"], (t["fold"][2] - t["fold"][0]).days, HYPEROPT_LOAD),
               "detail": analyze.task_gb(t["exchange"], c["detail_timeframe"], c["detail_chunk_days"])}
         started = []
 
