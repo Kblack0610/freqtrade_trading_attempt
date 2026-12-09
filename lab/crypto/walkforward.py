@@ -502,7 +502,8 @@ def run_folds(conn, runner: Runner, today: dt.date, report: dict, stop_at: float
 
     def run(t):
         c = suggest.load_config()["confidence"]
-        gb = {"native": analyze.task_gb(t["exchange"], t["timeframe"], (t["fold"][2] - t["fold"][0]).days, HYPEROPT_LOAD),
+        gb = {"native": analyze.task_gb(t["exchange"], t["timeframe"], max(TRAIN_DAYS + 31, (t["fold"][2] - t["fold"][0]).days),
+                                        HYPEROPT_LOAD),
               "detail": analyze.task_gb(t["exchange"], c["detail_timeframe"], c["detail_chunk_days"])}
         started = []
 
