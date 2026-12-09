@@ -114,6 +114,25 @@ def test_a_spent_budget_starts_no_series_and_is_not_a_failure(conn, api, univers
     assert not backfill.series_file("binanceus", "BTC/USDT", "1h").exists()
 
 
+def test_first_fill_left_reaches_zero_while_live_tails_wait(conn, api, universe, capsys, monkeypatch):
+    monkeypatch.setattr(listings.time, "monotonic", lambda: 10)
+    found, _ = listings.refresh(conn)
+    assert listings.backfill_universe(conn, found, ["1h"], stop_at=10)
+    assert "2 first-fill left, 0 tail left" in capsys.readouterr().out
+
+    assert listings.backfill_universe(conn, found, ["1h"])
+    later = BTC[2] + dt.timedelta(hours=5)
+    found["BTC/USDT"] = (BTC[1], later)
+    api.calls.clear()
+    assert listings.backfill_universe(conn, found, ["1h"], stop_at=10)
+    assert "0 first-fill left, 1 tail left" in capsys.readouterr().out
+    assert not api.calls, "a spent budget leaves the live tail for the next run"
+
+    assert listings.backfill_universe(conn, found, ["1h"])
+    assert "0 first-fill left, 0 tail left" in capsys.readouterr().out
+    assert pd.read_feather(backfill.series_file("binanceus", "BTC/USDT", "1h"))["date"].max() == later
+
+
 def test_a_timeframe_floor_skips_a_series_that_ended_before_it(conn, api, universe, monkeypatch):
     monkeypatch.setattr(backfill, "PREPEND_FLOORS", {"1h": "20240101"})
     assert listings.backfill_universe(conn, listings.refresh(conn)[0], ["1h"])
