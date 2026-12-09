@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from lab.crypto import confidence, mixtures, scorecard
+from lab.crypto import confidence, mixtures, scorecard, suggest
 
 CFG = suggest.load_all()
 C = CFG["mixtures"]
