@@ -6,7 +6,10 @@ families or on two days counts once. P&L, closed and wins are the fills closed i
 date; return is that P&L over the stake of those fills. Only DRY_SOURCES count. A page passes its own query function,
 so this module holds no connection.
 
-Each fill is two events, its open and its close, and each paper order one, so a bucket counts each on its own date.
+Each fill is two events, its open and its close, so a bucket counts each on its own date. Paper orders, most of the
+ledger, arrive already counted per (UTC day, account) in n (tr-627): every time bucket is whole UTC days and every
+column key comes from the account, so a day count lands where its orders would. The distinct counts compare in the
+"C" collation, which sorts faster and counts the same; a market is venue || ' ' || instrument, as no venue has a space.
 """
 
 import datetime as dt
@@ -26,27 +29,28 @@ EVENTS = """
 WITH ev AS (
   SELECT 'open' AS kind, f.open_date AS ts, f.source, f.venue,
          CASE WHEN f.source = 'freqtrade' THEN NULL ELSE f.strategy END AS family, f.account, f.strategy, f.instrument,
-         NULL::double precision AS profit, NULL::double precision AS stake
+         NULL::double precision AS profit, NULL::double precision AS stake, 1::bigint AS n
   FROM fills f WHERE f.source = ANY(%(src)s) AND f.open_date >= %(a)s AND f.open_date < %(b)s
   UNION ALL
   SELECT 'close', f.close_date, f.source, f.venue, CASE WHEN f.source = 'freqtrade' THEN NULL ELSE f.strategy END,
-         f.account, f.strategy, f.instrument, f.profit_abs, f.stake
+         f.account, f.strategy, f.instrument, f.profit_abs, f.stake, 1
   FROM fills f WHERE f.source = ANY(%(src)s) AND f.close_date >= %(a)s AND f.close_date < %(b)s
   UNION ALL
-  SELECT 'order', o.sent_at, 'paper', a.venue, a.family, o.account, a.family, o.market_id, NULL, NULL
-  FROM paper_orders o JOIN paper_accounts a USING (account) WHERE o.sent_at >= %(a)s AND o.sent_at < %(b)s
+  SELECT 'order', o.day, 'paper', a.venue, a.family, o.account, a.family, NULL, NULL, NULL, o.n
+  FROM (SELECT account, date_bin('1 day', sent_at, timestamptz '2000-01-01 00:00+00') AS day, count(*) AS n
+        FROM paper_orders WHERE sent_at >= %(a)s AND sent_at < %(b)s GROUP BY 1, 2) o JOIN paper_accounts a USING (account)
 )
 SELECT {keys}{total} AS total,
-       count(*) FILTER (WHERE kind = 'order' OR (kind = 'open' AND source <> 'paper')) AS orders,
+       coalesce(sum(n) FILTER (WHERE kind = 'order' OR (kind = 'open' AND source <> 'paper')), 0)::bigint AS orders,
        count(*) FILTER (WHERE kind = 'open') AS fills,
-       count(DISTINCT (venue, instrument)) FILTER (WHERE kind = 'open') AS markets,
+       count(DISTINCT venue || ' ' || instrument COLLATE "C") FILTER (WHERE kind = 'open') AS markets,
        count(*) FILTER (WHERE kind = 'close' AND profit IS NOT NULL) AS closed,
        count(*) FILTER (WHERE kind = 'close' AND profit > 0) AS wins,
        sum(profit) AS pnl,
        sum(stake) FILTER (WHERE kind = 'close' AND profit IS NOT NULL) AS stake,
-       count(DISTINCT account) FILTER (WHERE kind <> 'order') AS accounts,
-       count(DISTINCT strategy) FILTER (WHERE kind <> 'order') AS strategies,
-       count(DISTINCT venue) AS venues
+       count(DISTINCT account COLLATE "C") FILTER (WHERE kind <> 'order') AS accounts,
+       count(DISTINCT strategy COLLATE "C") FILTER (WHERE kind <> 'order') AS strategies,
+       count(DISTINCT venue COLLATE "C") AS venues
 FROM ev
 WHERE (%(f_source)s::text[] IS NULL OR source = ANY(%(f_source)s)) AND (%(f_venue)s::text[] IS NULL OR venue = ANY(%(f_venue)s))
   AND (%(f_family)s::text[] IS NULL OR family = ANY(%(f_family)s)) AND (%(f_account)s::text[] IS NULL OR account = ANY(%(f_account)s))

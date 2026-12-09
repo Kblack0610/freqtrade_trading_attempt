@@ -1198,6 +1198,37 @@ def test_history_ledger_counts_a_fill_on_its_open_and_its_pnl_on_its_close(conn)
     assert sum(r["fills"] for r in by_day["rows"]) == by_day["total"]["fills"] and by_day["total"]["markets"] == 1
 
 
+def test_history_counts_orders_per_utc_day_before_grouping(conn):
+    """Orders arrive counted per (UTC day, account): a minute either side of midnight lands on its own day, a Sunday
+    order in its ISO week, and orders an account sent across days still sum to the range total."""
+    from psycopg.rows import dict_row
+
+    from web import history
+
+    conn.execute("INSERT INTO paper_accounts (account, family, venue, variant, params, capital, started_at) VALUES "
+                 "('paper-longshot-aaaa1111', 'longshot', 'kalshi', 'aaaa1111', '{}', 1000, now()), "
+                 "('paper-weather-bbbb2222', 'weather', 'kalshi', 'bbbb2222', '{}', 1000, now())")
+    utc = dt.timezone.utc
+    for n, (account, sent) in enumerate((("aaaa1111", dt.datetime(2026, 1, 4, 23, 59, tzinfo=utc)),  # a Sunday
+                                         ("aaaa1111", dt.datetime(2026, 1, 5, 0, 1, tzinfo=utc)),
+                                         ("aaaa1111", dt.datetime(2026, 1, 5, 9, tzinfo=utc)),
+                                         ("bbbb2222", dt.datetime(2026, 1, 5, 9, tzinfo=utc)))):
+        conn.execute("INSERT INTO paper_orders (account, market_id, side, stake, sent_at, quoted_at, contracts, price, fee) "
+                     "VALUES (%s, %s, 'no', 10, %s, %s, 0, 0.9, 0)",
+                     (f"paper-{'longshot' if account[0] == 'a' else 'weather'}-{account}", f"M{n}", sent, sent))
+
+    def query(sql, params=()):
+        return conn.cursor(row_factory=dict_row).execute(sql, params).fetchall()
+
+    a, b = dt.datetime(2026, 1, 1, tzinfo=utc), dt.datetime(2026, 1, 8, tzinfo=utc)
+    by_day = history.rollup(query, a, b, ("day",))
+    assert [(r["day"].day, r["orders"]) for r in by_day["rows"]] == [(4, 1), (5, 3)] and by_day["total"]["orders"] == 4
+    assert type(by_day["total"]["orders"]) is int and by_day["total"]["fills"] == 0 and by_day["total"]["venues"] == 1
+    assert [(r["week"].day, r["orders"]) for r in history.rollup(query, a, b, ("week",))["rows"]] == [(29, 1), (5, 3)]
+    by_family = history.rollup(query, a, b, ("family",), {"account": ["paper-longshot-aaaa1111"]})["rows"]
+    assert [(r["family"], r["orders"]) for r in by_family] == [("longshot", 3)]
+
+
 def test_history_buckets_fill_every_day_week_and_month_the_range_touches():
     from web import history
 
