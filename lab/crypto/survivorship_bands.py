@@ -248,7 +248,7 @@ def markdown(res: dict) -> str:
 def report_cli(argv: list[str] | None = None) -> int:
     from lab.core.db import connect
 
-    ap = argparse.ArgumentParser(description=__doc__.band_gaps("\n\n")[0])
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("strategies", nargs="+")
     ap.add_argument("--rerun", action="store_true", help="backtest folds whose stored rerun has no pairs")
     ap.add_argument("--json", help="also write the full result here")
