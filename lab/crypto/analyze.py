@@ -16,20 +16,7 @@
    Then setup overlays (lab/crypto/variants.toml): each strategy x exchange again under every overlay, the overlay's
    config in its cache key, up to [sweep] max_chunks a night, best 365-day Sharpe low end first, and only for a
    strategy x exchange walk-forward has scored.
-   A FreqAI strategy (a freqai.json beside its file) runs as-is only, over the last ML_DAYS from the first of that
-   month, with that file as its config and a model identifier per venue, chunk and file version, so FreqAI reuses
-   only models trained for that chunk (user_data/models/<identifier>; prune_models drops the folders no live chunk
-   names). On an image without lightgbm (the plain
-   trader image) it is recorded with load_error NEEDS_ML and runs nothing. It skips a venue FreqAI refuses (ml_venue: Kraken).
-3. Bias: lookahead-analysis and recursive-analysis per strategy, rerun when its file hash changes. A FreqAI
-   strategy gets lookahead-analysis only, with its freqai.json under its own model identifier and a target of
-   ML_BIAS_SIGNALS signals: each signal retrains its pair's models over the sliced range (measured 2026-11-23 on
-   binanceus, 120 days of 1h on 10 pairs: about 1 minute and 0.6 GB at 10 or 20 signals). FreqAI returns its outputs
-   (the & columns, do_predict, DI_values), not its features, so a feature that reads ahead shows as a prediction or a
-   signal that changes. FreqAI predicts nothing for a backtest's last candle, so those outputs are not compared on a
-   cut frame's last candle, and values equal to ML_BIAS_RTOL count as equal: the check catches a feature that reads
-   two or more candles ahead, not one that reads only the next. Recursive-analysis does not run for one: each
-   startup variant fits its models from a different first candle, so outputs differ by design.
+3. Bias: lookahead-analysis and recursive-analysis per strategy, rerun when its file hash changes.
 4. Derived, rebuilt in one transaction from the stored trades: daily returns, metrics over 30d, 90d,
    180d, 365d and all (with bootstrap intervals and the deflated Sharpe across every strategy x
    exchange), Monte Carlo estimates, BTC regimes, and correlation with the strategies the league runs.
@@ -65,14 +52,12 @@ check and prints one BIAS_RESULT line; the main run calls it as a subprocess per
 import datetime as dt
 import hashlib
 import heapq
-import importlib.util
 import itertools
 import json
 import math
 import os
 import queue
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -126,12 +111,7 @@ FAIL_SHARE = 0.10
 TASK_BASE_GB, GB_PER_MCANDLE = 0.4, 0.69
 BIAS_LOAD = 2  # lookahead-analysis keeps the full frame and a sliced copy per signal
 NO_DATA = "no candles in this period"
-ML_DAYS = int(os.environ.get("ML_DAYS", "365"))  # a FreqAI strategy's window: every 7-day window fits a model per pair
-FREQAI = importlib.util.find_spec("lightgbm") is not None  # only the trader-ml image (freqtrade's _freqai base) has it
-NEEDS_ML = "needs the trader-ml image"
-ML_BIAS_SIGNALS = int(os.environ.get("ML_BIAS_SIGNALS", "10"))  # a FreqAI lookahead check's signal target (step 3)
-FREQAI_OUTPUTS = ("&", "do_predict", "DI_values", "enter_", "exit_")  # column prefixes FreqAI writes or a signal reads off
-ML_BIAS_RTOL = 1e-9  # a FreqAI output this close in both runs is float noise, not a later candle (seen: 1 ulp in DI_values)
+
 
 
 def sha256(data: bytes) -> str:
@@ -180,48 +160,9 @@ def overlay_config(exchange: str, params: dict | None) -> dict | None:
     return variants.config(params, list(pair_list(exchange))) if params else None
 
 
-@cache
-def freqai_fragment(file: str) -> dict | None:
-    """The FreqAI config of a strategy (file relative to REPO): the freqai.json beside it; None for a plain strategy."""
-    p = (REPO / file).parent / "freqai.json"
-    return json.loads(p.read_text()) if p.exists() else None
-
-
-def ml_chunks(since: dt.date, today: dt.date) -> list[tuple[dt.date, dt.date]]:
-    """A FreqAI strategy's chunks: chunks() over the last ML_DAYS, from the first of that month. FreqAI anchors
-    its training windows at a chunk's start, so a start that moves monthly, not nightly, keeps its models reusable."""
-    lo = max(since, ml_start(today))
-    return [(max(a, lo), b) for a, b in chunks(lo, today)]
-
-
-@cache
-def ml_venue(exchange: str) -> bool:
-    """Whether FreqAI runs on this venue: freqtrade's Exchange.validate_freqai refuses one whose OHLCV API has no
-    history (its ohlcv_has_history flag; Kraken), so a FreqAI chunk there only fails."""
-    import freqtrade.exchange as fx
-    from freqtrade.exchange.common import MAP_EXCHANGE_CHILDCLASS
-
-    cls = getattr(fx, MAP_EXCHANGE_CHILDCLASS.get(exchange, exchange).title(), fx.Exchange)
-    return {**fx.Exchange._ft_has_default, **cls._ft_has}["ohlcv_has_history"]
-
-
-def ml_start(today: dt.date) -> dt.date:
-    return (today - dt.timedelta(days=ML_DAYS)).replace(day=1)
-
-
 def chunk_timeframe(timeframe: str | None, params: dict | None) -> str | None:
     """The candle size a chunk runs on: its overlay's timeframe when it sets one, else the strategy's own."""
     return (params or {}).get("timeframe") or timeframe
-
-
-def chunk_config(s: dict, exchange: str, start: dt.date, params: dict | None = None) -> dict | None:
-    """The config a chunk of strategy row s layers over the venue's two files: a FreqAI strategy's fragment with its
-    own identifier, else overlay_config()'s."""
-    frag = freqai_fragment(s["file"])
-    if not frag:
-        return overlay_config(exchange, params)
-    digest = sha256((s["file_hash"] + json.dumps(frag, sort_keys=True)).encode())[:8]
-    return {**frag, "freqai": {**frag["freqai"], "identifier": f"{s['name']}-{exchange}-{start:%Y%m%d}-{digest}"}}
 
 
 def pair_count(exchange: str) -> int:
@@ -467,8 +408,7 @@ class Cli:
             cls = o.get("class")
             name = o.get("name") or loc.stem
             file = str(loc.relative_to(REPO))
-            error = "failed to import" if not cls else NEEDS_ML if freqai_fragment(file) and not FREQAI \
-                else load_error(loc.read_text(encoding="utf-8"), name)
+            error = "failed to import" if not cls else load_error(loc.read_text(encoding="utf-8"), name)
             out.append({"name": name, "file": file,
                         "file_hash": sha256(loc.read_bytes()),
                         "timeframe": getattr(cls, "timeframe", None) if cls else None,
@@ -478,7 +418,7 @@ class Cli:
 
     def backtest(self, strategy: str, exchange: str, start: dt.date, end: dt.date, overlay: dict | None = None,
                  strategy_path: Path | None = None, detail: str | None = None) -> dict:
-        """overlay (chunk_config()'s) is layered last, over both config files. strategy_path puts a folder ahead of
+        """overlay (overlay_config()'s) is layered last, over both config files. strategy_path puts a folder ahead of
         the repo's, so its copy of the strategy (and params file) loads."""
         from freqtrade.data.btanalysis import load_backtest_data, load_backtest_stats
 
@@ -530,41 +470,9 @@ class Cli:
         return {"has_bias": None, "error": f"exit {p.returncode}: {_errors(p.stdout + p.stderr)}"}
 
 
-def freqai_lookahead():
-    """freqtrade's LookaheadAnalysis for a FreqAI strategy (module docstring, step 3). Before the compare, a cut
-    frame takes the full run's value where the two differ by float noise only (DI_values sums in a different order
-    from run to run), and its FREQAI_OUTPUTS on a last candle FreqAI left unpredicted (do_predict 0)."""
-    import copy
-
-    import numpy as np
-    from freqtrade.optimize.analysis.lookahead import LookaheadAnalysis
-
-    class FreqaiLookahead(LookaheadAnalysis):
-        def analyze_indicators(self, full_vars, cut_vars, current_pair):
-            cut = cut_vars.indicators[current_pair].copy()
-            full = full_vars.indicators[current_pair].loc[cut.index]
-            for c in cut.select_dtypes("number").columns.intersection(full.columns):
-                noise = np.isclose(full[c], cut[c], rtol=ML_BIAS_RTOL, atol=0)
-                cut.loc[noise, c] = full.loc[noise, c]
-            last = cut.index[-1]
-            if "do_predict" in cut and cut.at[last, "do_predict"] == 0:
-                outputs = [c for c in cut.columns if str(c).startswith(FREQAI_OUTPUTS)]
-                cut.loc[last, outputs] = full.loc[last, outputs]
-            cut_vars = copy.copy(cut_vars)
-            cut_vars.indicators = {**cut_vars.indicators, current_pair: cut}
-            super().analyze_indicators(full_vars, cut_vars, current_pair)
-
-    return FreqaiLookahead
-
-
 def bias_one(kind: str, strategy: str, strategy_path: str | None) -> dict:
     """One check in this process. Lookahead: does a signal change when later candles are hidden.
     Recursive: does an indicator still move at the strategy's own startup_candle_count."""
-    with tempfile.TemporaryDirectory(prefix="bias-") as d:
-        return _bias_one(kind, strategy, strategy_path, Path(d))
-
-
-def _bias_one(kind: str, strategy: str, strategy_path: str | None, scratch: Path) -> dict:
     from freqtrade.commands import Arguments
     from freqtrade.configuration import setup_utils_configuration
     from freqtrade.enums import RunMode
@@ -582,37 +490,22 @@ def _bias_one(kind: str, strategy: str, strategy_path: str | None, scratch: Path
     if strategy_path:
         argv += ["--strategy-path", strategy_path]
     helper = Look if kind == "lookahead" else Rec
-    models = None
     try:
         cfg = helper.calculate_config_overrides(setup_utils_configuration(Arguments(argv).get_parsed_arg(), RunMode.UTIL_NO_EXCHANGE))
         objs = [o for o in StrategyResolver.search_all_objects(cfg, enum_failed=False, recursive=True)
                 if o["name"] == strategy]
         if not objs:
             return {"has_bias": None, "error": "strategy not found"}
-        frag = freqai_fragment(str(objs[0]["location"]))
-        if frag and kind == "lookahead":  # its own identifier: freqtrade purges that model folder before each run
-            ident = f"{strategy}-lookahead"
-            (scratch / "freqai.json").write_text(json.dumps({**frag, "freqai": {**frag["freqai"], "identifier": ident}}))
-            argv += ["-c", str(scratch / "freqai.json"), "--minimum-trade-amount", str(ML_BIAS_SIGNALS),
-                     "--targeted-trade-amount", str(ML_BIAS_SIGNALS)]
-            cfg = helper.calculate_config_overrides(setup_utils_configuration(Arguments(argv).get_parsed_arg(), RunMode.UTIL_NO_EXCHANGE))
-            models = Path(cfg["user_data_dir"]) / "models" / ident
         if kind == "lookahead":  # the window is in candles once the strategy's timeframe is known
             days = lookahead_days(getattr(objs[0]["class"], "timeframe", None))
             cfg["timerange"] = since(days)
         with get_progress_tracker() as progress:
-            if models:
-                inst = freqai_lookahead()(cfg, objs[0])
-                inst.start(progress)
-            elif kind == "lookahead":
+            if kind == "lookahead":
                 inst = helper.initialize_single_lookahead_analysis(cfg, objs[0], progress)
             else:
                 inst = helper.initialize_single_recursive_analysis(cfg, objs[0], progress)
     except Exception as e:
         return {"has_bias": None, "error": f"{type(e).__name__}: {e}"[:800]}
-    finally:
-        if models:
-            shutil.rmtree(models, ignore_errors=True)
     if kind == "lookahead":
         a = inst.current_analysis
         detail = {"signals": a.total_signals, "false_entries": a.false_entry_signals, "false_exits": a.false_exit_signals}
@@ -743,12 +636,8 @@ def plan(conn, found: list[dict], first: dict, today: dt.date, ft_version: str, 
             except MarketsUnavailable as e:
                 skipped.append(f"{s['name']} on {ex}: {e}")
                 continue
-            ml = freqai_fragment(s["file"]) is not None
-            if ml and not ml_venue(ex):
-                skipped.append(f"{s['name']} on {ex}: FreqAI needs OHLCV history this venue's API lacks")
-                continue
             unfilled, digest = set(), config_digest(ex)
-            for oid, o in [("", None), *([] if ml or (s["name"], ex) not in scored else (overlays or {}).items())]:
+            for oid, o in [("", None), *([] if (s["name"], ex) not in scored else (overlays or {}).items())]:
                 if oid and o["params"].get("timeframe") == s["timeframe"]:
                     continue
                 tf = chunk_timeframe(s["timeframe"], o and o["params"])
@@ -760,10 +649,8 @@ def plan(conn, found: list[dict], first: dict, today: dt.date, ft_version: str, 
                     continue
                 if (ex, tf) not in digests:
                     digests[ex, tf] = candle_digests(ex, tf, "chunk", today)
-                cfg = None if ml else overlay_config(ex, o and o["params"])  # the same for every chunk of the series
-                for start, end in (ml_chunks if ml else chunks)(tf_since.date(), today):
-                    if ml:
-                        cfg = chunk_config(s, ex, start)
+                cfg = overlay_config(ex, o and o["params"])  # the same for every chunk of the series
+                for start, end in chunks(tf_since.date(), today):
                     candles = digests[ex, tf].get(digest_key(start, today), "")
                     key = chunk_key(s["file_hash"], ex, start, end, ft_version, candles, cfg, digest)
                     prior = done.get((s["name"], ex, oid, start))
@@ -787,58 +674,8 @@ def plan(conn, found: list[dict], first: dict, today: dt.date, ft_version: str, 
     return todo + over, cached, skipped, waiting - len(over)
 
 
-def prune_ml(conn, found: list[dict], first: dict, today: dt.date) -> int:
-    """A FreqAI strategy's chunks that start before its window (the window moved on, and they would overlap its new
-    first chunk) or sit on a venue FreqAI refuses (ml_venue); then, in shard 0 only (every shard would compute the same
-    set), the model folders no live chunk names. Returns how many folders went."""
-    names = [s["name"] for s in found if freqai_fragment(s["file"])]
-    venues = [ex for ex in EXCHANGES if not ml_venue(ex)]
-    conn.execute("DELETE FROM backtest_chunks WHERE strategy = ANY(%s) AND (chunk_start < %s OR exchange = ANY(%s))",
-                 (names, ml_start(today), venues))
-    return len(prune_models(found, first, today, models_dir())) if SHARD == 0 else 0
-
-
-def models_dir() -> Path:
-    """Where FreqAI keeps its models: user_data/models, on the lab PVC in the analysis Job."""
-    return USER_DATA / "models"
-
-
-def tree_bytes(path: Path) -> int:
-    return sum(f.stat().st_size for f in path.rglob("*") if f.is_file())
-
-
-def prune_models(found: list[dict], first: dict, today: dt.date, models: Path) -> list[str]:
-    """Delete each model folder shaped like a chunk identifier (chunk_config()'s) that no live chunk names: a chunk
-    the window left, an old version of the file or freqai.json, a venue FreqAI refuses, a strategy gone. A FreqAI
-    strategy x venue with no coverage yet keeps its folders; a folder of any other shape (a lookahead scratch, a bot's
-    own identifier) is never touched. Prints each folder before it goes and the folder's size before and after."""
-    if not models.is_dir():
-        return []
-    live, unknown = set(), set()
-    for s in found:
-        if not freqai_fragment(s["file"]):
-            continue
-        for ex in EXCHANGES:
-            since = first.get((ex, s["timeframe"]))
-            if since is None:
-                unknown.add((s["name"], ex))
-            elif ml_venue(ex):
-                live |= {chunk_config(s, ex, start)["freqai"]["identifier"] for start, _ in ml_chunks(since.date(), today)}
-    shape = re.compile(rf"(.+)-({'|'.join(map(re.escape, EXCHANGES))})-\d{{8}}-[0-9a-f]{{8}}")
-    stale = sorted(d for d in models.iterdir() if d.is_dir() and d.name not in live
-                   and (m := shape.fullmatch(d.name)) and (m[1], m[2]) not in unknown)
-    if not stale:
-        return []
-    before = tree_bytes(models)
-    for d in stale:
-        print(f"analyze: removing model folder {d.name} (no live chunk names it)", flush=True)
-        shutil.rmtree(d, ignore_errors=True)
-    print(f"analyze: models {before / 1e6:.1f} MB -> {tree_bytes(models) / 1e6:.1f} MB, {len(stale)} folders removed", flush=True)
-    return [d.name for d in stale]
-
-
 def bias_todo(conn, found: list[dict], first: dict) -> list[tuple[str, str, str]]:
-    """The checks to run; lookahead only for a FreqAI strategy (module docstring, step 3)."""
+    """The checks to run."""
     have = {(s, k): (h, err, at) for s, k, h, err, at in conn.execute(
         "SELECT strategy, kind, file_hash, error, checked_at FROM bias_checks")}
     week_ago = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=7)
@@ -846,7 +683,7 @@ def bias_todo(conn, found: list[dict], first: dict) -> list[tuple[str, str, str]
     for s in found:
         if s["load_error"] or (ONLY and s["name"] not in ONLY) or (BIAS_EXCHANGE, s["timeframe"]) not in first:
             continue
-        for kind in ("lookahead",) if freqai_fragment(s["file"]) else ("lookahead", "recursive"):
+        for kind in ("lookahead", "recursive"):
             prior = have.get((s["name"], kind))
             if prior and prior[0] == s["file_hash"] and (prior[1] is None or prior[2] > week_ago):
                 continue
@@ -1198,7 +1035,6 @@ def main(runner: Runner | None = None, today: dt.date | None = None) -> int:
             sync_overlays(conn, overlays)
             version = runner.version()
             first = coverage(conn)
-            summary["models_pruned"] = prune_ml(conn, found, first, today)
             todo, cached, skipped, waiting = plan(conn, found, first, today, version, overlays, sweep.get("max_chunks", 0))
             bias = bias_todo(conn, found, first)
             drifts = drift_todo(conn, found, today)
@@ -1291,7 +1127,7 @@ def main(runner: Runner | None = None, today: dt.date | None = None) -> int:
                 run_id = conn.execute("INSERT INTO runs (kind, name, raw, started_at) VALUES ('analysis', %s, '{}', %s) "
                                       "RETURNING id", (started.strftime("%Y-%m-%d %H:%M:%S"), started)).fetchone()[0]
                 for k in ("chunks_run", "chunks_left", "chunks_failed", "chunks_empty", "bias_run", "drift_run",
-                          "overlay_chunks_run", "models_pruned"):
+                          "overlay_chunks_run"):
                     summary[k] = sum(r.get(k) or 0 for r in shards)
                 summary["failures"] = [f for r in shards for f in r.get("failures") or []][:100]
                 summary["shards"] = len(shards)

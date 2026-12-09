@@ -265,17 +265,15 @@ def cells(sc, names: list[str], fams: dict[str, str], ex: dict[str, list[str]], 
                     "status": status, "reason": reason})
 
     for name in names:
-        file, load_error = found.get(name, (None, None))
+        _, load_error = found.get(name, (None, None))
         gone = name not in found
         not_run = ("in lab/crypto/families.toml, but no file under user_data/strategies has the class" if gone
-                   else "needs the trader-ml image" if load_error == analyze.NEEDS_ML
                    else f"does not load: {load_error}" if load_error else None)
         biased = bias.get((name, "lookahead"), (None, None))[0] is True
         for avenue in AVENUES:
             for e in ex[avenue]:
                 if not_run:
-                    status = "skip" if load_error == analyze.NEEDS_ML else "fail" if avenue == "backtest" else "skip"
-                    add(name, avenue, e, status, not_run)
+                    add(name, avenue, e, "fail" if avenue == "backtest" else "skip", not_run)
                     continue
                 if avenue == "backtest":
                     rows = chunks.get((name, e), [])
@@ -291,7 +289,7 @@ def cells(sc, names: list[str], fams: dict[str, str], ex: dict[str, list[str]], 
                     else:
                         add(name, avenue, e, "ok", f"{len(rows)} chunks, {sum(t or 0 for *_, t in rows)} trades")
                 elif avenue == "bias":
-                    kinds = ("lookahead",) if analyze.freqai_fragment(file) else ("lookahead", "recursive")
+                    kinds = ("lookahead", "recursive")
                     found_bias = [(k, *bias[name, k]) for k in kinds if (name, k) in bias]
                     hit = [k for k, b, _ in found_bias if b]
                     errs = [f"{k}: {err}" for k, b, err in found_bias if b is None]

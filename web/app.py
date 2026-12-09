@@ -60,7 +60,7 @@ FAMILIES = HERE.parent / "lab" / "crypto" / "families.toml"
 MARKETS = HERE.parent / "lab" / "events" / "markets.toml"
 STRATEGY_DIR = HERE.parent / "user_data" / "strategies"
 # Direct IStrategy subclasses, read from source so the toml check needs neither freqtrade nor a database.
-STRATEGY_CLASS = re.compile(r"^class (\w+)\((?:\w+, )*IStrategy\)", re.M)  # mixins first, e.g. (EntryInputs, IStrategy)
+STRATEGY_CLASS = re.compile(r"^class (\w+)\((?:\w+, )*IStrategy\)", re.M)  # mixins first, e.g. (ExitHold, IStrategy)
 UNTAGGED = "untagged"  # on disk, no line in lab/crypto/families.toml
 GONE = "gone"  # in the results only: a deleted strategy, or the trial register's "(dropped)" hyperopts
 COVERAGE_PAGE = 50  # Strategies rows per /coverage page: one list of every strategy drew a 10,000px phone page (ui-audit T6)

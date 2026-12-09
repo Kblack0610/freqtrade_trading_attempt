@@ -24,8 +24,7 @@ start = 2026-05-01
 [preregistered]
 # Strategies lab/crypto/walkforward.py runs as written, never tuned, each fold under the parameter defaults its source
 # declares, so each is one trial (docs/pipeline.md, The real-money bar). The value is the venues it walks on besides
-# WF_EXCHANGES. BtcTrend200 is the first-trade candidate on Kraken BTC/USD (tr-8 P3).
-BtcTrend200 = ["kraken"]
+# WF_EXCHANGES.
 # The system (user_data/strategies/system/family.toml, tr-574): every number set once from the book, so the walk forward
 # scores it on an expanding window and never tunes it.
 SystemD = []

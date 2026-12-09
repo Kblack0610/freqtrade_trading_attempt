@@ -23,7 +23,7 @@ Sources: the table of contents on [Carver's book page](https://www.systematicmon
 | needs scale | Only matters with real contracts, more coins or more capital than Stage 1 ($500, a $25 stake, three open trades: `[[book.stages]]` in `lab/crypto/suggest.toml`) |
 | n/a | Futures plumbing with no spot equivalent |
 
-The phases are in the trader plan for this work: P2 built the ports as the forecast family (`user_data/strategies/forecast/family.toml`, signals in `lab/forecasts.py`), P3 the carry study from recorded funding ([carry.md](carry.md)), P4 the long-short research.
+The phases are in the trader plan for this work: P2 built the ports as the forecast family (signals in `lab/forecasts.py`; the family retired with the zoo in tr-575, its trials kept in the register), P3 the carry study from recorded funding ([carry.md](carry.md)), P4 the long-short research.
 
 ## Scorecard: covered, new long-only, or blocked
 

@@ -31,9 +31,6 @@ file, a changed candle or a new candidate needs. Folds share a memory budget
 its hyperopt estimate while it tunes and backtests on its own candles; the detail replay runs in [confidence]
 detail_chunk_days pieces, each holding only its own estimate.
 
-A FreqAI strategy (analyze.freqai_fragment) is left out: hyperopt over a fold's training span would fit a model per pair
-for every 7-day window in it, each fold anew, far past WF_BUDGET_S.
-
 Hyperopt runs on a copy of the strategy's folder in a temporary userdir, so its params file never lands
 next to the real strategy, where every nightly backtest would load it.
 
@@ -384,7 +381,7 @@ def candidates(conn) -> list[dict]:
         (EXCHANGES,)).fetchall()
     out = [{"name": n, "file": f, "file_hash": h, "timeframe": tf}
            for n, f, h, tf, *_ in [*fixed, *(r for r in rows if r[0] not in {x[0] for x in fixed})]
-           if (not ONLY or n in ONLY) and not analyze.freqai_fragment(f)]
+           if (not ONLY or n in ONLY)]
     return out[:LIMIT]
 
 

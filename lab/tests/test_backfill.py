@@ -171,13 +171,6 @@ def test_declared_informative_reads_decorators_and_literal_returns(tmp_path, mon
     assert ("BTC/USDT", "1h") in backfill.informative_of("okx", tmp_path), "{stake} is the exchange's stake currency"
 
 
-def test_multi_tf_informative_pair_is_backfilled_on_every_exchange(monkeypatch):
-    monkeypatch.setattr(backfill, "REPO", Path(__file__).resolve().parents[2])
-    for ex in ("binanceus", "coinbase", "kraken", "kucoin", "okx"):
-        assert ("ETH/BTC", "1h") in backfill.informative_of(ex), ex
-        assert "ETH/BTC" not in backfill.pairs_of(ex), "the trading whitelist does not gain it"
-
-
 def test_an_unfinished_last_bucket_is_left_out(lab):
     backfill.datadir("coinbase").mkdir(parents=True)
     candles(LISTED, LISTED + dt.timedelta(hours=7), "1h").to_feather(backfill.series_file("coinbase", "BTC/USD", "1h"))

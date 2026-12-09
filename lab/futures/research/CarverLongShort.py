@@ -1,9 +1,7 @@
 """Carver's slow and fast trend run both ways (AFTS 6 and 8, docs/carver-afts.md), research only on futures candles.
-The long halves are the forecast family's CarverEwmac64 and CarverTrendStrength16; this adds the short below a
-forecast of 0. It lives outside user_data/strategies so no job or bot finds it; lab/futures/research/bust.py runs it with
+Long above a forecast of 0, short below it; settings in settings.toml [carver]. It lives outside user_data/strategies so no job or bot finds it; lab/futures/research/bust.py runs it with
 measured funding (docs/short-bust.md). No buffer: Carver's AFTS 8 buffer needs position adjustment."""
 
-import tomllib
 from pathlib import Path
 
 import pandas as pd
@@ -13,9 +11,7 @@ from lab.core import config as core_config
 from lab import channels, forecasts
 from lab.core import risk
 
-# The same settings as the long halves, read from the forecast family file.
-FAMILY = tomllib.loads((Path(__file__).resolve().parents[3] / "user_data" / "strategies" / "forecast" / "family.toml").read_text())
-SIZING = FAMILY["sizing"]
+SETTINGS = core_config.load_config(Path(__file__).with_name("settings.toml"))["carver"]
 
 
 def signals(df: pd.DataFrame, spec: dict) -> pd.DataFrame:
@@ -24,7 +20,7 @@ def signals(df: pd.DataFrame, spec: dict) -> pd.DataFrame:
     out = df.copy()
     f = getattr(forecasts, spec["call"])(df["close"], **spec["args"])
     out["forecast"] = f
-    out["scale"] = channels.vol_scale(df["close"], risk.book_vol_target(core_config.load_config()["risk"]), SIZING["bars_per_year"])
+    out["scale"] = channels.vol_scale(df["close"], risk.book_vol_target(core_config.load_config()["risk"]), SETTINGS["bars_per_year"])
     out["weight"] = 1.0 if spec.get("size") == "flat" else (f.abs() / 10.0).clip(upper=1.0)
     ready = out["scale"].notna() & f.notna() & (df["volume"] > 0)
     out["enter_long"] = ((f > 0) & ready).astype(int)
@@ -40,8 +36,8 @@ class LongShortRule:
     INTERFACE_VERSION = 3
     timeframe = "1d"
     can_short = True
-    stoploss = FAMILY["exit"]["stoploss"]
-    minimal_roi = FAMILY["exit"]["minimal_roi"]
+    stoploss = SETTINGS["stoploss"]
+    minimal_roi = SETTINGS["minimal_roi"]
     spec: dict = {}
 
     def populate_indicators(self, dataframe, metadata):
@@ -66,13 +62,13 @@ class LongShortRule:
 
 
 class CarverLongShort64(LongShortRule, IStrategy):
-    """AFTS 6: EWMAC(64, 256) both ways, stake by volatility alone (the CarverEwmac64 settings)."""
-    spec = FAMILY["strategies"]["Ewmac64"]
+    """AFTS 6: EWMAC(64, 256) both ways, stake by volatility alone."""
+    spec = SETTINGS["Ewmac64"]
     # Two slow spans, so the 256-span average has settled before the first trade.
     startup_candle_count = 512
 
 
 class CarverLongShort16(LongShortRule, IStrategy):
-    """AFTS 8 without its buffer: EWMAC(16, 64) both ways, stake by its strength (the CarverTrendStrength16 settings)."""
-    spec = FAMILY["strategies"]["TrendStrength16"]
+    """AFTS 8 without its buffer: EWMAC(16, 64) both ways, stake by its strength."""
+    spec = SETTINGS["TrendStrength16"]
     startup_candle_count = 128

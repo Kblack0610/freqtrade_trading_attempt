@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -74,7 +76,7 @@ def test_no_rule_reads_a_later_day():
 
 
 def test_every_rule_measured_is_a_counted_trial():
-    sql = (carry.REPO / "lab" / "migrations" / "059_carry_trials.sql").read_text()
+    sql = (Path(carry.__file__).resolve().parents[3] / "lab" / "migrations" / "059_carry_trials.sql").read_text()
     funding, close = market()
     names = carry.study(funding, close, pd.Timestamp("2024-06-01"), pd.Timestamp("2025-01-01"))
     assert set(names) - set(carry.TRIALS) == set(carry.BASELINES)

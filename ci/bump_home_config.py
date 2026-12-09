@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Open the home-config PR that pins a new trader and trader-ml image digest.
+"""Open the home-config PR that pins a new trader image digest.
 
-CI runs this after `publish` on each master push. It rewrites the `trader` and
-`trader-ml` entries under `images:` in apps/freqtrade/kustomization.yaml (the
-analysis job runs trader-ml, so both move together) through the Forgejo
+CI runs this after `publish` on each master push. It rewrites the `trader`
+entry under `images:` in apps/freqtrade/kustomization.yaml through the Forgejo
 API (no clone), pushes it as branch trader-sha-<7>, opens the PR, and closes
 any older open trader-sha-* PR it supersedes, then squash-merges it once Forgejo
 lets it. That merge is the deploy: Flux rolls the bots onto the new digest.
@@ -12,7 +11,7 @@ answers the merge call 405 until they pass, so a 405 is read as "not yet" and
 the merge is tried again until MERGE_TIMEOUT_S; Forgejo stays the one judge of
 which checks are required (ar-5150).
 
-Env: DIGEST and ML_DIGEST (sha256:...), GITHUB_SHA, SUBJECT (commit message),
+Env: DIGEST (sha256:...), GITHUB_SHA, SUBJECT (commit message),
 FORGEJO_TOKEN (write:repository on home-config; no issue scope needed), DRY_RUN=1 to print only.
 """
 import base64
@@ -95,7 +94,7 @@ def main():
 
     current = call("GET", f"/repos/{REPO}/contents/{FILE}?ref={BASE}")
     old = base64.b64decode(current["content"]).decode()
-    new = bump(bump(old, digest, tag), os.environ["ML_DIGEST"], tag, "trader-ml")
+    new = bump(old, digest, tag)
     if new == old:
         print(f"{FILE} already pins {digest}; nothing to do")
         return
@@ -123,7 +122,7 @@ def main():
             "head": branch,
             "title": title,
             "body": (
-                f"Pins `ghcr.io/kblack0610/trader` to `{digest}` and `trader-ml` to `{os.environ['ML_DIGEST']}` ({tag}), built from "
+                f"Pins `ghcr.io/kblack0610/trader` to `{digest}` ({tag}), built from "
                 f"Kblack0610/freqtrade_trading_attempt@{tag.removeprefix('sha-')}. "
                 "Opened by that repo's image workflow; it merges this PR itself, which restarts the bots on the new image."
             ),

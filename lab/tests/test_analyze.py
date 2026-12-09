@@ -71,7 +71,6 @@ def lab(conn, monkeypatch, tmp_path):
     monkeypatch.setattr(analyze, "USER_DATA", REPO / "user_data")
     monkeypatch.setattr(analyze, "RESULTS", tmp_path)
     monkeypatch.setattr(analyze, "EXCHANGES", ["binanceus", "coinbase"])
-    monkeypatch.setattr(analyze, "models_dir", lambda: tmp_path / "models")
     monkeypatch.setattr(analyze, "ONLY", set())
     monkeypatch.setattr(analyze, "WORKERS", 3)
     (tmp_path / "variants.toml").write_text("")
@@ -367,7 +366,7 @@ def test_a_class_freqtrade_cannot_find_by_name_is_a_load_error():
     assert analyze.load_error("class Foo(IStrategy):", "Foo") is None
     assert "no space" in analyze.load_error("class Foo (IStrategy):", "Foo")
     found = {s["name"]: s for s in analyze.Cli().discover()}
-    assert found["multi_tf"]["load_error"] is None
+    assert found["wtc"]["load_error"] is None  # a lower-case class name loads
 
 
 def test_a_non_finite_number_in_a_check_is_stored_as_null(lab):
@@ -675,90 +674,6 @@ def test_detail_requires_complete_candles_for_every_whitelisted_pair(tmp_path, m
     assert 'incomplete' in analyze.detail_coverage('venue', '1m', start, end)
     (data / 'ETH_USD-1m.feather').unlink()
     assert 'missing' in analyze.detail_coverage('venue', '1m', start, end)
-
-
-def test_a_freqai_strategy_runs_its_window_as_is_with_its_fragment_and_a_model_per_chunk(lab, tmp_path, monkeypatch):
-    ml_dir = tmp_path / "repo" / "user_data" / "strategies" / "ml"
-    ml_dir.mkdir(parents=True)
-    (ml_dir / "freqai.json").write_text(json.dumps({"freqaimodel": "LightGBMRegressor", "freqai": {"enabled": True, "identifier": "x"}}))
-    monkeypatch.setattr(analyze, "REPO", tmp_path / "repo")
-    analyze.freqai_fragment.cache_clear()
-    (tmp_path / "variants.toml").write_text(TOY.format(max_chunks=1000))
-    ml = {**strat("ML"), "file": "user_data/strategies/ml/ML.py"}
-    r = FakeRunner([ml])
-    assert analyze.main(r, TODAY) == 0
-    # the last 365 days from the first of that month, 2025-11-01, cut at the year, then this year's months; no overlay, lookahead only
-    months = [dt.date(2025, 11, 1), *(dt.date(2026, m, 1) for m in range(1, 12))]
-    assert sorted((ex, start) for _, ex, start, _ in r.backtests) == [(ex, m) for ex in ("binanceus", "coinbase") for m in months]
-    idents = {b[3]["freqai"]["identifier"] for b in r.backtests}
-    assert len(idents) == 24 and all(i.startswith("ML-") for i in idents) and r.checks == [("lookahead", "ML")]
-    assert all(b[3]["freqaimodel"] == "LightGBMRegressor" for b in r.backtests)
-    assert one(lab, "SELECT count(*) FROM overlay_windows WHERE strategy = 'ML'") == 0
-    assert one(lab, "SELECT count(*) FROM trials WHERE strategy = 'ML' AND variant = 'as-is'") == 2
-
-    r2 = FakeRunner([ml])
-    assert analyze.main(r2, TODAY) == 0 and r2.backtests == []  # cached, models and all
-    # a month on, the window starts 2025-12-01: the November chunks go, the new first chunk runs
-    r3 = FakeRunner([ml])
-    assert analyze.main(r3, dt.date(2026, 12, 4)) == 0
-    assert one(lab, "SELECT min(chunk_start) FROM backtest_chunks WHERE strategy = 'ML'") == dt.date(2025, 12, 1)
-
-
-def test_model_folders_of_chunks_no_longer_live_are_pruned_and_the_rest_kept(lab, tmp_path, monkeypatch, capsys):
-    ml_dir = tmp_path / "repo" / "user_data" / "strategies" / "ml"
-    ml_dir.mkdir(parents=True)
-    (ml_dir / "freqai.json").write_text(json.dumps({"freqai": {"enabled": True, "identifier": "x"}}))
-    monkeypatch.setattr(analyze, "REPO", tmp_path / "repo")
-    analyze.freqai_fragment.cache_clear()
-    monkeypatch.setattr(analyze, "ml_venue", lambda ex: ex != "coinbase")
-    ml = {**strat("ML"), "file": "user_data/strategies/ml/ML.py"}
-    first = {("binanceus", "5m"): dt.datetime(2024, 3, 1)}  # coinbase not backfilled: its folders wait
-    live = {analyze.chunk_config(ml, "binanceus", start)["freqai"]["identifier"]
-            for start, _ in analyze.ml_chunks(dt.date(2024, 3, 1), TODAY)}
-    models = tmp_path / "models"
-    stale = ["ML-binanceus-20251001-" + "0" * 8,  # the window left it
-             next(iter(live))[:-8] + "deadbeef",  # an old freqai.json or file version
-             "Gone-binanceus-20260101-" + "1" * 8]  # a strategy no longer found
-    kept = [*live, "ML-coinbase-20250101-" + "2" * 8, "ML-lookahead", "lgbm-baseline"]
-    for name in stale + kept:
-        (models / name).mkdir(parents=True)
-        (models / name / "model.joblib").write_bytes(b"x" * 1000)
-    assert sorted(analyze.prune_models([ml], first, TODAY, models)) == sorted(stale)
-    assert sorted(d.name for d in models.iterdir()) == sorted(kept)
-    out = capsys.readouterr().out
-    assert all(f"removing model folder {n}" in out for n in stale) and "3 folders removed" in out
-    assert analyze.prune_models([ml], first, TODAY, models) == []  # idempotent
-    assert analyze.prune_models([ml], first, TODAY, tmp_path / "absent") == []
-
-
-def test_a_freqai_strategy_skips_a_venue_without_ohlcv_history(lab, tmp_path, monkeypatch):
-    ml_dir = tmp_path / "repo" / "user_data" / "strategies" / "ml"
-    ml_dir.mkdir(parents=True)
-    (ml_dir / "freqai.json").write_text(json.dumps({"freqai": {"enabled": True, "identifier": "x"}}))
-    monkeypatch.setattr(analyze, "REPO", tmp_path / "repo")
-    analyze.freqai_fragment.cache_clear()
-    monkeypatch.setattr(analyze, "ml_venue", lambda ex: ex != "coinbase")  # stands in for Kraken
-    (tmp_path / "variants.toml").write_text(TOY.format(max_chunks=1000))
-    lab.execute("INSERT INTO backtest_chunks (strategy, exchange, chunk_start, chunk_end, cache_key, ok, attempts) "
-                "VALUES ('ML', 'coinbase', '2026-03-01', '2026-04-01', 'k', false, 1)")
-    ml = {**strat("ML"), "file": "user_data/strategies/ml/ML.py"}
-    r = FakeRunner([ml])
-    assert analyze.main(r, TODAY) == 0
-    assert {ex for _, ex, _, _ in r.backtests} == {"binanceus"}
-    assert one(lab, "SELECT count(*) FROM backtest_chunks WHERE strategy = 'ML' AND exchange = 'coinbase'") == 0
-    assert {e for e, in lab.execute("SELECT DISTINCT exchange FROM strategy_windows WHERE strategy = 'ML'")} == {"binanceus"}
-
-
-def test_freqai_refuses_kraken_only():
-    pytest.importorskip("freqtrade")
-    assert not analyze.ml_venue("kraken")
-    assert all(analyze.ml_venue(ex) for ex in ("binanceus", "coinbase", "okx", "kucoin"))
-
-
-def test_without_lightgbm_a_freqai_strategy_is_a_load_failure(monkeypatch):
-    monkeypatch.setattr(analyze, "FREQAI", False)
-    ml = {s["name"]: s for s in analyze.Cli().discover()}["MLLightGBMBaseline"]
-    assert ml["load_error"] == analyze.NEEDS_ML
 
 
 def test_cluster_rows_cluster_each_venue_on_btc_residuals_and_skip_short_or_flat_series():

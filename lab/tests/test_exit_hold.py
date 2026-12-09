@@ -64,7 +64,7 @@ def missing_exit_hold(source: str) -> list[str]:
 
 def test_every_strategy_lists_exit_hold():
     files = sorted(STRATEGIES.rglob("*.py"))
-    assert len(files) > 100
+    assert files
     missing = {str(f.relative_to(STRATEGIES)): m for f in files if (m := missing_exit_hold(f.read_text()))}
     assert missing == {}, "add ExitHold (lab/exit_hold.py) before IStrategy in each class's bases"
 

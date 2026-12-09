@@ -8,10 +8,6 @@ on:
 permissions:
   contents: read
 
-env:
-  # The ML image's base, pinned by digest like the Dockerfile's default (README, CI).
-  ML_BASE: freqtradeorg/freqtrade:2026.10_freqai@sha256:8ab9efee447bedb5b9e31eeaaca0b11252168d6d86c57404c3494d5b43f5538c
-
 jobs:
   # gitleaks over the commits this push or PR adds. History before 2026-11 holds freqtrade API
   # JWTs in old committed logs and a retired jwt_secret_key, none of it in HEAD (README, CI), so
@@ -159,25 +155,12 @@ jobs:
           -e DATABASE_URL=postgresql://postgres:test@localhost:5432/trader --entrypoint python trader:ci
           -m pytest -q -p no:cacheprovider -m flow_gate lab/tests/test_flow_matrix.py
 
-  test-ml:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build the ML image (freqtrade's _freqai base, for lightgbm)
-        run: docker build --build-arg FREQTRADE_IMAGE=$ML_BASE -t trader-ml:ci .
-      - name: FreqAI trains and predicts; the families still load and shadow nothing
-        timeout-minutes: 10
-        run: >-
-          docker run --rm --entrypoint python trader-ml:ci
-          -m pytest -q -p no:cacheprovider lab/tests/test_ml.py lab/tests/test_families.py
-
   publish:
-    needs: [secrets, quality, test, test-calibration, test-flow, test-ml]
+    needs: [secrets, quality, test, test-calibration, test-flow]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     outputs:
       digest: ${{ steps.build.outputs.digest }}
-      ml-digest: ${{ steps.build-ml.outputs.digest }}
     permissions:
       contents: read
       packages: write
@@ -206,28 +189,9 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - id: meta-ml
-        uses: docker/metadata-action@v5
-        with:
-          images: ghcr.io/kblack0610/trader-ml
-          tags: |
-            type=sha,format=short
-            type=raw,value=latest
-      - id: build-ml
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          build-args: |
-            FREQTRADE_IMAGE=${{ env.ML_BASE }}
-            REVISION=${{ github.sha }}
-          tags: ${{ steps.meta-ml.outputs.tags }}
-          labels: ${{ steps.meta-ml.outputs.labels }}
-          cache-from: type=gha,scope=ml
-          cache-to: type=gha,mode=max,scope=ml
 
-  # Opens the home-config PR that pins this build's trader and trader-ml digests
-  # (apps/freqtrade/kustomization.yaml, images: trader and trader-ml) and closes the one it
+  # Opens the home-config PR that pins this build's trader digest
+  # (apps/freqtrade/kustomization.yaml, images: trader) and closes the one it
   # supersedes. Merging that PR on Forgejo is the deploy.
   bump-home-config:
     needs: publish
@@ -241,7 +205,6 @@ jobs:
         env:
           FORGEJO_TOKEN: ${{ secrets.FORGEJO_DEPLOY_TOKEN }}
           DIGEST: ${{ needs.publish.outputs.digest }}
-          ML_DIGEST: ${{ needs.publish.outputs.ml-digest }}
           SUBJECT: ${{ github.event.head_commit.message }}
         run: |
           if [ -z "$FORGEJO_TOKEN" ]; then
