@@ -26,10 +26,15 @@ def strategy_configs(user_data, strategy: str) -> list[Path]:
             if (p.parent / "config.json").is_file()]
 
 
+def trade_db(state) -> Path:
+    """The bot's sqlite trade history, on its own PVC."""
+    return Path(state) / "tradesv3.sqlite"
+
+
 def command(user_data, strategy: str, state, configs) -> list[str]:
     """The `freqtrade trade` command league.py and live.py exec, run through this module."""
     args = [sys.executable, "-m", "lab.crypto.bot", "trade", "--userdir", str(user_data), "--recursive-strategy-search",
-            "--strategy", strategy, "--db-url", f"sqlite:///{state}/tradesv3.sqlite"]
+            "--strategy", strategy, "--db-url", f"sqlite:///{trade_db(state)}"]
     for c in configs:
         args += ["--config", str(c)]
     return args

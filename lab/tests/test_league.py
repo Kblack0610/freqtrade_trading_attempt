@@ -133,3 +133,32 @@ def test_the_bot_runs_freqtrade_with_pythons_old_generation_gc_thresholds(pod, m
         gc.set_threshold(*before)
     assert seen == [(["trade", "--dry-run"], (50_000, *bot.OLD))]
     assert bot.OLD[0] < 500
+
+
+def trades_db(path, *strategies):
+    import sqlite3
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(path) as c:
+        c.execute("CREATE TABLE trades (id INTEGER PRIMARY KEY, strategy TEXT, is_open INTEGER)")
+        c.executemany("INSERT INTO trades (strategy, is_open) VALUES (?, 1)", [(s,) for s in strategies])
+    c.close()
+
+
+def test_a_row_that_changes_strategy_starts_with_no_trades(pod, tmp_path, capsys):
+    # tr-603: rows 1 to 3 swap SampleStrategy for SystemD on the same PVC; the ingest files every trade the bot reports
+    # under the row's name, so the old db would credit SampleStrategy's history to the system.
+    db = tmp_path / "state" / "tradesv3.sqlite"
+    trades_db(db, "SampleStrategy", "SampleStrategy")
+    pod("k-sys kraken SystemD")
+    assert not db.exists()
+    kept = list(db.parent.glob("tradesv3.sqlite.SampleStrategy.*"))
+    assert len(kept) == 1
+    assert "moved aside, starting fresh" in capsys.readouterr().out
+
+
+def test_a_row_on_its_own_strategy_keeps_its_trades(pod, tmp_path):
+    db = tmp_path / "state" / "tradesv3.sqlite"
+    trades_db(db, "SampleStrategy")
+    pod("k-s kraken SampleStrategy")
+    assert db.exists()
+    assert not list(db.parent.glob("tradesv3.sqlite.*"))

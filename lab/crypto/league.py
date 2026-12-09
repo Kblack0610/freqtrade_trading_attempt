@@ -11,10 +11,13 @@ the effective config (files plus FREQTRADE__ env overrides) must be dry run, spo
 no exchange key or secret, and no FREQTRADE__ env var may be set at all.
 """
 
+import datetime as dt
 import json
 import os
 import re
+import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 
 from lab.core import config as core_config
@@ -87,6 +90,28 @@ def guard(configs: list[Path]) -> None:
         die("refusing to start: " + "; ".join(problems))
 
 
+def fresh_db(db: Path, strategy: str) -> None:
+    """Move aside a trade db that another strategy wrote, so a roster row that changes strategy starts with no trades.
+
+    The ingest files every trade a bot reports under its row's name, so a kept db would credit the old strategy's
+    history and open trades to the new one. The old file stays on the PVC, renamed; its trades are already in Postgres
+    under the old row's name."""
+    if not db.is_file():
+        return
+    with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as c:
+        try:
+            others = sorted({s for (s,) in c.execute("SELECT DISTINCT strategy FROM trades")} - {strategy})
+        except sqlite3.OperationalError:  # freqtrade has not created its tables yet
+            return
+    if not others:
+        return
+    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    for f in (db, db.with_name(db.name + "-wal"), db.with_name(db.name + "-shm")):
+        if f.is_file():
+            f.rename(f.with_name(f"{f.name}.{'+'.join(others)}.{stamp}"))
+    print(f"league: {db.name} held {', '.join(others)} trades, not {strategy}: moved aside, starting fresh", flush=True)
+
+
 def main() -> None:
     rows = roster_rows(ROSTER)
     i = ordinal()
@@ -132,6 +157,7 @@ def main() -> None:
         configs.append(overlay_cfg)
     configs.append(api_cfg)
     guard(configs)
+    fresh_db(bot.trade_db(STATE), strategy)
 
     print(f"league: row {i} -> {name}: {strategy} on {exchange}, cohort {cohort}, overlay {overlay or BASE} (dry run)",
           flush=True)
