@@ -46,6 +46,23 @@ def daily_sharpe(returns) -> float | None:
     return None if sd == 0 or not np.isfinite(sd) else float(x.mean() / sd)
 
 
+def contrarian(strategy_returns: pd.Series, market_returns: pd.Series, lag: int = 1) -> float | None:
+    """Negative Pearson correlation of a strategy's daily return with the market's return `lag` days earlier.
+    +1 fades the market's last move, -1 follows it, 0 neither. A correlation, so strategies of any size compare.
+    Both series are indexed by UTC day; the market is shifted by `lag` days and the two align on the shared index.
+    None under 20 shared days or zero variance in either series."""
+    market = market_returns.copy()
+    market.index = market.index + pd.Timedelta(days=lag)
+    both = pd.concat([strategy_returns, market], axis=1, join="inner").dropna()
+    if len(both) < 20:
+        return None
+    x, y = both.iloc[:, 0].to_numpy(float), both.iloc[:, 1].to_numpy(float)
+    if np.ptp(x) == 0 or np.ptp(y) == 0:
+        return None
+    r = np.corrcoef(x, y)[0, 1]
+    return float(-r) if np.isfinite(r) else None
+
+
 def deflated_sharpe(returns, trials: float) -> float | None:
     """Bailey and Lopez de Prado's deflated Sharpe ratio of one return series: the probability that its true Sharpe is
     above the best one `trials` strategies with a true Sharpe of zero would show by luck. Under that null each
