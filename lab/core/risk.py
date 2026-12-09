@@ -109,9 +109,7 @@ def ewma_vol(returns: pd.Series, lookback: float = VOL_LOOKBACK, warmup: int | N
 
 
 def price_vol(close: pd.Series, lookback: float = VOL_LOOKBACK, warmup: int | None = None) -> pd.Series:
-    """Ch10: predictable risk from close-to-close percentage returns, as a fraction of price per bar.
-    Daily closes give daily risk (0.01 is 1%); ewma_vol owns the recent-history estimate and warmup.
-    """
+    """Ch10: price volatility, the ewma_vol of the close's percentage returns, as a fraction of price per bar."""
     return ewma_vol(close.astype(float).pct_change(), lookback, warmup)
 
 
