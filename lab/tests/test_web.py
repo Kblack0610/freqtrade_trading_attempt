@@ -579,7 +579,8 @@ def coverage_pages(client, query: str = "") -> str:
 def test_coverage_joins_the_families_to_the_results(conn, signed_in):
     seed(conn)
     conn.execute("TRUNCATE trials")  # family totals must exclude migration seeds and earlier tests' trials
-    conn.execute("INSERT INTO strategies (name, file, file_hash, timeframe) VALUES ('Mystery', 'x.py', 'h4', '5m')")
+    conn.execute("INSERT INTO strategies (name, file, file_hash, timeframe) VALUES ('Mystery', 'x.py', 'h4', '5m'), "
+                 "('SystemD', 'user_data/strategies/system/SystemD.py', 'h5', '1d')")
     for name, exchange, trades in (("SystemD", "binanceus", 120), ("SystemD", "kraken", 30), ("Mystery", "binanceus", 7)):
         conn.execute("INSERT INTO strategy_windows (strategy, exchange, win, days, trades) VALUES (%s, %s, 'all', 900, %s)",
                      (name, exchange, trades))
@@ -929,7 +930,7 @@ def test_signal_filter_keeps_coverage_categories_separate(conn, signed_in):
     price = coverage_pages(client, "signal_source=price")
     structural = coverage_pages(client, "signal_source=structural")
     assert ">SystemD</a>" in price and ">SystemD</a>" not in structural
-    assert "Signal source" in structural and "strategy-exit" in structural
+    assert "Signal source" in structural  # no crypto family is structural since tr-575, so the table is empty
     assert '<h2 class="sec">Residual clusters</h2>' not in structural
     assert "Clear the signal source filter" in structural
     for path in ("/coverage", "/markets/book"):
