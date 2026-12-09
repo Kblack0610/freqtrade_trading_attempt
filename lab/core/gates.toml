@@ -1,5 +1,5 @@
 # Thresholds shared by every lane: the confidence gates, lockbox, risk and book volatility target, bankroll, live stages and the watcher.
-# lab/core/config.py reads this file. Crypto-only suggestion and research settings stay in lab/crypto/suggest.toml.
+# lab/core/config.py reads this file.
 
 [risk]
 # The realistic Sharpe is the back-test Sharpe times fit_factor (Ch3 Table 14: 0.75 out-of-sample bootstrap, 0.60 to
@@ -13,6 +13,9 @@ skew_floor = 0.0
 # negatively skewed. lab/core/risk.py book_vol_target: 20% at 0.40. Every sleeve and the system size to it.
 kelly = 0.5
 vol_target_cap = 0.5
+# Systematic Trading Ch12 Tables 34 and 35: a rule may spend at most a third of a realistic Sharpe on cost a year,
+# 0.13 for the book's 0.40 (0.08 for 0.25). Cost in Sharpe units is lab/core/risk.py cost_in_sharpe over the window.
+max_cost_sr = 0.13
 
 
 [lockbox]
@@ -30,8 +33,7 @@ start = 2026-05-01
 SystemD = []
 
 [confidence]
-# Whether a strategy has earned real money, from lab/crypto/confidence.py. Stricter than [promote], which only decides
-# who enters the dry-run league. No literature sets these numbers; each one is a judgment call.
+# Whether a strategy has earned real money, from lab/crypto/confidence.py. No literature sets these numbers; each one is a judgment call.
 # Every gate here passes and the score reaches this, or the strategy is not ready.
 ready_score = 90
 # The window the whole-history gates read.
@@ -165,7 +167,7 @@ day_stop = 100.0
 blind_after_seconds = 900
 
 
-# Set by the human. Paper only: lab/crypto/league.py refuses real money whatever this says.
+# Set by the human. Paper only: lab/crypto/bot.py refuses real money whatever this says.
 [[book.stages]]
 name = "Stage 1"
 capital = 500.0
@@ -261,18 +263,24 @@ show = 10
 
 
 [diversity]
-# lab/crypto/diversity.py: the diversity archive behind /coverage and the diverse cohort (docs/strategy-coverage.md,
-# Diversity). A cell is family x holding period x climate x venue x trade frequency; its elite is the strategy with
-# the highest low end of the Sharpe interval in `window`. The families left out are the strategies cohort's
-# skip_families (lab/crypto/cohorts.toml). Judgment calls, not evidence.
+# lab/crypto/diversity.py: residual clusters of the strategies' daily returns (lab/crypto/analyze.py) and the strategy
+# card's payoff haircut. Judgment calls, not evidence.
+# The window the strategy card's windows read.
 window = "365d"
-min_trades = 30
-# Holding-period bucket edges in hours of the median trade: under 1 h, 1 h to 1 day, 1 to 7 days, over 7 days.
-hold_hours = [1, 24, 168]
-# Trade frequency is cut into this many equal-count buckets across the archive's strategies.
-freq_buckets = 3
-# Two strategies whose daily returns correlate above this are one, whatever cells they sit in.
+# Two strategies whose daily returns correlate above this are one, whatever else they differ in.
 max_rho = 0.5
 # The strategy card's haircut: per-trade expectancy again with every win cut to this share of its size, since a
 # backtest's wins tend to shrink out of sample (tr-211 review, payoff ratio beside win rate). Judgment, not evidence.
 payoff_haircut = 0.5
+
+
+[diagnostics]
+# lab/crypto/diagnostics.py: the system's own health checks per venue, written nightly to system_diagnostics. They
+# report; nothing promotes or relegates on them.
+# The venue's realised annual volatility (strategy_daily) must sit within this share of the book's target.
+vol_tolerance = 0.5
+# Days of returns before the realised volatility counts.
+min_days = 60
+# The mean absolute combined forecast, Ch7: scaled so it averages 10; this far either side is a mis-scaled rule.
+forecast_target = 10.0
+forecast_tolerance = 0.5

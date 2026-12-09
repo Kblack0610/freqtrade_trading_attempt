@@ -21,7 +21,7 @@ The replay (replay, settle):
 The result (evaluate) is a trade table in the shape metrics.window_metrics reads, one row per fill: open_date the
 fill, close_date the settlement, open_rate the price, close_rate the payout per contract, profit_abs net of every
 fee, profit_ratio that over the cost with fees. Daily returns chain on `wallet` (metrics.daily_returns), and the
-interval on the per-trade return is confidence.interval resampled by event, with suggest.toml [confidence], so an
+interval on the per-trade return is confidence.interval resampled by event, with gates.toml [confidence], so an
 event contract clears the same bar a strategy does.
 
 run() registers the trial before it reads any result, in the crypto lab's `trials` register (strategy = the

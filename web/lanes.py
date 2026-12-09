@@ -124,19 +124,6 @@ def futures(read: dict, now: dt.datetime, cfg: dict) -> dict:
                 f"each account's newest mark; stale past {cfg['max_age_h']:g} h", parts, first)
 
 
-def shadow(read: dict, now: dt.datetime, cfg: dict) -> dict:
-    by_state: dict[str, int] = {}
-    for r in read["shadow_counts"]:
-        by_state[r["state"]] = by_state.get(r["state"], 0) + r["n"]
-    if not by_state:
-        return empty("no shadow accounts yet", "shadow_accounts: no rows")
-    newest = read["shadow_newest"]
-    parts = [part("winning", by_state.get("winning", 0)), part("trial", by_state.get("trial", 0)),
-             part("retired", by_state.get("retired", 0)), part("newest mark", newest.isoformat() if newest else "none")]
-    return card(by_state.get("winning", 0) + by_state.get("trial", 0), "active accounts", "green",
-                "shadow_accounts by state; active is trial plus winning", parts)
-
-
 def calls(read: dict, now: dt.datetime, cfg: dict) -> dict:
     found = read["calls"]
     if not found:
@@ -218,8 +205,7 @@ def research(read: dict, now: dt.datetime, cfg: dict) -> dict:
     if not runs and not crypto_["n"] and not betting_["n"]:
         return empty("no analysis has run", "runs, readiness: no rows")
     parts = [part("crypto pairs ready", f"{crypto_['ready']} of {crypto_['n']}"),
-             part("betting variants ready", f"{betting_['ready']} of {betting_['n']}"),
-             part("suggestions", ", ".join(f"{k['n']} {k['kind']}" for k in read["suggestions"]) or "none")]
+             part("betting variants ready", f"{betting_['ready']} of {betting_['n']}")]
     newest = runs[0] if runs else None
     good = next((r for r in runs if r["ok"] and r["finished_at"]), None)
     first, level = [], "green"
@@ -262,7 +248,7 @@ def money(read: dict, now: dt.datetime, cfg: dict) -> dict:
 
 
 READERS: dict[str, Callable[[dict, dt.datetime, dict], dict]] = {
-    "crypto": crypto, "betting": betting, "stocks": stocks, "futures": futures, "shadow": shadow, "calls": calls, "venues": venues,
+    "crypto": crypto, "betting": betting, "stocks": stocks, "futures": futures, "calls": calls, "venues": venues,
     "recorder": recorder,
     "prices": prices, "research": research, "money": money,
 }

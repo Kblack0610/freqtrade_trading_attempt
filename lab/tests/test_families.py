@@ -12,7 +12,7 @@ import pandas as pd
 import pytest
 
 from lab.families import generate
-from lab.crypto.flow_matrix import synthetic_candles
+from lab.tests.synthetic import synthetic_candles
 
 LAB = Path(__file__).resolve().parents[1]
 FAMILIES = LAB / "families"

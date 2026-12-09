@@ -32,25 +32,6 @@
 {% include "_population.html" %}
 {% endif %}
 <p>The hurdle is cash: T-bills at {{ yield_ | pct(1) }} a year{% for h in hurdle %}, {{ h.total | pct(0) }} over {{ h.months // 12 }} year{{ "s" if h.months > 12 }} ({{ h.after_tax | pct(0) }} after tax){% endfor %}, with no chance of a loss if held to maturity. The rate is held flat, which no real rate does. After tax uses a guessed {{ tax | pct(0) }} rate: a strategy pays it every year, and hold once, on selling.</p>
-<h2 class="sec">By market climate</h2>
-{% if climates %}
-<p class="muted">What each strategy and mixture earned out of sample on the days of each climate: BTC against its 200-day mean (up, flat, down) and its 30-day volatility tercile, both read the day before. A strategy is listed where the low end of its 90% interval of annual return is above zero, from at least {{ min_days }} days there. Returns are trade profit ratios summed per close day, not scaled to a wallet. The intervals are per cell and not corrected for the number of cells; the {{ climates[0].trials }} trials in the register are the bar the deflated Sharpe applies on <a href="/confidence">confidence</a>, so read a lone pass as a lead, not a result.</p>
-<div class="scroll">
-<table>
-  <thead><tr><th>Climate</th><th class="n">Hold BTC, a year (interval)</th><th class="n">Days</th><th class="n">Strategies tested</th><th>Clearing zero (low end of annual return, days)</th></tr></thead>
-  <tbody>
-  {% for c in climates %}
-  <tr><td>{{ c.cell }}</td>
-    <td class="n">{% if c.hold %}{{ c.hold.annual | pct(0) }} <span class="muted">{{ c.hold.lo | pct(0) if c.hold.lo is not none else "-" }} to {{ c.hold.hi | pct(0) if c.hold.hi is not none else "-" }}</span>{% else %}-{% endif %}</td>
-    <td class="n">{{ c.hold.days if c.hold else "-" }}</td><td class="n">{{ c.tested }}</td>
-    <td>{% for r in c.passing %}{% if r.kind == "mixture" %}{{ r.name }}{% else %}<a href="/strategies/{{ r.name }}?exchange={{ r.exchange }}">{{ r.name }}</a> {{ r.exchange }}{% if r.variant != "base" %} ({{ r.variant }}){% endif %}{% endif %} <span class="muted">{{ r.lo | pct(0) }}, {{ r.days }} d</span>{% if not loop.last %}; {% endif %}{% else %}<span class="muted">none</span>{% endfor %}</td></tr>
-  {% endfor %}
-  </tbody>
-</table>
-</div>
-{% else %}
-<p class="muted">No climate table yet: it needs walk-forward trades and the regimes, and fills on the next run.</p>
-{% endif %}
 <h2 class="sec">Running bots together</h2>
 {% if mixtures %}
 {% set m0 = mixtures[0] %}
@@ -89,7 +70,7 @@
 {% endif %}
 <h2 class="sec">Long term against short term</h2>
 {% if benchmarks %}
-<p class="muted">The plain alternatives over the same days, net of a fee each way. After tax uses guessed rates from <code>lab/crypto/suggest.toml</code>, so it shows how much trading costs in tax, not what you would owe. An active strategy has to beat these.</p>
+<p class="muted">The plain alternatives over the same days, net of a fee each way. After tax uses guessed rates from <code>lab/core/gates.toml</code>, so it shows how much trading costs in tax, not what you would owe. An active strategy has to beat these.</p>
 <div class="scroll">
 <table>
   <thead><tr><th>Window</th><th>From</th><th>Plan</th><th class="n">Return</th><th class="n">A year</th><th class="n">After tax</th><th class="n">Worst fall</th><th class="n">Trades</th></tr></thead>
@@ -103,25 +84,8 @@
 {% else %}
 <p class="muted">No comparison yet: it fills on the next analysis.</p>
 {% endif %}
-<h3>Each strategy against holding</h3>
-{% if horizon %}
-{% set beating = horizon | selectattr("verdict", "equalto", "beats") | list | length %}
-<p class="muted">Each strategy's out-of-sample days against hold BTC and BTC above its {{ trend_days }}-day mean on the same days. Beats means the low end of the 90% interval of the yearly difference is above zero. {{ beating }} of {{ horizon | length }} comparisons beat a passive plan; where a strategy does not, the passive plan is the default. Buying a core hold is your own call: the lab only recommends.</p>
-<div class="scroll">
-<table>
-  <thead><tr><th>Strategy</th><th>Exchange</th><th>Variant</th><th>Against</th><th class="n">Days</th><th class="n">Strategy a year</th><th class="n">Plan a year</th><th class="n">Difference</th><th>Result</th></tr></thead>
-  <tbody>
-  {% for h in horizon %}
-  <tr><td>{{ h.strategy }}</td><td>{{ h.exchange }}</td><td>{{ h.variant }}</td><td>{{ "hold BTC" if h.plan == "hold" else trend_days ~ "-day filter" }}</td><td class="n">{{ h.days }}</td><td class="n">{{ h.strat_annual | pct(0) }}</td><td class="n">{{ h.plan_annual | pct(0) }}</td><td class="n">{% if h.diff_lo is not none %}{{ h.diff_lo | pct(0) }} to {{ h.diff_hi | pct(0) }}{% else %}too few days{% endif %}</td><td>{{ h.verdict }}</td></tr>
-  {% endfor %}
-  </tbody>
-</table>
-</div>
-{% else %}
-<p class="muted">No strategy comparison yet: it fills once walk-forward has stored dated trades.</p>
-{% endif %}
 <h2 class="sec">Budget</h2>
-<p class="muted">Proposed amounts, from <code>lab/crypto/suggest.toml</code> [book]. No money is in use. The server and accountant figures are guesses until there is a quote.</p>
+<p class="muted">Proposed amounts, from <code>lab/core/gates.toml</code> [book]. No money is in use. The server and accountant figures are guesses until there is a quote.</p>
 <div class="scroll">
 <table>
   <thead><tr><th>Stage</th><th class="n">Capital</th><th class="n">Per trade</th><th class="n">Most in open trades</th><th class="n">Daily limit stops entries at</th><th class="n">Hard stop exits at</th><th class="n">Server cost as a share of capital, per year</th><th class="n">Quarter-Kelly ceiling</th></tr></thead>

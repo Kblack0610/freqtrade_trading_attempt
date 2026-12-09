@@ -15,7 +15,7 @@ the window, which must be backfilled too, and a training book with a row in the 
 window is not run again unless --rerun. The newest `lockbox_months` windows are the lockbox. A run starts no
 window after `budget_min`; the next resumes.
 
-The gate (gate, verdict) pools each variant's windows before the lockbox and applies the suggest.toml [confidence]
+The gate (gate, verdict) pools each variant's windows before the lockbox and applies the gates.toml [confidence]
 thresholds that fit a betting variant: enough trades, the interval low end above zero net of fees with whole events
 resampled, the deflated Sharpe and the minimum backtest length at the betting lane's trial count, PBO over the
 family's variants (metrics.pbo_panel), and enough positive months. A variant that passes all of them replays the

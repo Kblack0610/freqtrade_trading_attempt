@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The futures gate: the long-short research strategies of futures.toml [gate] on okx swap candles (lab/futures/research/bust.py),
-each trade net of the funding recorded for one venue, judged by lab/events/families.py verdict() with the suggest.toml
+each trade net of the funding recorded for one venue, judged by lab/events/families.py verdict() with the gates.toml
 [confidence] thresholds. One readiness row per strategy per venue of lab/futures/funding.py VENUES, market `futures`.
 
   python -m lab.futures.gate <userdir>    # by hand inside the image, DATABASE_URL set; downloads into userdir once

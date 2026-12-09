@@ -1,5 +1,4 @@
-"""The one grid expander every sweep uses: the event-contract families (lab/events/families.py, lab/events/paper.py)
-and the crypto setup overlays (lab/crypto/variants.py). A grid is a table: a list is an axis, a list of tables merges each
+"""The one grid expander every sweep uses: the event-contract families (lab/events/families.py, lab/events/paper.py). A grid is a table: a list is an axis, a list of tables merges each
 table into the variant, anything else is fixed. variant_of names a params dict by its content, so the same variant
 has the same name however it was reached, and a trial register keyed by it counts each variant once."""
 

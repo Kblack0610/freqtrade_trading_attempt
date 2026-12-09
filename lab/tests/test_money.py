@@ -27,7 +27,7 @@ from lab.tests.test_markets_kalshi_trade import RSA, Demo, pem
 from lab.tests.test_markets_manifold_trade import Manifold
 
 from lab.money import broker
-from lab.crypto import league
+from lab.crypto import bot
 from lab.market import Order, entry_fee, settlement_fee
 from lab.events import backtest, kalshi_trade, manifold_trade, paper
 from lab.events.backtest import Market
@@ -440,7 +440,7 @@ def test_the_shipped_configs_are_dry_run_with_no_exchange_keys():
 def guard_with(tmp_path, overlay: dict):
     over = tmp_path / "overlay.json"
     over.write_text(json.dumps(overlay))
-    league.guard([league.USER_DATA / "config.base.json", league.USER_DATA / "exchanges" / "kraken.json", over])
+    bot.guard([bot.USER_DATA / "config.base.json", bot.USER_DATA / "exchanges" / "kraken.json", over])
 
 
 @pytest.mark.parametrize("overlay", [{"exchange": {f: "x"}} for f in CREDENTIALS] + [{"trading_mode": "futures"}],

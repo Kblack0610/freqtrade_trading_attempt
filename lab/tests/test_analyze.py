@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from lab.crypto import analyze, variants
+from lab.crypto import analyze
 from lab import metrics
 
 TODAY = dt.date(2026, 11, 4)
@@ -73,8 +73,6 @@ def lab(conn, monkeypatch, tmp_path):
     monkeypatch.setattr(analyze, "EXCHANGES", ["binanceus", "coinbase"])
     monkeypatch.setattr(analyze, "ONLY", set())
     monkeypatch.setattr(analyze, "WORKERS", 3)
-    (tmp_path / "variants.toml").write_text("")
-    monkeypatch.setattr(variants, "PATH", tmp_path / "variants.toml")
     for ex, first in (("binanceus", "2024-03-01"), ("coinbase", "2025-01-01")):
         for i, pair in enumerate(sorted(analyze.whitelist(ex))):
             conn.execute("INSERT INTO data_coverage (exchange, pair, timeframe, first_ts, last_ts, rows, oldest_reached) "
@@ -504,161 +502,6 @@ def scored(conn, monkeypatch, *pairs) -> None:
 
 EVERY = [(s, e) for s in ("Good", "Other") for e in ("binanceus", "coinbase")]
 
-TOY = """
-[sweep]
-max_chunks = {max_chunks}
-
-[overlays.slots]
-max_open_trades = [1, 5]
-
-[overlays.majors]
-pairs = [3]
-"""
-
-
-def test_overlays_run_as_counted_trials_and_cache_like_any_chunk(lab, tmp_path, monkeypatch):
-    lab.execute("DELETE FROM trials WHERE variant LIKE 'overlay:%%'")  # the fixture keeps trials' seeded rows
-    scored(lab, monkeypatch, *EVERY)
-    found = [strat("Good"), strat("Other")]
-    assert analyze.main(FakeRunner(found), TODAY) == 0
-    base_keys = lab.execute("SELECT id, cache_key FROM backtest_chunks ORDER BY id").fetchall()
-    trials = one(lab, "SELECT count(*) FROM trials")
-    dsr = one(lab, "SELECT trials_raw FROM strategy_windows WHERE win = '365d' LIMIT 1")
-
-    (tmp_path / "variants.toml").write_text(TOY.format(max_chunks=1000))
-    r = FakeRunner(found)
-    assert analyze.main(r, TODAY) == 0
-    # 3 overlays x 2 strategies x 25 chunks (binanceus 2024, 2025, coinbase 2025, 11 months each); no as-is chunk reruns
-    assert len(r.backtests) == 150 and all(len(b) == 4 for b in r.backtests)
-    assert lab.execute("SELECT id, cache_key FROM backtest_chunks WHERE overlay = '' ORDER BY id").fetchall() == base_keys
-    assert {b[3].get("exchange", {}).get("pair_whitelist", [None])[-1] for b in r.backtests if "exchange" in b[3]} == \
-        {analyze.pair_list("binanceus")[2], analyze.pair_list("coinbase")[2]}
-    # the register grows by exactly the strategy x venue x overlay series, and their returns raise the bar
-    assert one(lab, "SELECT count(*) FROM trials") - trials == 12
-    assert one(lab, "SELECT count(*) FROM trials WHERE variant LIKE 'overlay:%%'") == 12
-    assert one(lab, "SELECT count(DISTINCT (strategy, exchange, overlay)) FROM overlay_windows") == 12
-    # each overlay series' daily returns are stored like the as-is ones, every day of its chunks
-    assert one(lab, "SELECT count(DISTINCT (strategy, exchange, overlay)) FROM overlay_daily") == 12
-    assert one(lab, "SELECT count(*) FROM overlay_daily WHERE overlay = %s", next(iter(variants.load()[0]))) == \
-        one(lab, "SELECT count(*) FROM strategy_daily")
-    assert one(lab, "SELECT raw->'overlay_daily_rows' FROM runs WHERE kind = 'analysis' ORDER BY id DESC LIMIT 1") == \
-        one(lab, "SELECT count(*) FROM overlay_daily")
-    assert one(lab, "SELECT trials_raw FROM strategy_windows WHERE win = '365d' LIMIT 1") == dsr * 4
-    assert one(lab, "SELECT count(*) FROM overlays") == 3
-    assert one(lab, "SELECT raw->'overlay_chunks_run' FROM runs WHERE kind = 'analysis' ORDER BY id DESC LIMIT 1") == 150
-
-    r2 = FakeRunner(found)
-    assert analyze.main(r2, TODAY) == 0
-    assert r2.backtests == [] and one(lab, "SELECT count(*) FROM trials") - trials == 12
-
-    # an overlay taken out of the toml takes its results; its trials stay counted
-    (tmp_path / "variants.toml").write_text("[overlays.slots]\nmax_open_trades = [1]\n")
-    assert analyze.main(FakeRunner(found), TODAY) == 0
-    assert one(lab, "SELECT count(DISTINCT overlay) FROM backtest_chunks WHERE overlay <> ''") == 1
-    assert one(lab, "SELECT count(*) FROM trials") - trials == 12
-
-
-def test_overlay_chunks_are_capped_a_night_best_prior_score_first(lab, tmp_path, monkeypatch):
-    scored(lab, monkeypatch, *EVERY)
-    found = [strat("Good"), strat("Other")]
-    assert analyze.main(FakeRunner(found), TODAY) == 0
-    best = lab.execute("SELECT strategy, exchange FROM strategy_windows WHERE win = '365d' "
-                       "ORDER BY sharpe_lo DESC LIMIT 1").fetchone()
-    (tmp_path / "variants.toml").write_text(TOY.format(max_chunks=2))
-    r = FakeRunner(found)
-    assert analyze.main(r, TODAY) == 0
-    assert len(r.backtests) == 2 and {b[:2] for b in r.backtests} == {tuple(best)}
-    # the series' newest chunk first
-    assert dt.date(2026, 11, 1) in {r.backtests[0][2], r.backtests[1][2]}
-    raw = one(lab, "SELECT raw FROM runs WHERE kind = 'analysis' ORDER BY id DESC LIMIT 1")
-    assert raw["overlay_chunks_run"] == 2 and raw["overlay_chunks_waiting"] == 148
-
-
-def test_an_overlay_series_with_an_open_shadow_account_runs_past_the_nightly_cap(lab, tmp_path, monkeypatch):
-    scored(lab, monkeypatch, *EVERY)
-    found = [strat("Good"), strat("Other")]
-    assert analyze.main(FakeRunner(found), TODAY) == 0
-    (tmp_path / "variants.toml").write_text(TOY.format(max_chunks=0))
-    oid = next(iter(variants.load()[0]))
-    for overlay, state in ((oid, "trial"), ("", "trial")):
-        lab.execute("INSERT INTO shadow_accounts (account, strategy, exchange, overlay, cohort, capital, promoted_on, entry, "
-                    "state) VALUES (%s, 'Other', 'coinbase', %s, 'short', 1000, %s, '{}', %s)",
-                    (f"a{overlay}", overlay, TODAY, state))
-    lab.execute("INSERT INTO shadow_accounts (account, strategy, exchange, overlay, cohort, capital, promoted_on, entry, "
-                "state) VALUES ('gone', 'Good', 'coinbase', %s, 'short', 1000, %s, '{}', 'retired')", (oid, TODAY))
-    r = FakeRunner(found)
-    assert analyze.main(r, TODAY) == 0
-    # the open account's 12 coinbase chunks run; a retired account's series waits with the rest
-    assert {b[:2] for b in r.backtests} == {("Other", "coinbase")} and len(r.backtests) == 12
-    raw = one(lab, "SELECT raw FROM runs WHERE kind = 'analysis' ORDER BY id DESC LIMIT 1")
-    assert raw["overlay_chunks_run"] == 12 and raw["overlay_chunks_waiting"] == 138
-
-
-def test_overlays_run_only_on_series_walk_forward_scored(lab, tmp_path, monkeypatch):
-    scored(lab, monkeypatch, ("Good", "binanceus"))
-    (tmp_path / "variants.toml").write_text(TOY.format(max_chunks=1000))
-    r = FakeRunner([strat("Good"), strat("Other")])
-    assert analyze.main(r, TODAY) == 0
-    # 3 overlays x 13 binanceus chunks of the one scored series; the as-is chunks of all four still run
-    over = [b for b in r.backtests if len(b) == 4]
-    assert len(over) == 39 and {b[:2] for b in over} == {("Good", "binanceus")}
-    assert len(r.backtests) - len(over) == 50
-    assert one(lab, "SELECT raw->'overlay_chunks_waiting' FROM runs ORDER BY id DESC LIMIT 1") == 0
-
-
-def test_refreshing_the_current_year_rotates_through_every_overlay_series(lab, tmp_path, monkeypatch):
-    scored(lab, monkeypatch, *EVERY)
-    found = [strat("Good"), strat("Other")]
-    (tmp_path / "variants.toml").write_text(TOY.format(max_chunks=1000))
-    assert analyze.main(FakeRunner(found), TODAY) == 0
-    (tmp_path / "variants.toml").write_text(TOY.format(max_chunks=4))
-    nights = []
-    for day in (1, 2, 3):
-        r = FakeRunner(found)
-        assert analyze.main(r, TODAY + dt.timedelta(days=day)) == 0
-        nights.append({b[:2] + (json.dumps(b[3], sort_keys=True),) for b in r.backtests if len(b) == 4})
-    # 12 overlay series each have a stale current month; 4 a night, none twice in three nights
-    assert all(len(n) == 4 for n in nights) and len(nights[0] | nights[1] | nights[2]) == 12
-
-
-def test_a_timeframe_overlay_runs_on_the_venue_candles_at_it_once_backfilled(lab, tmp_path, monkeypatch):
-    scored(lab, monkeypatch, *EVERY)
-    found = [strat("Good"), strat("Other")]
-    assert analyze.main(FakeRunner(found), TODAY) == 0
-    (tmp_path / "variants.toml").write_text('[sweep]\nmax_chunks = 1000\n\n[overlays.tf]\ntimeframe = ["5m", "1h"]\n')
-    r = FakeRunner(found)
-    assert analyze.main(r, TODAY) == 0
-    # 5m is each strategy's own (the as-is backtest again) and 1h is not backfilled yet: nothing runs
-    assert r.backtests == []
-    raw = one(lab, "SELECT raw FROM runs WHERE kind = 'analysis' ORDER BY id DESC LIMIT 1")
-    assert "Good on binanceus: 1h overlays wait, 1h not fully backfilled" in raw["skipped"]
-
-    for i, pair in enumerate(sorted(analyze.whitelist("binanceus"))):
-        lab.execute("INSERT INTO data_coverage (exchange, pair, timeframe, first_ts, last_ts, rows, oldest_reached) "
-                    "VALUES ('binanceus', %s, '1h', '2025-06-01'::timestamptz + %s * interval '1 day', now(), 1, true)", (pair, i))
-    r = FakeRunner(found)
-    assert analyze.main(r, TODAY) == 0
-    # from the 1h history's first year, not the 5m one's: 2025 whole, then 11 months, per strategy, binanceus only
-    assert len(r.backtests) == 24 and {b[:2] for b in r.backtests} == {("Good", "binanceus"), ("Other", "binanceus")}
-    assert {b[3]["timeframe"] for b in r.backtests} == {"1h"} and min(b[2] for b in r.backtests) == dt.date(2025, 1, 1)
-
-
-def test_a_grid_of_many_overlays_keeps_only_the_capped_chunks_in_line(lab, tmp_path, monkeypatch):
-    scored(lab, monkeypatch, *EVERY)
-    found = [strat("Good"), strat("Other")]
-    assert analyze.main(FakeRunner(found), TODAY) == 0
-    best = lab.execute("SELECT strategy, exchange FROM strategy_windows WHERE win = '365d' "
-                       "ORDER BY sharpe_lo DESC LIMIT 1").fetchone()
-    # 40 overlays x 50 chunks is 2,000 waiting, past the point the queue is cut back to the cap
-    (tmp_path / "variants.toml").write_text("[sweep]\nmax_chunks = 3\n\n[overlays.wide]\n"
-                                            f"stake_amount = {list(range(10, 410, 10))}\n")
-    r = FakeRunner(found)
-    assert analyze.main(r, TODAY) == 0
-    assert len(r.backtests) == 3 and {b[:2] for b in r.backtests} == {tuple(best)}
-    raw = one(lab, "SELECT raw FROM runs WHERE kind = 'analysis' ORDER BY id DESC LIMIT 1")
-    assert raw["overlays"] == 40 and raw["overlay_chunks_run"] == 3 and raw["overlay_chunks_waiting"] == 1997
-
-
 def test_detail_requires_complete_candles_for_every_whitelisted_pair(tmp_path, monkeypatch):
     from freqtrade.misc import pair_to_filename
     monkeypatch.setattr(analyze, 'RESULTS', tmp_path)
@@ -709,13 +552,13 @@ def test_derive_drops_each_series_trades_before_the_one_after_next_loads(conn, m
 
     alive: list = []
 
-    def fake(conn, overlays=False):
+    def fake(conn):
         for i in range(5):
             gc.collect()
             assert sum(r() is not None for r in alive) <= 1, "derive still holds an earlier series' trades"
             trades = pd.DataFrame({"close_date": pd.to_datetime([], utc=True)})
             alive.append(weakref.ref(trades))
-            yield (f"S{i}", "binanceus", "o") if overlays else (f"S{i}", "binanceus"), \
+            yield (f"S{i}", "binanceus"), \
                 (pd.DataFrame({"day": [], "ret": [], "pnl": [], "trades": []}), trades)
 
     monkeypatch.setattr(analyze, "load_series", fake)

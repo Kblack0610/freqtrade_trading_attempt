@@ -40,32 +40,13 @@ def test_metrics_read_the_newest_state(conn):
                  (NOW - dt.timedelta(minutes=20), NOW - dt.timedelta(hours=5)))
     conn.execute("INSERT INTO funding_rates (exchange, pair, ts, rate) VALUES ('okx', 'BTC/USDT:USDT', %s, 0.0001)",
                  (NOW - dt.timedelta(hours=8),))
-    conn.execute("INSERT INTO suggestions (kind, strategy, exchange, summary, action, gates) VALUES "
-                 "('promote', 'S', 'kraken', 's', 'a', '[]'), ('promote', 'T', 'kraken', 's', 'a', '[]')")
-    conn.execute("INSERT INTO climate_scorecard (kind, name, exchange, variant, cell, days, trades, lo, trials) VALUES "
-                 "('strategy', 'S', 'kraken', 'tuned', 'up/low', 90, 9, 0.1, 5), "
-                 "('strategy', 'T', 'kraken', 'tuned', 'up/low', 90, 9, -0.1, 5), "
-                 "('mixture', 'm', '', 'abc', 'down/high', 90, 0, NULL, 5), "
-                 "('benchmark', 'hold BTC', '', '', 'up/low', 90, 0, 0.3, 5)")
-
-    conn.execute("INSERT INTO markouts (bot, trade_id, open_date, horizon_min, pair, exchange, side, fill_slip, ret, "
-                 "btc_ret, beta, net, null_net, null_draws) VALUES "
-                 "('a', 1, %s, 60, 'ETH/USD', 'kraken', 1, 0.001, 0.02, 0.01, 1, 0.008, -0.002, 20), "
-                 "('a', 2, %s, 60, 'ETH/USD', 'kraken', 1, 0.003, 0.0, 0.0, 1, -0.002, -0.002, 20)", (NOW, NOW))
     conn.execute("INSERT INTO reconcile (bot, n, pair, kind, delay_s, price_gap, fee_gap, profit_gap) VALUES "
                  "('a', 0, 'ETH/USD', 'matched', 60, 0.002, 0, -0.004), ('a', 1, 'ETH/USD', 'bt_only', NULL, NULL, NULL, NULL)")
     m = scrape(TraderCollector(db.connect))
     assert m["trader_db_up"] == 1
-    assert m['trader_markout_net{bot="a",horizon="60m"}'] == pytest.approx(0.003)
-    assert m['trader_markout_null{bot="a",horizon="60m"}'] == pytest.approx(-0.002)
-    assert m['trader_markout_entries{bot="a",horizon="60m"}'] == 2
-    assert m['trader_markout_fill_slip{bot="a"}'] == pytest.approx(0.002)
     assert m['trader_reconcile_trades{bot="a",kind="bt_only"}'] == 1
     assert m['trader_shortfall{bot="a",component="price"}'] == 0.002
     assert m['trader_shortfall_delay_seconds{bot="a"}'] == 60
-    assert m['trader_climate_passing{kind="strategy",regime="up/low"}'] == 1
-    assert m['trader_climate_passing{kind="mixture",regime="down/high"}'] == 0
-    assert 'trader_climate_passing{kind="benchmark",regime="up/low"}' not in m
     assert m['trader_bot_dry_run{bot="a"}'] == 1
     assert 'trader_bot_dry_run{bot="b"}' not in m
     assert m['trader_bot_snapshot_error{bot="b"}'] == 1 and m['trader_bot_snapshot_error{bot="a"}'] == 0
@@ -80,7 +61,6 @@ def test_metrics_read_the_newest_state(conn):
     assert m["trader_repro_checked"] == 3 and m["trader_repro_mismatch"] == 1 and m['trader_run_ok{kind="reproduce"}'] == 1
     assert 1100 < m['trader_candle_age_seconds{exchange="kraken"}'] < 1300
     assert m['trader_coverage_series{exchange="kraken"}'] == 2
-    assert m['trader_suggestions{kind="promote"}'] == 2
     assert 28700 < m['trader_futures_age_seconds{exchange="okx",kind="funding"}'] < 28900
     assert 'trader_futures_age_seconds{exchange="okx",kind="open_interest"}' not in m
 
@@ -248,34 +228,11 @@ def test_market_metrics(conn):
     assert m['trader_paper_order_quiet_seconds{venue="predictit"}'] == 168 * 3600  # weekly batches (ar-2791)
     assert not any('account="paper-new"' in k for k in m)  # never marked: no equity to alert on yet
     assert not any('account="paper-gone"' in k for k in m)  # its venue left [paper]: no pass marks it again
-    assert not any(k.startswith("trader_shadow_marked_age") for k in m)  # no mark yet: nothing to call stale
-    conn.execute("INSERT INTO shadow_accounts (account, strategy, exchange, cohort, capital, promoted_on, entry, state) "
-                 "VALUES ('shadow-a', 'A', 'kraken', 'short', 1000, %s, '{}', 'trial'), "
-                 "('shadow-b', 'B', 'kraken', 'short', 1000, %s, '{}', 'trial')", (now.date(), now.date()))
-    conn.execute("INSERT INTO shadow_marks (account, day, ret, equity) VALUES ('shadow-a', %s, 0, 1000)",
-                 (now.date() - dt.timedelta(days=2),))
-    m = scrape(TraderCollector(db.connect))
-    assert m['trader_shadow_accounts{cohort="short",state="trial"}'] == 2
-    assert 86400 <= m["trader_shadow_marked_age_seconds"] < 2 * 86400
     assert m['trader_broker_equity{broker="alpaca_paper"}'] == 100000  # the good read, not the failed newer one
     assert 590 < m['trader_broker_read_age_seconds{broker="alpaca_paper"}'] < 620
     # a real account exports its read age, never its balance
     assert 'trader_broker_equity{broker="robinhood_crypto"}' not in m
     assert 590 < m['trader_broker_read_age_seconds{broker="robinhood_crypto"}'] < 620
-
-
-def test_calibration_metrics(conn):
-    from lab.core import db
-    from web.exporter import TraderCollector
-
-    conn.execute("INSERT INTO calibration (gate, edge, oos_months, runs, n, passed, rate) VALUES "
-                 "('stack', 0, 60, 1, 8, 0, 0), ('stack', 0.02, 60, 1, 4, 3, 0.75), ('bias', 0.01, 12, 1, 4, 4, 1)")
-    conn.execute("INSERT INTO runs (kind, name, raw, started_at, finished_at, ok) VALUES ('calibration', 'x', '{}', now(), now(), true)")
-    m = scrape(TraderCollector(db.connect))
-    assert m['trader_calibration_fpr{gate="stack",oos_months="60"}'] == 0
-    assert m['trader_calibration_power{edge="0.02",gate="stack",oos_months="60"}'] == 0.75
-    assert m['trader_calibration_power{edge="0.01",gate="bias",oos_months="12"}'] == 1
-    assert 'trader_run_last_ok_timestamp_seconds{kind="calibration"}' in m
 
 
 def test_decision_metrics(conn):

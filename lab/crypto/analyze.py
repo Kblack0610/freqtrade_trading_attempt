@@ -13,21 +13,17 @@
    which replaces its months.
    Its trades go to `backtest_trades`. A chunk starts from the config's wallet, so a long history is
    many short compounding runs chained by their daily returns, not one run that compounds for years.
-   Then setup overlays (lab/crypto/variants.toml): each strategy x exchange again under every overlay, the overlay's
-   config in its cache key, up to [sweep] max_chunks a night, best 365-day Sharpe low end first, and only for a
-   strategy x exchange walk-forward has scored.
 3. Bias: lookahead-analysis and recursive-analysis per strategy, rerun when its file hash changes.
 4. Derived, rebuilt in one transaction from the stored trades: daily returns, metrics over 30d, 90d,
    180d, 365d and all (with bootstrap intervals and the deflated Sharpe across every strategy x
    exchange), Monte Carlo estimates, BTC regimes, and correlation with the strategies the league runs.
-   Each strategy x exchange x overlay gets the same windows in `overlay_windows`, and its series counts in
-   the deflated Sharpe of every window; the other derived tables are as-is only.
    Then lab/crypto/volatility.py scores HAR against plain variance forecasts per venue and pair (`vol_scores`, `vol_verdict`).
 5. Drift: each league bot's strategy backtested on its exchange over the time the bot has run, set
-   against the bot's dry-run trades in `drift`, and trade by trade in `reconcile`. Then lab/crypto/markouts.py marks each
-   entry at fixed horizons against random entries (`markouts`).
-6. Suggestions: lab/crypto/suggest.py turns those tables into promote, watch, demote, retire and fix rows,
-   with the thresholds in lab/crypto/suggest.toml.
+   against the bot's dry-run trades in `drift`, and trade by trade in `reconcile`.
+6. Diagnostics: lab/crypto/confidence.py scores the system against the real-money bar (tr-500), lab/crypto/book.py and
+   lab/crypto/mixtures.py read the same tables, and `diagnostics` (lab/crypto/diagnostics.py) writes the book's checks on
+   the system: realised against expected volatility, forecast mean absolute value, turnover against the speed limit, cost
+   in SR and the minimum-position check. Nothing here promotes or relegates a strategy.
 
 Returns are realized (on trade close); a trade still open at a chunk's end is closed there.
 A year with no candles in the data (binanceus has none from 2023-07 to 2025-02, when its USD pairs were
@@ -35,7 +31,7 @@ suspended) is stored as empty, never retried, and is not a failure. So is a chun
 a reason no retry changes (`nothing_to_run`): its warm-up eats every candle, or the venue's API serves fewer candles
 than the warm-up, which freqtrade refuses on Kraken (720) for a strategy it could never start live there.
 Shards: with ANALYZE_SHARDS above 1 the run is an Indexed Job, each pod's JOB_COMPLETION_INDEX its shard. A strategy x
-exchange (its chunks, its overlay chunks, its bias checks) belongs to one shard by a hash of its names (`shard_of`), so
+exchange (its chunks, its bias checks) belongs to one shard by a hash of its names (`shard_of`), so
 every pod plans the same split. Each pod runs its share of steps 2 and 3 and records an `analysis_shard` row named
 ANALYZE_JOB#index; the pod that finishes last (under an advisory lock) runs steps 4 to 6 and records the night's
 `analysis` row, its chunk counts summed over the shards. A drift backtest belongs to its bot's strategy x exchange.
@@ -51,7 +47,6 @@ check and prints one BIAS_RESULT line; the main run calls it as a subprocess per
 
 import datetime as dt
 import hashlib
-import heapq
 import itertools
 import json
 import math
@@ -76,8 +71,8 @@ from psycopg.types.json import Jsonb
 from lab.core.consts import REPO_ENV as REPO, RESULTS, SHARD
 from lab.inputs import calls
 from lab import metrics
-from lab.core import risk
-from lab.crypto import book, bot, confidence, horizon, loop, markouts, mixtures, scorecard, shadow, suggest, tiers, universe, variants, variations, volatility
+from lab.core import config as core_config, risk
+from lab.crypto import book, bot, confidence, diagnostics, mixtures, universe, variations, volatility
 from lab.core.db import Reconnecting
 from lab.core.util import finite, utc
 
@@ -153,16 +148,6 @@ def pair_list(exchange: str) -> tuple[str, ...]:
 
 def whitelist(exchange: str) -> frozenset[str]:
     return frozenset(pair_list(exchange))
-
-
-def overlay_config(exchange: str, params: dict | None) -> dict | None:
-    """The freqtrade config an overlay layers over this venue's two files; None for the strategy as it stands."""
-    return variants.config(params, list(pair_list(exchange))) if params else None
-
-
-def chunk_timeframe(timeframe: str | None, params: dict | None) -> str | None:
-    """The candle size a chunk runs on: its overlay's timeframe when it sets one, else the strategy's own."""
-    return (params or {}).get("timeframe") or timeframe
 
 
 def pair_count(exchange: str) -> int:
@@ -263,11 +248,10 @@ def pair_part(exchange: str) -> list:
 
 
 def chunk_key(file_hash: str, exchange: str, start: dt.date, end: dt.date, ft_version: str, candles: str,
-              overlay: dict | None = None, digest: str | None = None) -> str:
-    """overlay is overlay_config()'s; an as-is chunk leaves it out, so its key is the one stored before overlays.
-    digest is config_digest(exchange), for a caller keying many chunks of one venue."""
+              digest: str | None = None) -> str:
+    """digest is config_digest(exchange), for a caller keying many chunks of one venue."""
     parts = [file_hash, digest or config_digest(exchange), ft_version, exchange, str(start), str(end), candles]
-    return sha256(json.dumps(parts + ([overlay] if overlay else []) + pair_part(exchange), sort_keys=True).encode())
+    return sha256(json.dumps(parts + pair_part(exchange), sort_keys=True).encode())
 
 
 def candle_digests(exchange: str, timeframe: str, by: str, today: dt.date | None = None) -> dict:
@@ -358,7 +342,7 @@ NO_CANDLES_LEFT = "no candles left after the strategy's warm-up"
 WARMUP_REFUSED = re.compile(r"This strategy requires \d+ candles to start, which is more than \(\d+ candles\) the amount")
 
 
-# a timeframe overlay coarser than an informative timeframe the strategy merges: freqtrade refuses it on every chunk
+# an informative timeframe finer than the strategy's own: freqtrade refuses it on every chunk
 INFORMATIVE_FASTER = re.compile(r"Tried to merge a faster timeframe to a slower timeframe\.|"
                                 r"Informative timeframe must be equal or higher than strategy timeframe!")
 
@@ -371,7 +355,7 @@ INFORMATIVE_EMPTY = re.compile(r"ValueError: Informative dataframe for \([^)]*\)
 def nothing_to_run(out: str) -> str | None:
     """Why a failed freqtrade backtest had nothing to run, when no retry changes it, else None: no candles in the
     period, none left once the warm-up is taken from the data's start, an informative pair with no candles in the window, an
-    informative timeframe finer than the one a timeframe overlay runs the strategy on, or a warm-up longer than the one OHLCV call a
+    informative timeframe finer than the strategy's own, or a warm-up longer than the one OHLCV call a
     history-less venue serves, which freqtrade refuses before it loads any data. Each is freqtrade's whole message,
     since a crash can follow a per-pair "No data found for (pair, ...)" warning."""
     if "No data found. Terminating." in out:
@@ -418,8 +402,8 @@ class Cli:
 
     def backtest(self, strategy: str, exchange: str, start: dt.date, end: dt.date, overlay: dict | None = None,
                  strategy_path: Path | None = None, detail: str | None = None) -> dict:
-        """overlay (overlay_config()'s) is layered last, over both config files. strategy_path puts a folder ahead of
-        the repo's, so its copy of the strategy (and params file) loads."""
+        """overlay is a freqtrade config layered last, over both config files (walk-forward's universe, the engine
+        tests' ROI and stop). strategy_path puts a folder ahead of the repo's, so its copy of the strategy (and params file) loads."""
         from freqtrade.data.btanalysis import load_backtest_data, load_backtest_stats
 
         t0 = time.monotonic()
@@ -527,19 +511,18 @@ TRADE_COLS = ["pair", "open_date", "close_date", "open_rate", "close_rate", "min
 def store_chunk(conn, task: dict, res: dict, run_id: int) -> None:
     attempts = MAX_ATTEMPTS if res.get("no_data") else task["attempts"] + 1 if not res["ok"] else 1
     with conn.transaction():
-        overlay = task.get("overlay", "")
         # every stored chunk of the series this one overlaps: its own last result, the year-to-date chunk its month
         # replaces, or the months a finished year replaces, so no day of the series is counted twice
-        conn.execute("DELETE FROM backtest_chunks WHERE strategy = %s AND exchange = %s AND overlay = %s"
+        conn.execute("DELETE FROM backtest_chunks WHERE strategy = %s AND exchange = %s"
                      " AND chunk_start < %s AND chunk_end > %s",
-                     (task["strategy"], task["exchange"], overlay, task["end"], task["start"]))
+                     (task["strategy"], task["exchange"], task["end"], task["start"]))
         trades = res.get("trades")
         chunk_id = conn.execute(
-            "INSERT INTO backtest_chunks (strategy, exchange, overlay, chunk_start, chunk_end, cache_key, ok, attempts,"
+            "INSERT INTO backtest_chunks (strategy, exchange, chunk_start, chunk_end, cache_key, ok, attempts,"
             " error, bt_start, bt_end, trades, start_balance, final_balance, max_drawdown, duration_s, run_id,"
             " revision, config_digest, candles)"
-            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
-            (task["strategy"], task["exchange"], overlay, task["start"], task["end"], task["key"], res["ok"], attempts,
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+            (task["strategy"], task["exchange"], task["start"], task["end"], task["key"], res["ok"], attempts,
              res.get("error"), res.get("bt_start"), res.get("bt_end"), None if trades is None else len(trades),
              res.get("start_balance"), res.get("final_balance"), res.get("max_drawdown"), res.get("duration_s"),
              run_id, REVISION, config_digest(task["exchange"]), task.get("candles"))).fetchone()[0]
@@ -557,15 +540,6 @@ def store_bias(conn, strategy: str, kind: str, file_hash: str, res: dict) -> Non
         " detail = EXCLUDED.detail, error = EXCLUDED.error, checked_at = now()",
         (strategy, kind, file_hash, res.get("has_bias"), res.get("biased_indicators"),
          Jsonb(finite(res["detail"])) if res.get("detail") is not None else None, res.get("error")))
-
-
-def sync_overlays(conn, overlays: dict[str, dict]) -> None:
-    """Record each overlay's params by id; an overlay gone from the toml takes its chunks with it (its trials stay)."""
-    with conn.transaction():
-        for oid, o in overlays.items():
-            conn.execute("INSERT INTO overlays (id, grp, params) VALUES (%s, %s, %s) ON CONFLICT (id) DO UPDATE"
-                         " SET grp = EXCLUDED.grp", (oid, o["group"], Jsonb(o["params"])))
-        conn.execute("DELETE FROM backtest_chunks WHERE overlay <> '' AND NOT (overlay = ANY(%s))", (list(overlays),))
 
 
 def sync_strategies(conn, found: list[dict]) -> None:
@@ -597,32 +571,12 @@ def coverage(conn) -> dict[tuple[str, str], dt.datetime]:
     return {(ex, tf): min(by[p] for p in wl) for (ex, tf), by in firsts.items() if (wl := whitelist(ex)) and wl <= set(by)}
 
 
-def plan(conn, found: list[dict], first: dict, today: dt.date, ft_version: str, overlays: dict[str, dict] | None = None,
-         max_overlay: int = 0) -> tuple[list[dict], int, list[str], int]:
-    """The chunks to run this time, how many are cached, why some strategy x exchange is skipped, and how many
-    overlay chunks wait for a later night. As-is chunks come first; then up to max_overlay overlay chunks, only for a
-    strategy x exchange walk-forward has scored (`confidence.score`), since no gate reads an overlay of one it has not:
-    those never run, best prior score (the as-is 365-day Sharpe low end) first and each series' newest chunk first, then
-    stored ones whose key moved, the one stored longest ago first, so refreshing the current year rotates through
-    every series instead of holding the cap on the best few. An overlay series with an open shadow account
-    (lab/crypto/shadow.py) runs uncapped like an as-is one: its account is marked from the days its current chunk adds.
-    An overlay that sets a timeframe runs on that venue's candles at it once they are fully backfilled; one that sets the
-    strategy's own timeframe is the same backtest as the overlay without it, so it never runs. Only the max_overlay
-    first of the waiting overlay chunks are kept as they are found: a grid of thousands puts millions in line."""
-    done = {(s, e, o, c): (k, ok, n, at) for s, e, o, c, k, ok, n, at in conn.execute(
-        "SELECT strategy, exchange, overlay, chunk_start, cache_key, ok, attempts, chunk_end FROM backtest_chunks")}
-    score = {(s, e): lo for s, e, lo in conn.execute(
-        "SELECT strategy, exchange, sharpe_lo FROM strategy_windows WHERE win = '365d' AND sharpe_lo IS NOT NULL")}
-    scored = {(s, e) for s, e in conn.execute("SELECT strategy, venue FROM readiness WHERE market = 'crypto' AND score IS NOT NULL")}
-    shadowed = set(conn.execute("SELECT strategy, exchange, overlay FROM shadow_accounts "
-                                "WHERE overlay <> '' AND state <> 'retired'").fetchall())
-    todo, over, cached, skipped, waiting = [], [], 0, [], 0
+def plan(conn, found: list[dict], first: dict, today: dt.date, ft_version: str) -> tuple[list[dict], int, list[str]]:
+    """The chunks to run this time, how many are cached, and why some strategy x exchange is skipped."""
+    done = {(s, e, c): (k, ok, n) for s, e, c, k, ok, n in conn.execute(
+        "SELECT strategy, exchange, chunk_start, cache_key, ok, attempts FROM backtest_chunks")}
+    todo, cached, skipped = [], 0, []
     digests: dict[tuple[str, str], dict[int, str]] = {}
-
-    def order(t):
-        return (t["stored"] is not None, t["stored"] or dt.date.min, -score.get((t["strategy"], t["exchange"]), -math.inf),
-                t["strategy"], t["exchange"], t["overlay"], -t["start"].toordinal())
-
     for s in found:
         if s["load_error"] or (ONLY and s["name"] not in ONLY):
             continue
@@ -636,42 +590,22 @@ def plan(conn, found: list[dict], first: dict, today: dt.date, ft_version: str, 
             except MarketsUnavailable as e:
                 skipped.append(f"{s['name']} on {ex}: {e}")
                 continue
-            unfilled, digest = set(), config_digest(ex)
-            for oid, o in [("", None), *([] if (s["name"], ex) not in scored else (overlays or {}).items())]:
-                if oid and o["params"].get("timeframe") == s["timeframe"]:
+            digest, tf = config_digest(ex), s["timeframe"]
+            if (ex, tf) not in digests:
+                digests[ex, tf] = candle_digests(ex, tf, "chunk", today)
+            for start, end in chunks(since.date(), today):
+                candles = digests[ex, tf].get(digest_key(start, today), "")
+                key = chunk_key(s["file_hash"], ex, start, end, ft_version, candles, digest)
+                prior = done.get((s["name"], ex, start))
+                if prior and prior[0] == key and (prior[1] or prior[2] >= MAX_ATTEMPTS):
+                    cached += 1
                     continue
-                tf = chunk_timeframe(s["timeframe"], o and o["params"])
-                tf_since = first.get((ex, tf))
-                if tf_since is None:
-                    if tf not in unfilled:
-                        unfilled.add(tf)
-                        skipped.append(f"{s['name']} on {ex}: {tf} overlays wait, {tf} not fully backfilled")
-                    continue
-                if (ex, tf) not in digests:
-                    digests[ex, tf] = candle_digests(ex, tf, "chunk", today)
-                cfg = overlay_config(ex, o and o["params"])  # the same for every chunk of the series
-                for start, end in chunks(tf_since.date(), today):
-                    candles = digests[ex, tf].get(digest_key(start, today), "")
-                    key = chunk_key(s["file_hash"], ex, start, end, ft_version, candles, cfg, digest)
-                    prior = done.get((s["name"], ex, oid, start))
-                    if prior and prior[0] == key and (prior[1] or prior[2] >= MAX_ATTEMPTS):
-                        cached += 1
-                        continue
-                    attempts = prior[2] if prior and prior[0] == key and not prior[1] else 0
-                    task = {"strategy": s["name"], "exchange": ex, "start": start, "end": end, "key": key,
-                            "attempts": attempts, "candles": candles, "overlay": oid, "config": cfg, "timeframe": tf,
-                            "stored": prior and prior[3]}
-                    if not oid or (s["name"], ex, oid) in shadowed:
-                        todo.append(task)
-                        continue
-                    over.append(task)
-                    waiting += 1
-                    if len(over) >= 2 * max_overlay + 1000:
-                        over = heapq.nsmallest(max_overlay, over, key=order)
+                attempts = prior[2] if prior and prior[0] == key and not prior[1] else 0
+                todo.append({"strategy": s["name"], "exchange": ex, "start": start, "end": end, "key": key,
+                             "attempts": attempts, "candles": candles, "timeframe": tf})
     # the newest chunks first: they feed every window, so a run cut short still updates the page
     todo.sort(key=lambda t: (-t["start"].toordinal(), t["strategy"], t["exchange"]))
-    over = heapq.nsmallest(max_overlay, over, key=order)
-    return todo + over, cached, skipped, waiting - len(over)
+    return todo, cached, skipped
 
 
 def bias_todo(conn, found: list[dict], first: dict) -> list[tuple[str, str, str]]:
@@ -759,18 +693,16 @@ def series_trades(conn, chunk_ids: list[int]) -> pd.DataFrame:
     return t.astype({c: float for c in SERIES_COLS[2:]})
 
 
-def load_series(conn, overlays: bool = False):
-    """Daily returns and closed trades of every strategy x exchange as it stands (keyed (strategy, exchange)), or with
-    overlays=True of every strategy x exchange x overlay (keyed (strategy, exchange, overlay)), from its successful
+def load_series(conn):
+    """Daily returns and closed trades of every strategy x exchange (keyed (strategy, exchange)), from its successful
     chunks. It yields one series at a time, its trades loaded alone, so memory peaks at one series' rows."""
     chunk_rows = conn.execute(
-        "SELECT c.id, c.strategy, c.exchange, c.overlay, c.bt_start, c.bt_end, c.start_balance FROM backtest_chunks c"
+        "SELECT c.id, c.strategy, c.exchange, c.bt_start, c.bt_end, c.start_balance FROM backtest_chunks c"
         " JOIN strategies s ON s.name = c.strategy AND s.load_error IS NULL"
-        f" WHERE c.ok AND c.exchange = ANY(%s) AND c.overlay {'<>' if overlays else '='} ''"
-        " ORDER BY c.strategy, c.exchange, c.overlay, c.chunk_start", (EXCHANGES,)).fetchall()
+        " WHERE c.ok AND c.exchange = ANY(%s) ORDER BY c.strategy, c.exchange, c.chunk_start", (EXCHANGES,)).fetchall()
     keys: dict[tuple, list] = {}
-    for cid, s, e, o, t0, t1, bal in chunk_rows:
-        keys.setdefault((s, e, o) if overlays else (s, e), []).append((cid, t0, t1, bal or wallet()))
+    for cid, s, e, t0, t1, bal in chunk_rows:
+        keys.setdefault((s, e), []).append((cid, t0, t1, bal or wallet()))
     with conn.transaction():  # a server-side cursor lives inside one transaction
         for k, chunks in keys.items():
             trades = series_trades(conn, [c[0] for c in chunks])
@@ -786,12 +718,11 @@ def load_series(conn, overlays: bool = False):
 
 
 def series_windows(key: tuple, daily: pd.DataFrame, trades: pd.DataFrame) -> list[dict]:
-    """One series' window rows, each with its window's daily returns as _ret for deflate(). An overlay series
-    (key (strategy, exchange, overlay)) seeds by its overlay too; an as-is one keeps the seeds it always had."""
+    """One series' window rows, each with its window's daily returns as _ret for deflate()."""
     rows = []
     if daily.empty:
         return rows
-    s, e, *o = key
+    s, e = key
     end = daily["day"].iloc[-1]
     for win, n in WINDOWS.items():
         if n is not None and daily["day"].iloc[0] > end - dt.timedelta(days=n - 1):
@@ -799,19 +730,19 @@ def series_windows(key: tuple, daily: pd.DataFrame, trades: pd.DataFrame) -> lis
         d = daily if n is None else daily[daily["day"] > end - dt.timedelta(days=n)]
         lo = pd.Timestamp(d["day"].iloc[0], tz="UTC")
         t = trades[trades["close_date"] >= lo]
-        m = metrics.window_metrics(d.reset_index(drop=True), t, metrics.seed_of(s, e, win, *o))
-        rows.append({"strategy": s, "exchange": e, **({"overlay": o[0]} if o else {}), "win": win, **m,
+        m = metrics.window_metrics(d.reset_index(drop=True), t, metrics.seed_of(s, e, win))
+        rows.append({"strategy": s, "exchange": e, "win": win, **m,
                      "_ret": pd.Series(d["ret"].to_numpy(dtype=float), index=d["day"])})
     return rows
 
 
 def deflate(rows: list[dict], cfg: dict) -> None:
-    """The deflated Sharpe of every row against every series tried in its window, as-is and overlays alike, then its
-    realistic Sharpe and negative-skew flag from [risk] in suggest.toml."""
+    """The deflated Sharpe of every row against every series tried in its window, then its realistic Sharpe and
+    negative-skew flag from [risk] in lab/core/gates.toml."""
     rk = cfg["risk"]
     for win in WINDOWS:
         trial = [r for r in rows if r["win"] == win]
-        rets = pd.DataFrame({(r["strategy"], r["exchange"], r.get("overlay", "")): r["_ret"] for r in trial
+        rets = pd.DataFrame({(r["strategy"], r["exchange"]): r["_ret"] for r in trial
                              if risk.daily_sharpe(r["_ret"]) is not None})
         trials = metrics.effective_trials(rets)
         for r in trial:
@@ -842,16 +773,16 @@ def hold(r: dict, daily: pd.DataFrame, trades: pd.DataFrame, close: pd.Series) -
     end = pd.Timestamp(r["end_day"], tz="UTC") + pd.Timedelta(days=1)
     t = trades[trades["close_date"] >= start]
     capital = metrics.capital_exposure(t, start, end)
-    seed = metrics.seed_of(r["strategy"], r["exchange"], r["win"], "hold", *([r["overlay"]] if "overlay" in r else []))
+    seed = metrics.seed_of(r["strategy"], r["exchange"], r["win"], "hold")
     excess = metrics.hold_excess(daily[daily["day"] >= r["start_day"]], close, capital, seed)
     r.update(zip(("hold_excess", "hold_excess_lo", "hold_excess_hi"), excess), capital_exposure=capital)
 
 
-def measured(conn, close: pd.Series, overlays: bool = False) -> tuple[dict, list[dict]]:
+def measured(conn, close: pd.Series) -> tuple[dict, list[dict]]:
     """Every series' daily returns and its windows, measured as each series loads, so its trades are dropped before
     the next loads: holding every series' trades at once ran the 14Gi analysis pod out of memory (2026-11-12)."""
     series, rows = {}, []
-    for k, (daily, trades) in load_series(conn, overlays):
+    for k, (daily, trades) in load_series(conn):
         for r in series_windows(k, daily, trades):
             hold(r, daily, trades, close)
             rows.append(r)
@@ -890,8 +821,8 @@ def correlation_rows(series: dict, league: set[str]) -> list[dict]:
 
 def cluster_rows(series: dict, close: pd.Series, max_rho: float) -> tuple[list[dict], list[dict]]:
     """Per venue, each series' residual cluster (diversity.clusters) over its last CORR_DAYS days, and the venue's
-    series count, cluster count and residual effective count. Lazy import: diversity imports cohorts, which imports
-    this module."""
+    series count, cluster count and residual effective count. Lazy import: diversity imports this
+    module."""
     from lab.crypto import diversity
 
     if close.empty:
@@ -938,9 +869,11 @@ def regime_rows(close: pd.Series, cfg: dict) -> list[dict]:
 
 
 def candle_steps(conn, first: dict, cfg: dict) -> dict:
-    """The steps that read candle files: the volatility forecast, then each EWMAC variation's daily returns."""
+    """The steps that read candle files: the volatility forecast, each EWMAC variation's daily returns, then the
+    system's diagnostics, which read strategy_daily."""
+    daily = vol_files(first, "1d")
     return {**volatility.run(conn, vol_files(first, cfg["volatility"]["timeframe"]), cfg),
-            **variations.store_variations(conn, vol_files(first, "1d"), cfg)}
+            **variations.store_variations(conn, daily, cfg), **diagnostics.store_diagnostics(conn, daily, cfg)}
 
 
 def insert_many(conn, table: str, rows: Iterable[dict], cols: list[str]) -> None:
@@ -968,22 +901,17 @@ def derive(conn) -> dict:
     close = daily_close("BTC")
     series, windows = measured(conn, close)
     daily = [{"strategy": s, "exchange": e, **r} for (s, e), d in series.items() for r in d.to_dict("records")]
-    overlay_series, overlaid = measured(conn, close, overlays=True)
-    # a generator: overlay series outnumber as-is ones as the grid fills in, so their days are never held as dicts
-    overlay_daily = ({"strategy": s, "exchange": e, "overlay": o, **r} for (s, e, o), d in overlay_series.items()
-                     for r in d.to_dict("records"))
-    deflate(windows + overlaid, suggest.load_all())
+    cfg = core_config.load_config()
+    deflate(windows, cfg)
     estimates = estimate_rows(series)
-    bench = book.benchmark_rows(close, daily_close("ETH"), suggest.load_all())
-    corr, reg, overfit = correlation_rows(series, league), regime_rows(close, suggest.load_all()), overfit_rows(series)
-    members, venues = cluster_rows(series, close, suggest.load_all()["diversity"]["max_rho"])
+    bench = book.benchmark_rows(close, daily_close("ETH"), cfg)
+    corr, reg, overfit = correlation_rows(series, league), regime_rows(close, cfg), overfit_rows(series)
+    members, venues = cluster_rows(series, close, cfg["diversity"]["max_rho"])
     with conn.transaction():
-        conn.execute("TRUNCATE strategy_daily, overlay_daily, strategy_windows, overlay_windows, estimates, correlations, regimes, overfit,"
+        conn.execute("TRUNCATE strategy_daily, strategy_windows, estimates, correlations, regimes, overfit,"
                      " benchmarks, residual_clusters, residual_venues")
         insert_many(conn, "strategy_daily", daily, ["strategy", "exchange", "day", "ret", "pnl", "trades"])
-        insert_many(conn, "overlay_daily", overlay_daily, ["strategy", "exchange", "overlay", "day", "ret", "pnl", "trades"])
         insert_many(conn, "strategy_windows", windows, WINDOW_COLS)
-        insert_many(conn, "overlay_windows", overlaid, ["overlay", *WINDOW_COLS])
         insert_many(conn, "estimates", estimates, ESTIMATE_COLS)
         insert_many(conn, "correlations", corr, ["strategy", "exchange", "other", "rho", "days"])
         insert_many(conn, "regimes", reg, ["day", "btc_close", "trend", "vol_30d", "vol_bucket"])
@@ -993,9 +921,7 @@ def derive(conn) -> dict:
         insert_many(conn, "residual_clusters", members, ["strategy", "exchange", "cluster", "days"])
         insert_many(conn, "residual_venues", venues, ["exchange", "series", "clusters", "neff"])
     return {"series": len(series), "daily_rows": len(daily), "windows": len(windows),
-            "overlay_series": len({(r["strategy"], r["exchange"], r["overlay"]) for r in overlaid}),
-            "overlay_daily_rows": sum(len(d) for d in overlay_series.values()),
-            "overlay_windows": len(overlaid), "estimates": len(estimates),
+            "estimates": len(estimates),
             "correlations": len(corr), "regime_days": len(reg), "overfit": len(overfit), "benchmarks": len(bench),
             "residual_clusters": sum(v["clusters"] for v in venues)}
 
@@ -1031,11 +957,9 @@ def main(runner: Runner | None = None, today: dt.date | None = None) -> int:
         try:
             found = runner.discover()
             sync_strategies(conn, found)
-            overlays, sweep = variants.load()
-            sync_overlays(conn, overlays)
             version = runner.version()
             first = coverage(conn)
-            todo, cached, skipped, waiting = plan(conn, found, first, today, version, overlays, sweep.get("max_chunks", 0))
+            todo, cached, skipped = plan(conn, found, first, today, version)
             bias = bias_todo(conn, found, first)
             drifts = drift_todo(conn, found, today)
             if sharded:
@@ -1047,11 +971,10 @@ def main(runner: Runner | None = None, today: dt.date | None = None) -> int:
             lap("plan")
             summary.update(freqtrade=version, strategies=len(found), load_failed=sum(bool(s["load_error"]) for s in found),
                            chunks_cached=cached, chunks_run=len(todo), skipped=skipped, bias_run=len(bias),
-                           drift_run=len(drifts), overlays=len(overlays), overlay_chunks_run=sum(bool(t["overlay"]) for t in todo),
-                           overlay_chunks_waiting=waiting)
+                           drift_run=len(drifts))
             print(f"analyze: {len(found)} strategies, {len(todo)} chunks to run, {cached} cached, "
                   f"{len(bias)} bias checks, {WORKERS} workers", flush=True)
-            failed, empty, done, overlaid, failures = 0, 0, 0, 0, []
+            failed, empty, done, failures = 0, 0, 0, []
             left = {"chunk": 0, "bias": 0, "drift": 0}
             budget, tf = Budget(MEMORY_GB), {s["name"]: s["timeframe"] for s in found}
 
@@ -1063,7 +986,7 @@ def main(runner: Runner | None = None, today: dt.date | None = None) -> int:
 
             def bt(t):
                 gb = task_gb(t["exchange"], t.get("timeframe") or tf.get(t["strategy"]), (t["end"] - t["start"]).days)
-                return held, gb, runner.backtest, t["strategy"], t["exchange"], t["start"], t["end"], t.get("config")
+                return held, gb, runner.backtest, t["strategy"], t["exchange"], t["start"], t["end"]
 
             with ThreadPoolExecutor(max_workers=WORKERS) as pool:
                 futs = {pool.submit(held, task_gb(BIAS_EXCHANGE, tf.get(s), lookahead_days(tf.get(s)) if kind == "lookahead"
@@ -1095,14 +1018,12 @@ def main(runner: Runner | None = None, today: dt.date | None = None) -> int:
                             continue
                         store_chunk(conn, task, res, run_id)
                         done += 1
-                        overlaid += bool(task["overlay"])
                         if res.get("no_data"):
                             empty += 1
                         elif not res["ok"]:
                             failed += 1
                             if len(failures) < 100:
-                                failures.append(f"{task['strategy']} {task['exchange']}{' ' + task['overlay'] if task.get('overlay') else ''}"
-                                                f" {task['start']}: {res['error']}")
+                                failures.append(f"{task['strategy']} {task['exchange']} {task['start']}: {res['error']}")
                         if done % 25 == 0 or done == len(todo):
                             print(f"analyze: {done}/{len(todo)} chunks, {failed} failed, {empty} with nothing to run", flush=True)
                 except BaseException:
@@ -1113,7 +1034,7 @@ def main(runner: Runner | None = None, today: dt.date | None = None) -> int:
             if left["chunk"]:
                 print(f"analyze: budget of {BUDGET_S:.0f}s spent, {left['chunk']} chunks left for the next night", flush=True)
             ran = done
-            summary.update(chunks_run=ran, overlay_chunks_run=overlaid, chunks_left=left["chunk"],
+            summary.update(chunks_run=ran, chunks_left=left["chunk"],
                            bias_run=len(bias) - left["bias"], drift_run=len(drifts) - left["drift"],
                            chunks_failed=failed, chunks_empty=empty, failures=failures)
             if sharded:
@@ -1126,8 +1047,7 @@ def main(runner: Runner | None = None, today: dt.date | None = None) -> int:
                 # the last shard: the night's `analysis` row carries every shard's counts, then the steps over all chunks
                 run_id = conn.execute("INSERT INTO runs (kind, name, raw, started_at) VALUES ('analysis', %s, '{}', %s) "
                                       "RETURNING id", (started.strftime("%Y-%m-%d %H:%M:%S"), started)).fetchone()[0]
-                for k in ("chunks_run", "chunks_left", "chunks_failed", "chunks_empty", "bias_run", "drift_run",
-                          "overlay_chunks_run"):
+                for k in ("chunks_run", "chunks_left", "chunks_failed", "chunks_empty", "bias_run", "drift_run"):
                     summary[k] = sum(r.get(k) or 0 for r in shards)
                 summary["failures"] = [f for r in shards for f in r.get("failures") or []][:100]
                 summary["shards"] = len(shards)
@@ -1135,12 +1055,10 @@ def main(runner: Runner | None = None, today: dt.date | None = None) -> int:
             summary["bias_failed"] = conn.execute("SELECT count(*) FROM bias_checks WHERE has_bias IS NULL").fetchone()[0]
             summary.update(derive(conn))
             lap("derive")
-            cfg = suggest.load_all()
+            cfg = core_config.load_config()
             summary.update(candle_steps(conn, first, cfg))
-            lap("volatility")
-            summary.update(markouts.run(conn, RESULTS / "data", USER_DATA / "exchanges", cfg["markouts"]))
-            lap("markouts")
-            for step in (suggest, confidence, book, mixtures, scorecard, horizon, shadow, tiers, loop, calls):
+            lap("candle_steps")
+            for step in (confidence, book, mixtures, calls):
                 summary.update(step.run(conn))
                 lap(step.__name__.rsplit(".", 1)[-1])
             ok = failed <= FAIL_SHARE * max(ran, 1)

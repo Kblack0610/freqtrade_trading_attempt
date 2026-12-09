@@ -1,8 +1,8 @@
 # Retune reviews
 
-A retune suggestion (README, Suggestions) proposes saving the newest walk-forward fold's parameters as `<Strategy>.json` next to the strategy. Freqtrade loads that file on its own, so saving it changes every bot and backtest that runs the strategy. Each review below reads the fit before anyone saves it. One section per reviewed fit, newest first; a fit is applied only by a person.
+The retune suggestions were removed in tr-606 (no `suggestions` table now); the reviews below are the record. A retune proposes saving the newest walk-forward fold's parameters as `<Strategy>.json` next to the strategy. Freqtrade loads that file on its own, so saving it changes every bot and backtest that runs the strategy. Each review below reads the fit before anyone saves it. One section per reviewed fit, newest first; a fit is applied only by a person.
 
-Data: the `walkforward` and `suggestions` tables, read through `deploy/trader-web`.
+Data: the `walkforward` table, read through `deploy/trader-web`.
 
 ## CMCWinner on binanceus, fit c0ead38f2247 (tr-381, 2026-11-23)
 
@@ -33,6 +33,6 @@ Why not this fit:
 - The parameters move every month. The first ROI step ranges from 0.129 to 0.383, and the proposed stoploss of -0.106 is an outlier: 11 of 13 folds chose -0.229 to -0.330. The evidence supports retuning monthly; one month's numbers are not stable enough to keep.
 - Hyperopt found little in sample. The newest fold made +2.8% over 424 training trades (the folds before March 2026 mostly made +13% to +120%), so its +0.66% in April rests on one month and 72 trades.
 - Tuning does not travel. Averaged over each venue's folds, tuned minus as-is per trade is +0.26% on binanceus (13 folds), +0.14% on okx (38) and -0.07% on kucoin (19).
-- The strategy has open problems that come first: a `fix` suggestion since 2026-11-05 (no `startup_candle_count` declared, so the warm-up is unchecked) and a `demote` suggestion since 2026-11-21 for its binanceus bot (-55.01 over 60 days of dry run, 20 or more trades).
+- The strategy has open problems that come first: a `fix` suggestion (since removed) since 2026-11-05 (no `startup_candle_count` declared, so the warm-up is unchecked) and a `demote` suggestion (since removed) since 2026-11-21 for its binanceus bot (-55.01 over 60 days of dry run, 20 or more trades).
 
 Revisit when the startup-candle fix has landed and a refit from that revision passes the gates again with a stoploss in the range the other folds chose.

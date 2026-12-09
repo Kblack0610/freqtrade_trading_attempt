@@ -128,10 +128,10 @@ def insert_sql(table: str, cols: list[str], conflict: str) -> str:
 UPSERT_TRADE = insert_sql("bot_trades", TRADE_COLS, "(bot, trade_id, open_date) DO UPDATE SET " + ", ".join(
     f"{c} = EXCLUDED.{c}" for c in TRADE_COLS[3:]) + ", updated_at = now()")
 INSERT_SNAPSHOT = insert_sql("bot_snapshots", SNAPSHOT_COLS, "(bot, ts) DO NOTHING")
-UPSERT_BOT = """INSERT INTO bots (name, exchange, strategy, cohort, overlay, first_seen, last_seen)
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
+UPSERT_BOT = """INSERT INTO bots (name, exchange, strategy, cohort, first_seen, last_seen)
+                VALUES (%s, %s, %s, %s, %s, %s)
                 ON CONFLICT (name) DO UPDATE SET exchange = EXCLUDED.exchange, strategy = EXCLUDED.strategy,
-                cohort = EXCLUDED.cohort, overlay = EXCLUDED.overlay,
+                cohort = EXCLUDED.cohort,
                 last_seen = GREATEST(bots.last_seen, EXCLUDED.last_seen),
                 first_seen = LEAST(bots.first_seen, EXCLUDED.first_seen)"""
 # A bucket keeps its newest row with a profit figure, since the bot chart skips rows without one. Rows showing a bot
@@ -173,7 +173,7 @@ def ingest_bot(conn, fetch: Fetch, i: int, row: Row, now: dt.datetime) -> dict:
         trades = []
     snap.update(bot=name, ts=now, source="ingest")
     with conn.transaction():
-        conn.execute(UPSERT_BOT, (row.name, row.exchange, row.strategy, row.cohort, row.overlay, now, now))
+        conn.execute(UPSERT_BOT, (row.name, row.exchange, row.strategy, row.cohort, now, now))
         conn.cursor().executemany(UPSERT_TRADE, [{**t, "bot": name} for t in trades])
         if snap["error"] in (None, "NOT DRY RUN"):  # the fetch completed, so the trade list is whole
             conn.execute("DELETE FROM bot_trades WHERE bot = %s AND is_open AND NOT (trade_id = ANY(%s))",

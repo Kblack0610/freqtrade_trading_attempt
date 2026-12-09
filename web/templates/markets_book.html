@@ -28,7 +28,7 @@
 {% else %}<p class="muted">No markets backtest has run yet.</p>{% endif %}
 
 <h3>Readiness gate</h3>
-<p class="muted">Each variant's windows before the lockbox, pooled and held to the <code>lab/crypto/suggest.toml</code> [confidence] gates with the betting lane's own trial count; the lockbox months are read only for a variant that passes every other gate. The event-contract league trades exactly the ready variants. A variant entering or leaving this set, or a paper account drifting from its backtest, is filed on the agent board by the nightly research loop.</p>
+<p class="muted">Each variant's windows before the lockbox, pooled and held to the <code>lab/core/gates.toml</code> [confidence] gates with the betting lane's own trial count; the lockbox months are read only for a variant that passes every other gate. The event-contract league trades exactly the ready variants. A variant entering or leaving this set, or a paper account drifting from its backtest, is filed on the agent board by the nightly research loop.</p>
 <p>{{ readiness | selectattr("ready") | list | length }} of {{ readiness | length }} variants are ready for paper.</p>
 {% for r in readiness %}
 <details class="kb-card">

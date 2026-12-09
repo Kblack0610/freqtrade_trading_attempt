@@ -19,7 +19,7 @@ from lab.core.db import connect
 from lab.events import paper_venues, quiet_limits, sweep_ages
 from lab.core.config import load_config
 
-RUN_KINDS = ("analysis", "walkforward", "reproduce", "calibration")
+RUN_KINDS = ("analysis", "walkforward", "reproduce")
 
 BOTS = """
 SELECT DISTINCT ON (s.bot) s.bot, b.cohort, s.ts, s.dry_run, s.error, s.open_trades, s.closed_trades,
@@ -52,8 +52,6 @@ UNION ALL SELECT 'open_interest', exchange, max(ts) FROM open_interest GROUP BY 
 # lab/crypto/reproduce.py: the newest finished reproduce run's counts.
 REPRO = ("SELECT (raw->>'checked')::int AS checked, (raw->>'mismatch')::int AS mismatch FROM runs "
          "WHERE kind = 'reproduce' AND finished_at IS NOT NULL ORDER BY finished_at DESC LIMIT 1")
-SUGGESTIONS = "SELECT kind, count(*) AS n FROM suggestions GROUP BY kind"
-CLIMATE = "SELECT cell, kind, count(*) FILTER (WHERE lo > 0) AS n FROM climate_scorecard WHERE kind <> 'benchmark' GROUP BY 1, 2"
 # Event-contract markets (lab/events). A venue counts while it has a recorder sweep in the last week, so a venue
 # whose CronJob is removed stops reporting instead of alerting stale forever.
 SWEEPS = """
@@ -69,12 +67,8 @@ LAST_SWEEP = """
 SELECT DISTINCT ON (venue) venue, seen, changes, extract(epoch FROM finished_at - started_at) AS took
 FROM market_sweeps WHERE ok AND started_at > now() - interval '7 days' ORDER BY venue, started_at DESC
 """
-# lab/crypto/calibration.py: each gate's pass rate on the synthetic nulls (edge 0) and planted edges.
-CALIBRATION = "SELECT gate, edge, oos_months, rate FROM calibration"
 LINKS = "SELECT split_part(source, ':', 1) AS source, status, count(*) AS n FROM market_links GROUP BY 1, 2"
-# lab/crypto/markouts.py and metrics.reconcile: per bot, the mean markout against its random-entry null, and the shortfall.
-MARKOUTS = ("SELECT bot, horizon_min, count(net) AS n, avg(net) AS net, avg(null_net) AS null_net, avg(fill_slip) AS slip "
-            "FROM markouts GROUP BY 1, 2")
+# metrics.reconcile: per bot, the paper trades against the drift backtest and the shortfall.
 RECONCILE = ("SELECT bot, kind, count(*) AS n, avg(delay_s) AS delay_s, avg(price_gap) AS price, avg(fee_gap) AS fee, "
              "avg(profit_gap) AS profit FROM reconcile GROUP BY 1, 2")
 # Each venue's newest paper order, filled or not: a venue in [paper] venues past its quiet_after_h while its recorder is
@@ -100,9 +94,6 @@ UNION ALL
 SELECT 'stocks', count(*) FROM paper_orders p JOIN paper_accounts a USING (account) WHERE a.venue = 'alpaca'
   AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.fill_source = 'paper' AND d.fill_id = p.id)
 """
-# lab/crypto/shadow.py: accounts per cohort and state, and the newest day marked (a day's mark lands after it ends).
-SHADOW = "SELECT cohort, state, count(*) AS n FROM shadow_accounts GROUP BY 1, 2"
-SHADOW_MARKED = "SELECT max(day) + 1 AS newest FROM shadow_marks"
 BROKERS = "SELECT DISTINCT ON (broker) broker, paper, equity, read_at FROM broker_balances WHERE error IS NULL ORDER BY broker, read_at DESC"
 
 
@@ -135,8 +126,6 @@ class TraderCollector:
                 repro = cur.execute(REPRO).fetchall()
                 candles = cur.execute(CANDLES).fetchall()
                 futures = cur.execute(FUTURES).fetchall()
-                suggestions = cur.execute(SUGGESTIONS).fetchall()
-                climate = cur.execute(CLIMATE).fetchall()
                 sweeps = cur.execute(SWEEPS).fetchall()
                 last_sweep = cur.execute(LAST_SWEEP).fetchall()
                 links = cur.execute(LINKS).fetchall()
@@ -145,12 +134,8 @@ class TraderCollector:
                 decisions = cur.execute(DECISIONS).fetchall()
                 funnel = cur.execute(FUNNEL).fetchall()
                 untraced = cur.execute(UNTRACED).fetchall()
-                shadow = cur.execute(SHADOW).fetchall()
-                shadow_marked = cur.execute(SHADOW_MARKED).fetchone()["newest"]
                 brokers = cur.execute(BROKERS).fetchall()
-                marks = cur.execute(MARKOUTS).fetchall()
                 rec = cur.execute(RECONCILE).fetchall()
-                calibration = cur.execute(CALIBRATION).fetchall()
                 newest = {r["input"]: r["newest"] for r in cur.execute(inputs.NEWEST).fetchall()}
         except Exception:  # noqa: BLE001 - any failure is reported as the db being unreadable
             up.add_metric([], 0)
@@ -171,16 +156,11 @@ class TraderCollector:
         yield from candle_metrics(now, candles)
         yield family("trader_futures_age_seconds", "Seconds since the newest funding or open interest row of each exchange",
                      ["kind", "exchange"], (([f["kind"], f["exchange"]], age(now, f["newest"])) for f in futures))
-        yield from suggestion_metrics(suggestions)
-        yield family("trader_climate_passing", "Strategies or mixtures whose out-of-sample interval in the market climate "
-                     "clears zero at its low end", ["regime", "kind"], (([c["cell"], c["kind"]], c["n"]) for c in climate))
         yield from market_metrics(now, sweeps, last_sweep, links)
         yield from paper_metrics(now, paper, orders)
         yield from decision_metrics(decisions, funnel, untraced)
-        yield from shadow_metrics(now, shadow, shadow_marked)
         yield from broker_metrics(now, brokers)
-        yield from markout_metrics(marks, rec)
-        yield from calibration_metrics(calibration)
+        yield from reconcile_metrics(rec)
         yield from input_metrics(now, newest)
 
 
@@ -255,15 +235,6 @@ def run_metrics(runs):
                  (([r["kind"]], ts(r["last_ok_at"])) for r in runs))
 
 
-def calibration_metrics(rows):
-    yield family("trader_calibration_fpr", "Share of synthetic null strategies (no edge) a gate passed; gate stack: all "
-                 "research gates together", ["gate", "oos_months"],
-                 (([r["gate"], str(r["oos_months"])], r["rate"]) for r in rows if r["edge"] == 0))
-    yield family("trader_calibration_power", "Share of synthetic strategies with a planted edge (correlation with the "
-                 "next hour's return) a gate passed", ["gate", "edge", "oos_months"],
-                 (([r["gate"], f"{r['edge']:g}", str(r["oos_months"])], r["rate"]) for r in rows if r["edge"] > 0))
-
-
 def candle_metrics(now, candles):
     yield family("trader_candle_age_seconds", "Seconds since the newest stored candle of each exchange",
                  ["exchange"], (([c["exchange"]], age(now, c["newest"])) for c in candles))
@@ -271,11 +242,6 @@ def candle_metrics(now, candles):
                  ["exchange"], (([c["exchange"]], age(now, c["updated"])) for c in candles))
     yield family("trader_coverage_series", "Stored candle series of each exchange", ["exchange"],
                  (([c["exchange"]], c["series"]) for c in candles))
-
-
-def suggestion_metrics(suggestions):
-    yield family("trader_suggestions", "Open suggestions of each kind", ["kind"],
-                 (([s["kind"]], s["n"]) for s in suggestions))
 
 
 def market_metrics(now, sweeps, last_sweep, links):
@@ -337,14 +303,6 @@ def paper_metrics(now, paper, orders):
                  ["account"], (([p["account"]], age(now, p["marked_at"])) for p in paper))
 
 
-def shadow_metrics(now, shadow, newest):
-    yield family("trader_shadow_accounts", "Shadow paper accounts by cohort (short, long) and state (trial, winning, "
-                 "retired)", ["cohort", "state"], (([r["cohort"], r["state"]], r["n"]) for r in shadow))
-    end = None if newest is None else dt.datetime.combine(newest, dt.time(), dt.timezone.utc)
-    yield family("trader_shadow_marked_age_seconds", "Seconds since the end of the newest day any shadow account was "
-                 "marked", [], [([], age(now, end))])
-
-
 def broker_metrics(now, brokers):
     # A real account's balance stays on the signed-in site, out of Prometheus; only its read age is exported.
     yield family("trader_broker_equity", "A broker paper account's equity at its last good read", ["broker"],
@@ -353,15 +311,7 @@ def broker_metrics(now, brokers):
                  (([b["broker"]], age(now, b["read_at"])) for b in brokers))
 
 
-def markout_metrics(marks, rec):
-    yield family("trader_markout_entries", "Paper entries marked at the horizon, with a net figure", ["bot", "horizon"],
-                 (([m["bot"], f"{m['horizon_min']}m"], m["n"]) for m in marks))
-    yield family("trader_markout_net", "Mean markout at the horizon: the move after the fill, BTC beta hedged, net of the "
-                 "round-trip fee", ["bot", "horizon"], (([m["bot"], f"{m['horizon_min']}m"], m["net"]) for m in marks))
-    yield family("trader_markout_null", "Mean markout of random entries on the same pairs and sides; near minus the fee",
-                 ["bot", "horizon"], (([m["bot"], f"{m['horizon_min']}m"], m["null_net"]) for m in marks))
-    yield family("trader_markout_fill_slip", "Mean fill over the entry candle's open, positive when worse", ["bot"],
-                 (([bot], slip) for bot, slip in {m["bot"]: m["slip"] for m in marks}.items()))
+def reconcile_metrics(rec):
     yield family("trader_reconcile_trades", "Paper trades against the drift backtest: matched, live_only or bt_only",
                  ["bot", "kind"], (([r["bot"], r["kind"]], r["n"]) for r in rec))
     matched = [r for r in rec if r["kind"] == "matched"]

@@ -6,8 +6,8 @@ Sources: the table of contents on [Carver's book page](https://www.systematicmon
 
 ## Why the book's results do not transfer
 
-- **One asset class.** The book's return per unit of risk comes largely from diversifying across bonds, equities, commodities and currencies. Coins move together: BTC takes out most of the shared variance (the residual clusters on /coverage), so the diversification multipliers that lift a futures portfolio are small here.
-- **Long only.** The league runs spot only (`lab/crypto/league.py`). The book's directional strategies are long and short. A long-only port is a different strategy, an adaptation, and its results say nothing about Carver's.
+- **One asset class.** The book's return per unit of risk comes largely from diversifying across bonds, equities, commodities and currencies. Coins move together: BTC takes out most of the shared variance (`lab/crypto/diversity.py` clusters the residuals), so the diversification multipliers that lift a futures portfolio are small here.
+- **Long only.** The league runs spot only (`lab/crypto/bot.py`). The book's directional strategies are long and short. A long-only port is a different strategy, an adaptation, and its results say nothing about Carver's.
 - **Sized once.** Carver resizes every day as the forecast and volatility move. A port sizes its stake at entry, as the trend family does. Resizing an open trade needs position adjustment, which runs in backtest and paper but which `lab/crypto/live.py` refuses for live.
 - **Short history.** Most coins have five to seven years of candles on our venues, against the book's 50.
 - **Every port is a trial.** Each new class raises the deflated-Sharpe bar for all of them ([strategy coverage](strategy-coverage.md#every-added-strategy-raises-the-bar)).
@@ -20,7 +20,7 @@ Sources: the table of contents on [Carver's book page](https://www.systematicmon
 | research | Measurable offline from recorded data; cannot be traded by the league |
 | needs shorts | The core of it is a short or a hedged leg: waits for a guarded short route (the US perps and CME rows in the register) |
 | needs data | Needs more history than the venues have |
-| needs scale | Only matters with real contracts, more coins or more capital than Stage 1 ($500, a $25 stake, three open trades: `[[book.stages]]` in `lab/crypto/suggest.toml`) |
+| needs scale | Only matters with real contracts, more coins or more capital than Stage 1 ($500, a $25 stake, three open trades: `[[book.stages]]` in `lab/core/gates.toml`) |
 | n/a | Futures plumbing with no spot equivalent |
 
 The phases are in the trader plan for this work: P2 built the ports as the forecast family (signals in `lab/forecasts.py`; the family retired with the zoo in tr-575, its trials kept in the register), P3 the carry study from recorded funding ([carry.md](carry.md)), P4 the long-short research.
@@ -107,7 +107,7 @@ The three to build next are 12, 17 and 18: all score 2 or 3 and need no new rout
 |---|---|---|
 | One: contract selection and rolling | Spot does not roll; perpetuals have no expiry. | n/a |
 | Two: execution | Paper fills, slippage and the decision record. | [live.md](live.md), `lab/core/decisions.py` |
-| Three: cash and compounding | Stake sizing and the stage ladder. | `[[book.stages]]` in `lab/crypto/suggest.toml`, [operating rules](operating-rules.md) |
+| Three: cash and compounding | Stake sizing and the stage ladder. | `[[book.stages]]` in `lab/core/gates.toml`, [operating rules](operating-rules.md) |
 | Four: risk management | The kill switch, the daily-loss watch and the live stages' hard stop; a retirement needs a decay test (Carver's own view, cited in the lab `research.md`). | [operating rules](operating-rules.md) |
 
 ## What would move a strategy up a level

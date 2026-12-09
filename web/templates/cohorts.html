@@ -9,14 +9,13 @@
 <h2 class="sec" id="{{ c.cohort }}">{{ c.cohort }}</h2>
 <div class="scroll">
 <table>
-  <thead><tr><th>Bot</th><th>Exchange</th><th>Strategy</th><th>Overlay</th><th class="n">Profit</th><th class="n">USD</th><th class="n">Closed trades</th><th class="n">Open trades</th><th class="n">Win rate</th><th class="n">Max drawdown</th><th class="n" title="Live entries the backtest of the same period also took, within one candle">Backtest match</th><th>Updated</th></tr></thead>
+  <thead><tr><th>Bot</th><th>Exchange</th><th>Strategy</th><th class="n">Profit</th><th class="n">USD</th><th class="n">Closed trades</th><th class="n">Open trades</th><th class="n">Win rate</th><th class="n">Max drawdown</th><th class="n" title="Live entries the backtest of the same period also took, within one candle">Backtest match</th><th>Updated</th></tr></thead>
   <tbody>
   {% for b in bots if b.cohort == c.cohort %}
   <tr>
     <td><a href="/bots/{{ b.name }}">{{ b.name }}</a></td>
     <td>{{ b.exchange }}</td>
     <td>{{ b.strategy }}</td>
-    <td>{% if b.overlay %}{{ b.overlay }}{% if b.overlay_params %} <span class="muted">{% for k, v in b.overlay_params | dictsort %}{{ k }} {{ v }}{% if not loop.last %}, {% endif %}{% endfor %}</span>{% endif %}{% else %}base{% endif %}</td>
     <td class="n {{ 'up' if (b.profit_all_pct or 0) >= 0 else 'down' }}">{{ b.profit_all_pct | num(2, "%") }}</td>
     <td class="n">{{ b.profit_all_abs | num(2) }}</td>
     <td class="n">{{ b.closed_trades if b.closed_trades is not none else "-" }}</td>

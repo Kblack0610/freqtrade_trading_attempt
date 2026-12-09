@@ -101,17 +101,6 @@
 <ul class="plain">
   <li>{{ "open" if bot_trade.is_open else "closed at " ~ (bot_trade.close_rate | num(4)) }}{% if bot_trade.enter_tag %}, entry tag {{ bot_trade.enter_tag }}{% endif %}</li>
 </ul>
-<h3>Markouts</h3>
-{% if markouts %}
-<div class="scroll">
-<table>
-  <thead><tr><th class="n">Horizon</th><th class="n">Fill slip</th><th class="n">Move</th><th class="n">BTC</th><th class="n">Beta</th><th class="n">Net</th><th class="n">Random entries net</th></tr></thead>
-  <tbody>
-  {% for m in markouts %}<tr><td class="n">{{ m.horizon_min }} min</td><td class="n">{{ m.fill_slip | pct(2) }}</td><td class="n">{{ m.ret | pct(2) }}</td><td class="n">{{ m.btc_ret | pct(2) }}</td><td class="n">{{ m.beta | num(2) }}</td><td class="n {{ m.net | tone }}">{{ m.net | pct(2) }}</td><td class="n">{{ m.null_net | pct(2) }} <span class="muted">{{ m.null_draws }} draws</span></td></tr>{% endfor %}
-  </tbody>
-</table>
-</div>
-{% else %}<p class="muted">No markout yet: it is written once the candles cover the entry and its null window.</p>{% endif %}
 <h3>Against the backtest</h3>
 {% if reconcile %}
 <div class="scroll">

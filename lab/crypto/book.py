@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The strategy book: what each scored strategy might return, beside holding BTC, and what a stage costs.
 
-Advice for a human, like lab/crypto/confidence.py: nothing here touches a bot, and lab/crypto/league.py refuses real money.
+Advice for a human, like lab/crypto/confidence.py: nothing here touches a bot, and lab/crypto/bot.py refuses real money.
 A strategy gets a range only with a confidence score and at least [confidence] min_folds walk-forward months.
 Its basis is those months' tuned wallet returns, the months hyperopt never saw, resampled in runs of
 [book] block_months. Hold is BTC over the same months. A range assumes the tested months repeat: it says
@@ -33,7 +33,7 @@ STOP_COLS = ["strategy", "exchange", "stage", "horizon_months", "hard_stop", "p_
 STOP_HORIZON = 12
 
 DAY_COLS = ["strategy", "exchange", "stage", "days", "limit_days", "day_limit", "p_day_limit"]
-# Tuned out-of-sample days before the lockbox, as scorecard reads them; the span is the scored folds' first start to last end.
+# Tuned out-of-sample days before the lockbox; the span is the scored folds' first start to last end.
 SPANS = f"""
 SELECT w.strategy, w.exchange, min(w.fold_start), max(w.test_end)
 FROM walkforward w JOIN ({readiness.CRYPTO_ROWS}) c USING (strategy, exchange)

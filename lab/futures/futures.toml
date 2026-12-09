@@ -23,7 +23,7 @@ threshold = [0.0001, 0.0003]
 hold_hours = 24
 
 # The futures gate (lab/futures/gate.py): the research backtests of `strategies` (lab/futures/research/bust.py), each trade net
-# of the venue's recorded funding, cut into windows and judged by the suggest.toml [confidence] thresholds.
+# of the venue's recorded funding, cut into windows and judged by the gates.toml [confidence] thresholds.
 [gate]
 strategies = ["DonchianLongShort", "CarverLongShort64", "CarverLongShort16"]
 trial_strategies = ["BustShort", "DonchianLongShort", "CarverLongShort64", "CarverLongShort16"]  # their trial register rows

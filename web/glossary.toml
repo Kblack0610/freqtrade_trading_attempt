@@ -18,14 +18,9 @@ means = "One strategy variant with its own paper capital, shown with its rule in
 replaces = "a bare id such as paper-longshot-97664530"
 
 [[term]]
-name = "Replay account"
-means = "A backtest's daily returns replayed forward on paper capital, with no fills and no order book (lab/crypto/shadow.py)."
-replaces = "Shadow account"
-
-[[term]]
 name = "Cohort"
 means = "A group of crypto league bots, named by the roster row each reports in. Nothing else is a cohort."
-replaces = "the markets cohort row, and the shadow short and long groups"
+replaces = "the markets cohort row"
 
 [[term]]
 name = "Lane"
@@ -72,12 +67,6 @@ means = "Largest fall from a peak. Crypto: Freqtrade's own figure. Event contrac
 name = "Watch"
 means = "The kill-switch state (lab/money/watcher.py): running, day limit hit, stopped or retired."
 [[column]]
-name = "Tier"
-means = "Crypto only: the rung of the paper ladder the strategy and venue stand on (lab/crypto/tiers.py): replay (a replay account in trial), candidate (a replay account judged winning, which the winners cohort picks from), league (a league pod) or retired."
-[[column]]
-name = "Last move"
-means = "Crypto only: the strategy and venue's newest tier move, its day and why."
-[[column]]
 name = "Marked"
 means = "When the account was last marked."
 
@@ -88,7 +77,7 @@ means = "When the account was last marked."
 group = "Sizing"
 name = "Lot size"
 means = "The unit a venue makes you trade in: a step every quantity must be a multiple of, and a minimum order. An order between steps is rounded down; an order under the minimum is refused, so rounding leaves part of a small stake unused. Forex: standard lot 100,000 units of the base currency, mini 10,000, micro 1,000. Stocks: 1 share, or fractions at some brokers. Crypto: per pair, an amount step and a minimum amount and cost. Event contracts: 1 contract, which pays $1 if it resolves your way (at 40c, $10 buys 25)."
-uses = "Crypto league: Freqtrade rounds every order to the pair's step and refuses a stake under the pair's minimum (it adds amount_reserve_percent, default 5%, and the stoploss); the repo has no lot-size code of its own. Stakes are fixed per stage, $50, $100 and $200 (lab/crypto/suggest.toml [[book.stages]]), well above the usual minimums. Event contracts: lab/events/backtest.py take buys floor(stake / price) whole contracts, capped by book depth; the paper league fills through the same function. Alpaca paper (lab/money/broker.py): whole shares, qty an integer."
+uses = "Crypto league: Freqtrade rounds every order to the pair's step and refuses a stake under the pair's minimum (it adds amount_reserve_percent, default 5%, and the stoploss); the repo has no lot-size code of its own. Stakes are fixed per stage, $50, $100 and $200 (lab/core/gates.toml [[book.stages]]), well above the usual minimums. Event contracts: lab/events/backtest.py take buys floor(stake / price) whole contracts, capped by book depth; the paper league fills through the same function. Alpaca paper (lab/money/broker.py): whole shares, qty an integer."
 
 [[trading]]
 group = "Market mechanics"
@@ -384,9 +373,9 @@ old = "Cohorts tab, markets row"
 new = "Leagues tab"
 why = "A cohort groups crypto league bots only."
 [[retired]]
-old = "/accounts#shadow, Shadow paper accounts"
-new = "/accounts#shadow, Replay accounts"
-why = "They have no fills, so they are not a league; the anchor stays."
+old = "/accounts#shadow, Shadow paper accounts, Replay accounts"
+new = "nothing"
+why = "The replay accounts went with the promote and relegate modules (tr-606)."
 [[retired]]
 old = "Dry-run bots (accounts table)"
 new = "Crypto league bots"

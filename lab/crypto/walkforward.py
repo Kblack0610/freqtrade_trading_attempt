@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Weekly walk-forward test: do hyperopt's parameters hold on months it never saw?
 
-Candidates, lookahead-clean, loadable and not FreqAI, up to WF_LIMIT: the pre-registered strategies, the league's strategies, then the open promote and
-watch suggestions, then the best 365-day expectancy low end on each venue in turn. Each runs on every venue in
+Candidates, lookahead-clean, loadable and not FreqAI, up to WF_LIMIT: the pre-registered strategies, the league's strategies, then the best 365-day expectancy low end on each venue in turn. Each runs on every venue in
 WF_EXCHANGES whose candles for its timeframe are fully backfilled (coinbase is left out: its 2.4% round trip
 leaves nothing to tune). For every whole calendar month before the lockbox whose WF_TRAIN_DAYS training span starts on
 or after the venue's first candle, or only the last WF_FOLDS of them when that is set (a trade the backtest force-closes
@@ -12,7 +11,7 @@ at a span's end straddles the fold boundary, so `stats` purges it from every spa
   short of the month so no training trade is still open when the test begins (embargo);
 - the month is backtested again with the tuned parameters, and so is the training span (in sample).
 How a fold tunes (`tuning`): a strategy whose source declares no hyperopt parameter has only ROI and stoploss to
-tune, so it gets WF_EPOCHS_ROI epochs instead of WF_EPOCHS. A strategy in suggest.toml [preregistered] is not tuned at all: each fold
+tune, so it gets WF_EPOCHS_ROI epochs instead of WF_EPOCHS. A strategy in gates.toml [preregistered] is not tuned at all: each fold
 scores the parameter defaults its source declares (`declared`), its tuned month is its base, and it walks on the venues
 it lists besides WF_EXCHANGES, ahead of every other candidate. A strategy whose family.toml sets [walkforward]
 window = "expanding" (the system) trains every fold from the venue's first candle (`expanding`). Every fold stops after WF_EARLY_STOP epochs without a
@@ -34,9 +33,9 @@ detail_chunk_days pieces, each holding only its own estimate.
 Hyperopt runs on a copy of the strategy's folder in a temporary userdir, so its params file never lands
 next to the real strategy, where every nightly backtest would load it.
 
-Rows go to `walkforward`, and each test-month trade, dated, to `walkforward_trades`; lab/crypto/suggest.py turns them into retune suggestions and runs at the end.
+Rows go to `walkforward`, and each test-month trade, dated, to `walkforward_trades`.
 Each fold replays its tuned test month on detail candles only (FOLD_KINDS). After its folds, a shard replays entry delay
-and parameter nudges (REPLAY_KINDS) on the stored current folds of the pairs that clear every gate in suggest.toml
+and parameter nudges (REPLAY_KINDS) on the stored current folds of the pairs that clear every gate in gates.toml
 [confidence] replay_after (confidence.cleared_pairs), merged into each fold's `robustness` without touching its cache_key;
 a fold whose scenarios are all stored is not replayed again. The same WF_BUDGET_S applies (`replays_left`).
 A run starts no fold after WF_BUDGET_S seconds from its Job's first shard start (0: no limit), so a shard rescheduled
@@ -72,7 +71,7 @@ from psycopg.types.json import Jsonb
 
 from lab.core import config as core_config
 from lab.core.consts import SHARD, TRAIN_DAYS
-from lab.crypto import analyze, book, confidence, horizon, mixtures, robustness, scorecard, suggest, universe
+from lab.crypto import analyze, book, confidence, mixtures, robustness, universe
 from lab import metrics
 from lab.core.db import Reconnecting
 
@@ -148,8 +147,8 @@ def expanding(file: str) -> bool:
 
 
 def preregistered() -> dict[str, list[str]]:
-    """suggest.toml [preregistered]: the strategies run as written, never tuned, and the venues each adds."""
-    return suggest.load_all()["preregistered"]
+    """gates.toml [preregistered]: the strategies run as written, never tuned, and the venues each adds."""
+    return core_config.load_config()["preregistered"]
 
 
 def venues(strategy: str) -> list[str]:
@@ -181,7 +180,7 @@ def tuning(strategy: str, file: str, seed: int) -> dict:
 def fold_key(file_hash: str, exchange: str, fold: tuple, ft_version: str, candles: str, tune: dict) -> str:
     return analyze.sha256(json.dumps([file_hash, analyze.config_digest(exchange), ft_version, exchange,
                                       [str(d) for d in fold], tune, LOSS, MIN_TRADES, EMBARGO_DAYS, candles,
-                                      robustness.settings(suggest.load_all()["confidence"])]
+                                      robustness.settings(core_config.load_config()["confidence"])]
                                      + analyze.pair_part(exchange)).encode())
 
 
@@ -196,7 +195,7 @@ def sampler_override(strategy: str, sampler: str) -> str:
 def fold_candles(exchange: str, timeframe: str, fold: tuple, days: dict) -> str:
     """One digest for the native and detail candles, shared by planning and reproduction."""
     digests = []
-    for tf in (timeframe, suggest.load_all()["confidence"]["detail_timeframe"]):
+    for tf in (timeframe, core_config.load_config()["confidence"]["detail_timeframe"]):
         if (exchange, tf) not in days:
             days[exchange, tf] = analyze.candle_digests(exchange, tf, by="day")
         digests.append(analyze.span_digest(days[exchange, tf], fold[0], fold[2]))
@@ -305,7 +304,7 @@ class Cli:
                         return took({"ok": False, "no_data": r.get("no_data", False), "error": f"{side}: {r['error']}"})
                     out[side] = stats(r)
             out["robustness"] = robustness.run(self.bt, strategy, strat, params_file, exchange, test_start, test_end,
-                                               suggest.load_all()["confidence"], stats, FOLD_KINDS, hold)
+                                               core_config.load_config()["confidence"], stats, FOLD_KINDS, hold)
         return took(out)
 
     def replay(self, strategy: str, file: str, exchange: str, fold: tuple, params: dict) -> dict:
@@ -314,7 +313,7 @@ class Cli:
             strat, params_file = isolate(file, Path(d))
             params_file.write_text(json.dumps({"strategy_name": strategy, "params": params, "ft_stratparam_v": 1}))
             return robustness.run(self.bt, strategy, strat, params_file, exchange, fold[1], fold[2],
-                                  suggest.load_all()["confidence"], stats, REPLAY_KINDS)
+                                  core_config.load_config()["confidence"], stats, REPLAY_KINDS)
 
 
 def isolate(file: str, d: Path) -> tuple[Path, Path]:
@@ -352,7 +351,7 @@ def best_so_far(userdir: Path, strategy: str, params_file: Path) -> tuple[int, b
 
 
 def candidates(conn) -> list[dict]:
-    """The pre-registered strategies, then league strategies, then promote and watch suggestions by score, then each
+    """The pre-registered strategies, then league strategies, then each
     venue's best 365-day expectancy low end, one venue after another; loadable and lookahead-clean."""
     fixed = conn.execute("""
         SELECT s.name, s.file, s.file_hash, s.timeframe FROM strategies s
@@ -368,16 +367,13 @@ def candidates(conn) -> list[dict]:
                 WHERE win = '365d' AND exchange = ANY(%s) AND expectancy_lo IS NOT NULL) w
             GROUP BY strategy)
         SELECT s.name, s.file, s.file_hash, s.timeframe,
-               min(CASE WHEN b.name IS NOT NULL THEN 0 WHEN g.kind = 'promote' THEN 1
-                        WHEN g.kind = 'watch' THEN 2 ELSE 3 END) AS tier,
-               max(g.score), min(w.rn), max(w.lo)
+               min(CASE WHEN b.name IS NOT NULL THEN 0 ELSE 1 END) AS tier, min(w.rn), max(w.lo)
         FROM strategies s
         LEFT JOIN bots b ON b.strategy = s.name AND b.last_seen >= now() - interval '1 day'
-        LEFT JOIN suggestions g ON g.strategy = s.name AND g.kind IN ('promote', 'watch')
         LEFT JOIN best w ON w.strategy = s.name
-        WHERE s.load_error IS NULL AND (b.name IS NOT NULL OR g.kind IS NOT NULL OR w.strategy IS NOT NULL)
+        WHERE s.load_error IS NULL AND (b.name IS NOT NULL OR w.strategy IS NOT NULL)
           AND NOT EXISTS (SELECT 1 FROM bias_checks c WHERE c.strategy = s.name AND c.kind = 'lookahead' AND c.has_bias)
-        GROUP BY 1, 2, 3, 4 ORDER BY 5, 6 DESC NULLS LAST, 7 NULLS LAST, 8 DESC NULLS LAST, 1""",
+        GROUP BY 1, 2, 3, 4 ORDER BY 5, 6 NULLS LAST, 7 DESC NULLS LAST, 1""",
         (EXCHANGES,)).fetchall()
     out = [{"name": n, "file": f, "file_hash": h, "timeframe": tf}
            for n, f, h, tf, *_ in [*fixed, *(r for r in rows if r[0] not in {x[0] for x in fixed})]
@@ -391,7 +387,7 @@ def plan(conn, found: list[dict], first: dict, today: dt.date, ft_version: str) 
     done = {(s, e, f): (k, ok, n) for s, e, f, k, ok, n in conn.execute(
         "SELECT strategy, exchange, fold_start, cache_key, ok, attempts FROM walkforward")}
     todo, cached, skipped = [], 0, []
-    lockbox = suggest.load_all()["lockbox"]["start"]
+    lockbox = core_config.load_config()["lockbox"]["start"]
     days: dict[tuple[str, str], dict] = {}
     for s in found:
         for ex in venues(s["name"]):
@@ -449,7 +445,7 @@ def store(conn, task: dict, res: dict) -> None:
          side("base").get("trades"), side("base").get("profit"), side("base").get("expectancy"), side("base").get("returns"),
          side("tuned").get("trades"), side("tuned").get("profit"), side("tuned").get("expectancy"),
          side("tuned").get("returns"), res.get("duration_s"), analyze.REVISION, analyze.config_digest(task["exchange"]),
-         task["candles"], task["seed"], Jsonb({**res["robustness"], "_settings": robustness.settings(suggest.load_all()["confidence"])})
+         task["candles"], task["seed"], Jsonb({**res["robustness"], "_settings": robustness.settings(core_config.load_config()["confidence"])})
          if res.get("robustness") is not None else None,
          res.get("hyperopt_s"), res.get("backtest_s"), task["tune"]["sampler"], task["tune"]["spaces"], res.get("epochs_run")))
     conn.execute("DELETE FROM walkforward_trades WHERE strategy = %s AND exchange = %s AND fold_start = %s",
@@ -499,7 +495,7 @@ def run_folds(conn, runner: Runner, today: dt.date, report: dict, stop_at: float
         return stop_at is not None and time.monotonic() >= stop_at
 
     def run(t):
-        c = suggest.load_all()["confidence"]
+        c = core_config.load_config()["confidence"]
         gb = {"native": analyze.task_gb(t["exchange"], t["timeframe"], max(TRAIN_DAYS + 31, (t["fold"][2] - t["fold"][0]).days),
                                         HYPEROPT_LOAD),
               "detail": analyze.task_gb(t["exchange"], c["detail_timeframe"], c["detail_chunk_days"])}
@@ -564,12 +560,12 @@ def replay_plan(conn, pairs: set[tuple], ft_version: str) -> list[dict]:
     """This shard's stored folds of pairs whose delay and nudge scenarios are missing: tuned, cache key current
     (a stale fold reruns in run_folds first), settings current. A fold with every scenario stored, failed or not,
     is done: an error is evidence, as in robustness.run."""
-    c = suggest.load_all()["confidence"]
+    c = core_config.load_config()["confidence"]
     settings = robustness.settings(c)
     days: dict[tuple[str, str], dict] = {}
     out = []
     for (name, ex, train_start, fold_start, test_end, key, params, stored, file, file_hash,
-         timeframe) in conn.execute(REPLAYS, (suggest.load_all()["lockbox"]["start"],)):
+         timeframe) in conn.execute(REPLAYS, (core_config.load_config()["lockbox"]["start"],)):
         if ((name, ex) not in pairs or ex not in venues(name) or (ONLY and name not in ONLY)
                 or analyze.shard_of(name, ex, SHARDS) != SHARD or stored.get("_settings") != settings
                 or set(robustness.plan(c, params, REPLAY_KINDS)) <= set(stored)):
@@ -591,7 +587,7 @@ def replay_folds(conn, runner: Runner, report: dict, stop_at: float | None = Non
     confidence gates pass (confidence.cleared_pairs), merged into each fold's stored robustness beside its detail
     scenario and _settings. It shares run_folds' deadline, so during a fold backlog the replays wait for it to drain,
     as a verdict does. False when replay runners raised more than run_folds tolerates; such a fold retries next run."""
-    todo = replay_plan(conn, confidence.cleared_pairs(conn, suggest.load_all()), runner.version())
+    todo = replay_plan(conn, confidence.cleared_pairs(conn, core_config.load_config()), runner.version())
     print(f"walkforward: shard {SHARD + 1}/{SHARDS}: {len(todo)} folds to replay for delay and nudges", flush=True)
     budget = analyze.Budget(MEMORY_GB)
     failures, done, left = [], 0, 0
@@ -655,12 +651,9 @@ def finish(conn, job: str, shards: list[tuple]) -> bool:
     ok = all(o for _, o, _ in shards)
     try:
         report["arms"] = arms(conn)
-        report.update(suggest.run(conn))
         report.update(confidence.run(conn))
         report.update(book.run(conn))
         report.update(mixtures.run(conn))
-        report.update(scorecard.run(conn))
-        report.update(horizon.run(conn))
     except Exception as e:
         report["error"] = f"{report.get('error', '')}; post: {type(e).__name__}: {e}".lstrip("; ")
         traceback.print_exc()

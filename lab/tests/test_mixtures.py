@@ -4,9 +4,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from lab.crypto import confidence, mixtures, scorecard, suggest
+from lab.core import config as core_config
+from lab.crypto import confidence, mixtures
 
-CFG = suggest.load_all()
+CFG = core_config.load_config()
 C = CFG["mixtures"]
 
 
@@ -84,14 +85,10 @@ def test_more_trials_raise_the_bar():
     assert one["sharpe"] == many["sharpe"] and many["dsr"] < one["dsr"]
 
 
-def test_scorecard_splits_a_mixture_by_climate():
-    days = pd.date_range("2023-01-01", periods=400, freq="D")
-    close = pd.Series(100 * 1.004 ** np.arange(400), index=days)
-    reg = pd.DataFrame({"btc_close": close, "trend": np.where(np.arange(400) >= 199, "up", None), "vol_bucket": "low"})
-    ret = pd.Series(0.001, index=days[250:])
-    out = scorecard.build(reg, {}, {}, CFG, 3, {("1/N: A x, B x", "v"): ret})
-    mix = [r for r in out if r["kind"] == "mixture"]
-    assert [(r["name"], r["cell"], r["days"]) for r in mix] == [("1/N: A x, B x", "up/low", 150)]
+def test_labels_read_each_day_at_the_day_before():
+    days = pd.date_range("2023-01-01", periods=4, freq="D")
+    reg = pd.DataFrame({"btc_close": 1.0, "trend": ["up", "up", None, "down"], "vol_bucket": "low"}, index=days)
+    assert mixtures.labels(reg).to_dict() == {days[1]: "up/low"}
 
 
 def test_run_counts_each_mixture_as_a_trial_once(conn):

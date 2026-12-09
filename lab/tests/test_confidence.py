@@ -6,10 +6,10 @@ import pytest
 from psycopg.types.json import Jsonb
 
 from lab.core import config as core_config
-from lab.crypto import confidence, robustness, suggest
+from lab.crypto import confidence, robustness
 from lab import metrics
 
-CFG = suggest.load_all()
+CFG = core_config.load_config()
 C = CFG["confidence"]
 NOW = dt.datetime(2026, 11, 5, tzinfo=dt.timezone.utc)
 PAIR = ("Good", "binanceus")
@@ -300,56 +300,11 @@ def test_old_good_trades_bank_nothing_against_a_later_decay():
     assert alone is not None and after == alone + 2000
 
 
-def test_decay_retires_only_roster_bots_and_leaves_the_hard_stop_alone():
+def test_a_decayed_bot_fails_the_not_decayed_gate_and_nothing_else_about_the_hard_stop():
     facts = good_facts()
-    assert confidence.retire_rows(facts, CFG) == []
+    assert "not decayed" not in failed(result(facts))
     facts["live_returns"][PAIR] = list(np.random.default_rng(3).normal(-0.02, 0.03, 200))
-    [r] = confidence.retire_rows(facts, CFG)
-    assert (r["kind"], r["strategy"], r["exchange"], r["bot"]) == ("retire", "Good", "binanceus", "bot-good")
     assert "not decayed" in failed(result(facts)) and "trades reordered, worst fall" not in failed(result(facts))
-    facts["roster"] = {}
-    assert confidence.retire_rows(facts, CFG) == []
-
-
-def test_a_decayed_bot_is_retired_through_the_database_and_cleared_when_it_recovers(conn):
-    conn.execute("INSERT INTO strategies (name, file, file_hash) VALUES ('S', 'x', 'h')")
-    for i, part in enumerate(np.array_split(np.random.default_rng(1).normal(0.02, 0.03, 300), 6)):
-        conn.execute("INSERT INTO walkforward (strategy, exchange, fold_start, train_start, test_end, cache_key, ok, "
-                     "tuned_trades, tuned_expectancy, tuned_returns) VALUES ('S', 'binanceus', %s, %s, %s, 'k', true, %s, %s, %s)",
-                     (dt.date(2023, 1 + i, 1), dt.date(2022, 1, 1), dt.date(2023, 2 + i, 1), len(part), part.mean(),
-                      list(part)))
-    conn.execute("INSERT INTO bots (name, strategy, exchange) VALUES ('bot-s', 'S', 'binanceus')")
-
-    def trades(returns):
-        conn.execute("DELETE FROM bot_trades")
-        for i, r in enumerate(returns):
-            day = dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc) + dt.timedelta(hours=i)
-            conn.execute("INSERT INTO bot_trades (bot, trade_id, open_date, pair, is_open, close_date, profit_ratio, raw) "
-                         "VALUES ('bot-s', %s, %s, 'BTC/USDT', false, %s, %s, '{}')", (i, day, day, r))
-
-    def retires():
-        return conn.execute("SELECT bot FROM suggestions WHERE kind = 'retire' AND exchange <> ''").fetchall()
-
-    trades([0.02] * 150 + [-0.02] * 150)
-    assert confidence.run(conn)["decayed"] == 1 and retires() == [("bot-s",)]
-    suggest.run(conn)
-    assert retires() == [("bot-s",)]
-    trades([0.02] * 150)
-    assert confidence.run(conn)["decayed"] == 0 and retires() == []
-    gate = conn.execute("SELECT gates FROM readiness").fetchone()[0]
-    assert next(g for g in gate if g["gate"] == "not decayed")["pass"]
-
-
-def test_the_decay_retire_survives_suggest_and_goes_when_the_decay_does(conn):
-    keep = dict(kind="retire", strategy="S", exchange="binanceus", bot="b", score=None, summary="s", action="a", gates=[])
-    gone = dict(kind="retire", strategy="L", exchange="", bot="", score=None, summary="s", action="a", gates=[])
-    suggest.store(conn, [keep])
-    suggest.store(conn, [gone])
-    assert conn.execute("SELECT strategy FROM suggestions ORDER BY 1").fetchall() == [("L",), ("S",)]
-    suggest.store(conn, [])
-    assert conn.execute("SELECT strategy FROM suggestions").fetchall() == [("S",)]
-    suggest.store(conn, [], suggest.DECAY)
-    assert conn.execute("SELECT count(*) FROM suggestions").fetchone()[0] == 0
 
 
 def test_no_walkforward_is_not_ready_and_says_so():
@@ -378,10 +333,6 @@ def test_each_register_statement_adds_exactly_its_trials(conn):
         for win, days in (("90d", 90), ("365d", 365)):  # windows of one series are one trial
             conn.execute("INSERT INTO strategy_windows (strategy, exchange, win, days, trades) VALUES (%s, %s, %s, %s, 5)",
                          (s, ex, win, days))
-    for overlay in ("tight", "wide"):
-        for win, days in (("90d", 90), ("365d", 365)):
-            conn.execute("INSERT INTO overlay_windows (overlay, strategy, exchange, win, days, trades) "
-                         "VALUES (%s, 'A', 'binanceus', %s, %s, 5)", (overlay, win, days))
     tuned, other = {"roi": {"0": 0.03}}, {"roi": {"0": 0.05}}
     robust = {"_settings": {"v": 1}, "delay:1": {"ok": True}, "detail:1m": {"ok": True}}
     for month, params, rob in ((1, tuned, robust), (2, tuned, robust), (3, other, None), (4, None, None)):
@@ -394,9 +345,9 @@ def test_each_register_statement_adds_exactly_its_trials(conn):
         before = conn.execute("SELECT count(*) FROM trials").fetchone()[0]
         conn.execute(sql)
         added.append(conn.execute("SELECT count(*) FROM trials").fetchone()[0] - before)
-    # as-is per series; per overlay; per distinct tuned set; per scenario of each distinct (params, settings); load-failed
-    assert added == [3, 2, 2, 2, 1]
-    assert confidence.register(conn) == 10
+    # as-is per series; per distinct tuned set; per scenario of each distinct (params, settings); load-failed
+    assert added == [3, 2, 2, 1]
+    assert confidence.register(conn) == 8
 
 
 def test_run_stores_a_row_and_replaces_the_last(conn):
@@ -408,7 +359,7 @@ def test_run_stores_a_row_and_replaces_the_last(conn):
 
 
 def test_nothing_inside_the_lockbox_reaches_the_score(conn):
-    cfg = {**suggest.load_all(), "lockbox": {"start": dt.date(2026, 5, 1)}}
+    cfg = {**core_config.load_config(), "lockbox": {"start": dt.date(2026, 5, 1)}}
     conn.execute("INSERT INTO strategies (name, file, file_hash) VALUES ('S', 'x', 'h')")
     for start, end in ((dt.date(2026, 4, 1), dt.date(2026, 5, 1)), (dt.date(2026, 5, 1), dt.date(2026, 6, 1))):
         conn.execute("INSERT INTO walkforward (strategy, exchange, fold_start, train_start, test_end, cache_key, ok) "
@@ -448,9 +399,9 @@ def test_evidence_and_scores_are_unchanged_by_the_returns_input():
 
 def test_no_reader_takes_a_stored_fold_whose_test_month_is_in_the_lockbox(conn):
     # Rows stored before the box existed (binanceus held 36): walk-forward no longer makes them, so every reader drops them.
-    from lab.crypto import book, scorecard
+    from lab.crypto import book
 
-    cfg = {**suggest.load_all(), "lockbox": {"start": dt.date(2026, 5, 1)}}
+    cfg = {**core_config.load_config(), "lockbox": {"start": dt.date(2026, 5, 1)}}
     box = (cfg["lockbox"]["start"],)
     conn.execute("INSERT INTO strategies (name, file, file_hash) VALUES ('S', 'x', 'h')")
     for start, end in ((dt.date(2026, 4, 1), dt.date(2026, 5, 1)), (dt.date(2026, 5, 1), dt.date(2026, 6, 1))):
@@ -463,12 +414,12 @@ def test_no_reader_takes_a_stored_fold_whose_test_month_is_in_the_lockbox(conn):
     conn.execute("INSERT INTO readiness (market, strategy, venue, score, ready, passed, trades, gates) "
                  "VALUES ('crypto', 'S', 'binanceus', 50, false, 0, 1, '[]')")
     key, before = ("S", "binanceus"), dt.date(2026, 4, 1)
-    facts = confidence.load(conn, cfg)  # the score and retune both read suggest.load_facts
+    facts = confidence.load(conn, cfg)  # the score and retune reads confidence.load_facts
     assert [f["fold_start"] for f in facts["walkforward"][key]] == [before]
     assert list(facts["oos"][key].index) == [pd.Timestamp("2026-04-03")]
     assert [r[2] for r in conn.execute(book.FOLDS, box)] == [before]
-    assert conn.execute(scorecard.SPANS, box).fetchall() == [("S", "binanceus", before, dt.date(2026, 5, 1))]
-    assert [r[3] for r in conn.execute(scorecard.DAILY, box)] == [dt.date(2026, 4, 3)]
+    assert conn.execute(book.SPANS, box).fetchall() == [("S", "binanceus", before, dt.date(2026, 5, 1))]
+    assert [r[2] for r in conn.execute(book.DAILY, box)] == [dt.date(2026, 4, 3)]
 
 
 def test_missing_stale_failed_and_empty_robustness_block_readiness():

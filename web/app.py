@@ -36,11 +36,9 @@ from lab.inputs import call_rules
 from lab.inputs import calls as calls_lab
 from lab.core import db, readiness
 from lab.core import taxonomy
-from lab.crypto import diversity, suggest, universe, variations
-from lab.crypto import tiers as tiers_lab
+from lab.crypto import diversity, universe, variations
 from lab import metrics
 from lab.money import leagues as league_rows
-from lab.stages import coverage as stage_coverage
 from lab.futures import paper as futures_lab
 from lab.stocks import paper as stocks_lab
 from lab.events import paper as paper_lab, paper_venues, sweep_ages as market_sweep_ages
@@ -61,26 +59,13 @@ MARKETS = HERE.parent / "lab" / "events" / "markets.toml"
 STRATEGY_DIR = HERE.parent / "user_data" / "strategies"
 # Direct IStrategy subclasses, read from source so the toml check needs neither freqtrade nor a database.
 STRATEGY_CLASS = re.compile(r"^class (\w+)\((?:\w+, )*IStrategy\)", re.M)  # mixins first, e.g. (ExitHold, IStrategy)
-UNTAGGED = "untagged"  # on disk, no line in lab/crypto/families.toml
-GONE = "gone"  # in the results only: a deleted strategy, or the trial register's "(dropped)" hyperopts
-COVERAGE_PAGE = 50  # Strategies rows per /coverage page: one list of every strategy drew a 10,000px phone page (ui-audit T6)
-# What /coverage joins to lab/crypto/families.toml, each one row per strategy x exchange.
-COVER = {
-    "trades": "SELECT strategy, exchange, trades AS n FROM strategy_windows WHERE win = 'all'",
-    "months": "SELECT strategy, exchange, count(DISTINCT date_trunc('month', fold_start)) FILTER (WHERE ok) AS n "
-              "FROM walkforward GROUP BY strategy, exchange",
-    "trials": "SELECT strategy, exchange, count(*) AS n FROM trials GROUP BY strategy, exchange",
-    "confidence": f"SELECT strategy, exchange, passed, jsonb_array_length(gates) AS gates, ready, oos_trades FROM ({readiness.CRYPTO_ROWS}) c",
-}
-
 BOTS = """
-SELECT b.name, b.exchange, b.strategy, b.cohort, b.overlay, o.params AS overlay_params, s.ts, s.dry_run,
+SELECT b.name, b.exchange, b.strategy, b.cohort, s.ts, s.dry_run,
        s.closed_trades, s.open_trades, s.profit_closed_abs, s.profit_all_pct, s.profit_all_abs, s.winrate_pct, s.max_drawdown_pct,
        s.balance_total, s.raw->'balance'->>'stake' AS balance_currency, s.error, d.matched, d.live_entries, d.bt_entries
 FROM bots b
 LEFT JOIN LATERAL (SELECT * FROM bot_snapshots WHERE bot = b.name ORDER BY ts DESC LIMIT 1) s ON true
 LEFT JOIN drift d ON d.bot = b.name
-LEFT JOIN overlays o ON o.id = b.overlay
 """
 BOT = BOTS + "WHERE b.name = %s"
 BOTS += "ORDER BY s.profit_all_pct DESC NULLS LAST, b.name"
@@ -106,7 +91,7 @@ WHERE bot = %s AND profit_all_pct IS NOT NULL ORDER BY date_trunc('hour', ts), t
 STRATEGY_TRADES = """
 SELECT t.* FROM backtest_chunks c
 CROSS JOIN LATERAL (SELECT * FROM backtest_trades WHERE chunk_id = c.id ORDER BY close_date DESC LIMIT 100) t
-WHERE c.strategy = %s AND c.exchange = %s AND c.overlay = '' ORDER BY t.close_date DESC LIMIT 100
+WHERE c.strategy = %s AND c.exchange = %s ORDER BY t.close_date DESC LIMIT 100
 """
 COVERAGE_BY_EXCHANGE = """
 SELECT exchange, count(*) AS series, count(*) FILTER (WHERE oldest_reached) AS at_oldest,
@@ -127,14 +112,6 @@ FROM runs WHERE kind = 'analysis' ORDER BY started_at DESC NULLS LAST, id DESC
 """
 UNIVERSE = "SELECT raw->'universe' AS universe FROM runs WHERE kind = 'analysis' AND raw ? 'universe' ORDER BY started_at DESC NULLS LAST, id DESC LIMIT 1"
 WINDOWS = ["30d", "90d", "180d", "365d", "all"]
-SECTIONS = [
-    ("promote", "Promote", "Clears every gate on an exchange where the league does not run it yet."),
-    ("demote", "Demote", "A league bot whose own dry run loses, whose backtests lose confidently, or whose strategy is biased."),
-    ("retire", "Retire", "A strategy file whose results are void (lookahead bias) or that does not load, or a bot whose live trades decayed below its out-of-sample edge."),
-    ("fix", "Fix", "A strategy that runs but whose indicators may not match live: its recursive check failed or could not run."),
-    ("retune", "Retune", "Walk-forward: hyperopt's parameters beat the strategy as it is on months hyperopt never saw."),
-    ("watch", "Watch", "Lookahead-clean candidates one gate short of promotion, best Sharpe interval first."),
-]
 CONFIDENCE = f"SELECT * FROM ({readiness.CRYPTO_ROWS}) c ORDER BY ready DESC, score DESC NULLS LAST, passed DESC, strategy, exchange"
 BOOK = f"""
 SELECT c.strategy, c.exchange, c.score, c.ready, c.passed, jsonb_array_length(c.gates) AS gates, w.trades, w.fee_per_trade
@@ -145,7 +122,6 @@ WHERE c.score IS NOT NULL ORDER BY c.ready DESC, c.score DESC, c.strategy, c.exc
 MEMBERS = f"SELECT count(*) AS n FROM ({readiness.CRYPTO_ROWS}) c WHERE oos_trades >= %s"
 NEAR = f"""SELECT strategy, exchange, oos_trades, oos_expectancy FROM ({readiness.CRYPTO_ROWS}) c WHERE oos_trades > 0
 ORDER BY oos_trades DESC, strategy, exchange LIMIT 30"""
-SUGGESTIONS = "SELECT * FROM suggestions ORDER BY score DESC NULLS LAST, strategy, exchange, bot"
 MIN_TRADES = 20  # below this a window's numbers are shown but not ranked
 # Lookahead bias voids the backtest, so it ranks last. Recursive bias only warns: the flagged indicator may not feed a signal.
 BIAS = """SELECT strategy, bool_or(has_bias) FILTER (WHERE kind = 'lookahead') AS biased,
@@ -249,21 +225,6 @@ WALLETS = "SELECT DISTINCT ON (account, coin) * FROM wallet_balances ORDER BY ac
 KILL_SWITCH = """
 SELECT * FROM watch WHERE checked_at = (SELECT max(checked_at) FROM watch)
 ORDER BY stopped_at IS NULL, breached_at IS NULL, bot"""
-# Paper tiers (lab/crypto/tiers.py): each strategy x venue's current tier, and the newest moves of all of them.
-TIERS = "SELECT strategy, exchange, tier, from_tier, day, reason FROM tiers"
-TIER_MOVES = "SELECT strategy, exchange, day, from_tier, to_tier, reason FROM tier_moves ORDER BY id DESC LIMIT 20"
-# Shadow paper accounts (lab/crypto/shadow.py): winners, then the rest active, then the newest retired, best return first.
-SHADOW = """
-SELECT a.account, a.strategy, a.exchange, a.cohort, a.state, a.promoted_on, a.retired_on, a.retired_why, a.capital,
-       m.days, coalesce(m.equity, a.capital) AS equity, greatest(coalesce(m.peak, a.capital), a.capital) AS peak
-FROM shadow_accounts a LEFT JOIN LATERAL (
-    SELECT count(*) AS days, (array_agg(equity ORDER BY day DESC))[1] AS equity, max(equity) AS peak
-    FROM shadow_marks WHERE account = a.account) m ON true
-ORDER BY a.state = 'retired', a.state <> 'winning', a.retired_on DESC NULLS FIRST,
-         coalesce(m.equity, a.capital) / a.capital DESC, a.account
-LIMIT 200"""
-SHADOW_COUNTS = "SELECT cohort, state, count(*) AS n FROM shadow_accounts GROUP BY 1, 2"
-
 cfg = auth.Config()
 _pool: ConnectionPool | None = None
 _pool_lock = threading.Lock()
@@ -487,7 +448,7 @@ def logout():
 
 
 def cohorts(bots: list[dict]) -> list[dict]:
-    """One row per cohort (lab/crypto/league.py), league first then by name: its bots, the ones with a snapshot, and their
+    """One row per cohort (lab/crypto/bot.py), league first then by name: its bots, the ones with a snapshot, and their
     summed profit, balance and trades, mean profit percent, and best and worst bot. Profit percents are each bot's own
     starting balance, so the mean weighs every bot alike."""
     out: dict[str, dict] = {}
@@ -529,14 +490,11 @@ def lane_reads(bots: list[dict], paper: list[dict]) -> dict:
     return {"stale_h": STALE.total_seconds() / 3600, "bots": bots, "paper": paper, "paper_max_age_h": paper_age,
             "stocks": rows(PAPER_ACCOUNTS, ([stocks_lab.VENUE],)),
             "futures": rows(PAPER_ACCOUNTS, ([futures_lab.VENUE],)),
-            "shadow_counts": rows(SHADOW_COUNTS),
-            "shadow_newest": rows("SELECT max(day) AS day FROM shadow_marks")[0]["day"],
             "calls": rows(CALLS), "calls_cfg": calls_lab.load_config(), "venues": venue_roster.rows(rows),
             "recorder": rows(MARKET_VENUES), "recorder_ages": sweep_ages(),
             "inputs": {r["input"]: r["newest"] for r in rows(inputs_lab.NEWEST)},
             "coverage": rows(COVERAGE_BY_EXCHANGE), "runs": rows(RUNS + " LIMIT 50"),
             "confidence": rows(ready, (readiness.CRYPTO,))[0], "readiness": rows(ready, (readiness.EVENTS,))[0],
-            "suggestions": rows("SELECT kind, count(*) AS n FROM suggestions GROUP BY kind ORDER BY kind"),
             "bankroll": next(iter(rows("SELECT * FROM bankroll")), None), "watch": rows(KILL_SWITCH),
             "guard_lifted": guard_lab.GUARD_LIFTED}
 
@@ -761,8 +719,7 @@ def leagues(request: Request):
     watching = {w["bot"]: w for w in rows(KILL_SWITCH)}
     profits = {r["account"]: r["profits"] for r in rows(PAPER_PROFITS)}
     crypto = league_rows.crypto_rows(
-        rows(BOTS), watching, lambda s: f"{s}: {strategy_method(s, methods)['description']}",
-        {(t["strategy"], t["exchange"]): t for t in rows(TIERS)})
+        rows(BOTS), watching, lambda s: f"{s}: {strategy_method(s, methods)['description']}")
     accounts = paper_accounts()
     events = league_rows.event_rows(accounts, profits, paper_lab.rule_of)
     stocks = league_rows.event_rows(rows(PAPER_ACCOUNTS, ([stocks_lab.VENUE],)), profits,
@@ -771,8 +728,7 @@ def leagues(request: Request):
                                      lambda family, params: futures_lab.rule_of(params))
     return page(request, "leagues.html", glossary=glossary.load(),
                 tabs=[{"id": "crypto", "title": "Crypto", "rows": crypto, "fills": fills_today("freqtrade"),
-                       "moves": rows(TIER_MOVES),
-                       "about": "Freqtrade spot bots on live prices (lab/crypto/league.py), grouped into cohorts."},
+                       "about": "Freqtrade spot bots on live prices (lab/crypto/bot.py), grouped into cohorts."},
                       {"id": "event-contracts", "title": "Event contracts", "rows": events,
                        "fills": fills_today("paper", paper_venues()),
                        "forward": [a for a in accounts if a["drifted"] is not None],
@@ -783,7 +739,7 @@ def leagues(request: Request):
                       {"id": "futures", "title": "Futures", "rows": futures, "fills": fills_today("paper", [futures_lab.VENUE]),
                        "about": "One account per family variant, long or short on okx and kucoin perpetual swaps at the "
                                 "exchange's public ticker, funding charged while held (lab/futures/paper.py)."}],
-                hard_stop=suggest.load_all()["book"]["hard_stop"], tier_label=tiers_lab.LABELS)
+                hard_stop=core_config.load_config()["book"]["hard_stop"])
 
 
 @app.get("/live", response_class=HTMLResponse)
@@ -836,7 +792,6 @@ FROM bot_trades t WHERE t.bot = %s AND t.trade_id = %s AND t.open_date = %s"""
 # An exit's decision is keyed by its account, ticker and time: the entry's decision holds the fill key.
 STOCK_EXIT = ("SELECT * FROM decisions WHERE league = 'stocks' AND action = 'exit' AND account = %s AND instrument = %s "
               "AND decided_at = %s")
-MARKOUTS = "SELECT * FROM markouts WHERE bot = %s AND trade_id = %s AND open_date = %s ORDER BY horizon_min"
 RECONCILE = "SELECT * FROM reconcile WHERE bot = %s AND pair = %s AND live_open = %s ORDER BY n"
 
 
@@ -882,7 +837,7 @@ def trade(request: Request, source: str, fill_id: int, bot: str = ""):
             ctx |= {"order": o, "cost": cost, "if_win": o["contracts"] - cost, "if_lose": -cost}
     elif source == "freqtrade":
         key = (fill["account"], fill_id, fill["open_date"])
-        ctx |= {"bot_trade": rows(BOT_TRADE, key)[0], "markouts": rows(MARKOUTS, key),
+        ctx |= {"bot_trade": rows(BOT_TRADE, key)[0],
                 "reconcile": rows(RECONCILE, (fill["account"], fill["instrument"], fill["open_date"]))}
     elif source == "drill":
         ctx["drill"] = rows("SELECT * FROM demo_orders WHERE id = %s", (fill_id,))[0]
@@ -940,7 +895,7 @@ def strategy(request: Request, name: str, exchange: str = ""):
         r["annual"] = (1 + r["mean"]) ** 365 - 1 if r["mean"] is not None and r["mean"] > -1 else None
     return page(
         request, "strategy.html", s=found[0], exchange=exchange, exchanges=exchanges, method=strategy_method(name),
-        max_cost_sr=suggest.load_all()["promote"]["max_cost_sr"],
+        max_cost_sr=core_config.load_config()["risk"]["max_cost_sr"],
         windows=sorted(rows("SELECT * FROM strategy_windows WHERE strategy = %s AND exchange = %s", key),
                        key=lambda w: WINDOWS.index(w["win"])),
         chart=charts.line(equity_points(daily), label=f"{name} on {exchange} cumulative return", fmt="%Y-%m-%d"),
@@ -948,30 +903,23 @@ def strategy(request: Request, name: str, exchange: str = ""):
         bias=rows("SELECT * FROM bias_checks WHERE strategy = %s ORDER BY kind", (name,)),
         regimes=regimes,
         wf=[(pooled(f), f) for f in walkforward_by_pair("WHERE strategy = %s", (name,)).values()],
-        suggestions=rows("SELECT * FROM suggestions WHERE strategy = %s ORDER BY kind, exchange, bot", (name,)),
         correlations=rows("SELECT * FROM correlations WHERE strategy = %s AND exchange = %s ORDER BY abs(rho) DESC", key),
-        chunks=rows("SELECT * FROM backtest_chunks WHERE strategy = %s AND exchange = %s AND overlay = '' "
+        chunks=rows("SELECT * FROM backtest_chunks WHERE strategy = %s AND exchange = %s "
                     "ORDER BY chunk_start DESC", key),
         trades=rows(STRATEGY_TRADES, key),
         card=card(rows("SELECT * FROM strategy_windows WHERE strategy = %s AND exchange = %s AND win = %s",
                        (*key, dcfg["window"])),
                   rows(f"SELECT * FROM ({readiness.CRYPTO_ROWS}) c WHERE strategy = %s AND exchange = %s", key),
-                  rows("SELECT cell, lo FROM climate_scorecard WHERE kind = 'strategy' AND name = %s AND exchange = %s",
-                       key),
                   walkforward_by_pair("WHERE strategy = %s AND exchange = %s", key).get(key, []), dcfg["payoff_haircut"]))
 
 
-def card(window: list[dict], conf: list[dict], climates: list[dict], folds: list[dict], haircut: float) -> dict:
+def card(window: list[dict], conf: list[dict], folds: list[dict], haircut: float) -> dict:
     """Pure: the strategy card (docs/strategy-coverage.md, The strategy card) for one strategy x exchange. A field
     with no input is None, and the template says why it is missing. The payoff ratio is the average win over the
     average loss; `haircut` is the per-trade expectancy with every win cut to that share of its size."""
     w = window[0] if window else None
     win, loss, rate = (w.get("avg_win"), w.get("avg_loss"), w["winrate"]) if w else (None, None, None)
     c = conf[0] if conf else None
-    earns = {}
-    for r in climates:
-        if r["lo"] is not None and r["lo"] > 0:
-            earns[r["cell"]] = max(earns.get(r["cell"], 0.0), r["lo"])
     return {
         "window": w and w["win"], "cagr": w and w["cagr"], "sharpe_lo": w and w["sharpe_lo"], "sharpe_hi": w and w["sharpe_hi"],
         "expectancy": w and w["expectancy"], "expectancy_lo": w and w["expectancy_lo"],
@@ -982,7 +930,6 @@ def card(window: list[dict], conf: list[dict], climates: list[dict], folds: list
         if rate is not None and (win is not None or loss is not None) else None,
         "per_month": w["trades"] / w["days"] * diversity.DAYS_A_MONTH if w and w["days"] else None,
         "median_hold_hours": w and w.get("median_hold_hours"),
-        "climates": sorted(earns, key=CLIMATE_ORDER.index), "climates_tested": bool(climates),
         "oos_months": len({(f["fold_start"].year, f["fold_start"].month) for f in folds if f["ok"]}),
         "passed": c and c["passed"], "gates": c and len(c["gates"] or []), "ready": c and c["ready"],
         "missed": [g["gate"] for g in (c["gates"] or []) if not g["pass"]] if c else []}
@@ -1026,15 +973,6 @@ def walkforward(request: Request):
     return page(request, "walkforward.html", board=board, last_run=last)
 
 
-@app.get("/suggestions", response_class=HTMLResponse)
-def suggestions(request: Request):
-    user_of(request)
-    by_kind = {k: [] for k, _, _ in SECTIONS}
-    for r in rows(SUGGESTIONS):
-        by_kind.setdefault(r["kind"], []).append(r)
-    return page(request, "suggestions.html", sections=SECTIONS, by_kind=by_kind)
-
-
 def population(c: dict) -> dict:
     """How many strategies count toward the score's population, and the ones with out-of-sample trades so far."""
     return {"have": rows(MEMBERS, (c["min_member_trades"],))[0]["n"], "need": c["min_population"],
@@ -1044,7 +982,7 @@ def population(c: dict) -> dict:
 @app.get("/guide", response_class=HTMLResponse)
 def guide(request: Request):
     user_of(request)
-    c = suggest.load_all()["confidence"]
+    c = core_config.load_config()["confidence"]
     return page(request, "guide.html", need=c["min_population"], member_trades=c["min_member_trades"],
                 ready=c["ready_score"], oos=c["min_oos_trades"], glossary=glossary.load())
 
@@ -1053,30 +991,11 @@ def guide(request: Request):
 def confidence(request: Request):
     user_of(request)
     board = rows(CONFIDENCE)
-    pop = None if any(r["score"] is not None for r in board) else population(suggest.load_all()["confidence"])
+    pop = None if any(r["score"] is not None for r in board) else population(core_config.load_config()["confidence"])
     return page(request, "confidence.html", board=board, pop=pop)
 
 
-CLIMATES = "SELECT * FROM climate_scorecard ORDER BY cell, kind, name, exchange, variant"
 MIXTURES = "SELECT * FROM mixtures ORDER BY baseline DESC, lo DESC NULLS LAST, name LIMIT %s"
-CLIMATE_ORDER = [f"{t}/{v}" for t in ("up", "flat", "down") for v in ("low", "mid", "high")]
-
-
-def climate_table(scores: list[dict]) -> list[dict]:
-    """One row per climate: the BTC hold beside the strategies whose interval low end clears zero there."""
-    out = []
-    for cell in CLIMATE_ORDER:
-        mine = [r for r in scores if r["cell"] == cell]
-        if not mine:
-            continue
-        hold = next((r for r in mine if r["kind"] == "benchmark"), None)
-        strategies = [r for r in mine if r["kind"] != "benchmark"]
-        out.append({"cell": cell, "hold": hold, "tested": sum(r["lo"] is not None for r in strategies),
-                    "passing": sorted((r for r in strategies if r["lo"] is not None and r["lo"] > 0), key=lambda r: -r["lo"]),
-                    "trials": max(r["trials"] for r in mine)})
-    return out
-
-
 def survivor_venues() -> dict[str, dict]:
     """Venues of the latest analysis whose pair list is not point-in-time, so their results are an upper bound."""
     latest = rows(UNIVERSE)
@@ -1086,7 +1005,7 @@ def survivor_venues() -> dict[str, dict]:
 @app.get("/book", response_class=HTMLResponse)
 def book(request: Request):
     user_of(request)
-    cfg = suggest.load_all()
+    cfg = core_config.load_config()
     bands = {(r["strategy"], r["exchange"], r["basis"], r["horizon_months"]): {**r, "after_tax": book_lab.median_after_tax(r, cfg)}
              for r in rows("SELECT * FROM book")}
     board = rows(BOOK)
@@ -1097,83 +1016,14 @@ def book(request: Request):
     return page(request, "book.html", survivors=survivor_venues(), board=board, bands=bands, pop=None if board else population(cfg["confidence"]),
                 budget=book_lab.budget(cfg, **kelly), edge=edge,
                 hurdle=book_lab.hurdle(cfg), yield_=cfg["book"]["tbill_yield"], tax=cfg["book"]["tax_short"],
-                mixtures=rows(MIXTURES, (cfg["mixtures"]["show"] + 1,)), climates=climate_table(rows(CLIMATES)),
+                mixtures=rows(MIXTURES, (cfg["mixtures"]["show"] + 1,)),
                 vol=rows("SELECT * FROM vol_verdict ORDER BY exchange, baseline"),
                 vol_days=cfg["volatility"]["baseline_days"], vol_level=cfg["volatility"]["level"],
-                horizon=rows("SELECT * FROM horizon_verdict ORDER BY strategy, exchange, variant, plan"), trend_days=cfg["book"]["trend_days"],
+                trend_days=cfg["book"]["trend_days"],
                 benchmarks=rows("SELECT * FROM benchmarks ORDER BY end_day - start_day, name"),
                 short=cfg["book"]["horizon_months"][0], long=cfg["book"]["horizon_months"][-1],
-                stake=cfg["book"]["stages"][0]["stake"], min_days=cfg["scorecard"]["min_days"],
+                stake=cfg["book"]["stages"][0]["stake"],
                 bankroll=next(iter(rows("SELECT * FROM bankroll")), None))
-
-
-def strategy_classes() -> set[str]:
-    """Every strategy class under user_data/strategies, subfolders included."""
-    return {name for p in STRATEGY_DIR.rglob("*.py") for name in STRATEGY_CLASS.findall(p.read_text(encoding="utf-8"))}
-
-
-def coverage_board(tags: dict, families: list[str], on_disk: set[str], found: dict[str, list[dict]]) -> dict:
-    """The family x exchange matrix and one row per strategy, from lab/crypto/families.toml and the COVER results.
-
-    A strategy on disk but not in the toml is untagged, so drift shows; one only in the results is gone."""
-    cells: dict[str, dict[str, dict]] = {}
-    for kind, rs in found.items():
-        for r in rs:
-            cells.setdefault(r["strategy"], {}).setdefault(r["exchange"], {})[kind] = r if kind == "confidence" else r["n"]
-    exchanges = sorted({e for by in cells.values() for e in by if e})
-    family_of = {n: tags[n]["family"] if n in tags else UNTAGGED if n in on_disk else GONE
-                 for n in set(tags) | on_disk | set(cells)}
-    order = families + [f for f in (UNTAGGED, GONE) if f in family_of.values()]
-    strategies = []
-    for name in sorted(family_of, key=lambda n: (order.index(family_of[n]), n.casefold())):
-        mine = cells.get(name, {})
-        conf = [c["confidence"] for c in mine.values() if "confidence" in c]
-        strategies.append({
-            "inputs": [], "note": None, **tags.get(name, {}), "name": name, "family": family_of[name], "on_disk": name in on_disk, "cells": mine,
-            "venues": sorted(e for e, c in mine.items() if "trades" in c),
-            **{k: sum(c.get(k, 0) for c in mine.values()) for k in ("trades", "months", "trials")},
-            "best": max(conf, key=lambda c: (c["ready"], c["passed"]), default=None),
-            "oos_trades": sum(c["oos_trades"] for c in conf)})
-    def cell(members: list[dict], col: str | None) -> dict:
-        """None is every venue together, so a trial with no venue (a load failure) counts only there."""
-        picked = [c for s in members for e, c in s["cells"].items() if col is None or e == col]
-        return {"tested": sum(bool(s["venues"]) if col is None else col in s["venues"] for s in members),
-                **{k: sum(c.get(k, 0) for c in picked) for k in ("months", "trials")}}
-
-    by_family = {f: [s for s in strategies if s["family"] == f] for f in order}
-    matrix = [{"family": f, "n": len(ms), "cells": [cell(ms, col) for col in exchanges + [None]]} for f, ms in by_family.items()]
-    return {"matrix": matrix, "strategies": strategies, "exchanges": exchanges}
-
-
-@app.get("/coverage", response_class=HTMLResponse)
-def coverage(request: Request, signal_source: str = "", page_no: int = Query(1, alias="page")):
-    user_of(request)
-    toml = taxonomy.load(FAMILIES)
-    if signal_source and signal_source not in toml["signal_sources"]:
-        raise HTTPException(404, "Unknown signal source")
-    tags = {n: {**t, **toml["family_categories"][t["family"]]} for n, t in toml["strategies"].items()}
-    board = coverage_board(tags, list(toml["families"]), strategy_classes(),
-                           {kind: rows(sql) for kind, sql in COVER.items()})
-    if signal_source:
-        board["strategies"] = [s for s in board["strategies"] if s.get("signal_source") == signal_source]
-        board["matrix"] = [f for f in board["matrix"]
-                           if f["family"] in toml["family_categories"]
-                           and toml["family_categories"][f["family"]]["signal_source"] == signal_source]
-    pages = max(1, -(-len(board["strategies"]) // COVERAGE_PAGE))
-    if not 1 <= page_no <= pages:
-        raise HTTPException(404, f"No page {page_no}: the Strategies table has {pages}")
-    board["strategies"] = board["strategies"][(page_no - 1) * COVERAGE_PAGE:page_no * COVERAGE_PAGE]
-    dcfg = diversity.config()
-    family = {n: t["family"] for n, t in toml["strategies"].items()}
-    found = rows(diversity.ROWS, (dcfg["window"], dcfg["min_trades"]))
-    if signal_source:
-        found = [r for r in found if tags.get(r["strategy"], {}).get("signal_source") == signal_source]
-    clusters = [] if signal_source else diversity.cluster_table(rows("SELECT * FROM residual_clusters"), rows("SELECT * FROM residual_venues"),
-                                       family, {(r["strategy"], r["exchange"]): r["sharpe_lo"] for r in found})
-    archive = diversity.build(found, rows(diversity.CLIMATE_ROWS), family, dcfg)
-    return page(request, "coverage.html", signal_source=signal_source, page_no=page_no, pages=pages, stage_matrix=stage_coverage.matrix(count=lambda t, k: rows(stage_coverage.EVIDENCE[t], (k,))[0]["n"]), signal_sources=toml["signal_sources"],
-                family_categories=toml["family_categories"], untagged=UNTAGGED, **board, archive=archive, clusters=clusters, families={
-        **toml["families"], UNTAGGED: "On disk, no line in lab/crypto/families.toml.", GONE: "In the results only, not on disk."})
 
 
 @app.get("/runs", response_class=HTMLResponse)
@@ -1188,7 +1038,7 @@ def run(request: Request, run_id: int):
     found = [r for r in rows(RUNS) if r["id"] == run_id]
     if not found:
         raise HTTPException(404, f"No run {run_id}")
-    failed = rows("SELECT strategy, exchange, overlay, chunk_start, attempts, error FROM backtest_chunks "
+    failed = rows("SELECT strategy, exchange, chunk_start, attempts, error FROM backtest_chunks "
                   "WHERE run_id = %s AND NOT ok ORDER BY strategy, exchange, chunk_start", (run_id,))
     return page(request, "run.html", run=found[0], failed=failed)
 
@@ -1260,13 +1110,8 @@ def accounts(request: Request):
     research = {"user": user, "accounts": refs,
                 "strategies": [{"name": name, **strategy_method(name, methods), "venues": venues}
                                for name, venues in catalog.items()]}
-    counts = {(r["cohort"], r["state"]): r["n"] for r in rows(SHADOW_COUNTS)}
-    shadow = {"rows": rows(SHADOW), "active": {c: counts.get((c, "trial"), 0) + counts.get((c, "winning"), 0)
-                                               for c in ("short", "long")},
-              "winning": sum(n for (_, s), n in counts.items() if s == "winning"),
-              "retired": sum(n for (_, s), n in counts.items() if s == "retired")}
     return page(request, "accounts.html", guard_lifted=guard_lab.GUARD_LIFTED, brokers=brokers, wallets=wallets,
-                watch=rows(KILL_SWITCH), bots=bots, paper_accounts=paper, research=research, shadow=shadow,
+                watch=rows(KILL_SWITCH), bots=bots, paper_accounts=paper, research=research,
                 venues=venue_roster.rows(rows), stale_before=dt.datetime.now(dt.timezone.utc) - STALE)
 
 

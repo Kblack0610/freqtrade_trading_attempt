@@ -3,12 +3,12 @@
 
 Runs apart from the 5-minute ingest so a loss or a dead bot shows in minutes. Equity is the bot's
 starting capital plus /profit's profit_all_coin, which values open trades at the current rate; its
-/balance wallet refreshes at most hourly. A bot is breached once equity falls suggest.toml [watcher] day_loss of
+/balance wallet refreshes at most hourly. A bot is breached once equity falls gates.toml [watcher] day_loss of
 capital below the day's first reading, and stays breached until the next UTC day.
 
 Stage 0 of the money plan: one bot's day-loss breach only raises an alert, through the exporter. Two things do stop
 one. The bankroll: every money (not dry-run) account in every lane, a Freqtrade bot or a lane account with
-paper_accounts.money set, sums into one row of `bankroll`. suggest.toml [bankroll] bounds it: summed capital over the
+paper_accounts.money set, sums into one row of `bankroll`. gates.toml [bankroll] bounds it: summed capital over the
 ceiling, a summed-profit fall of day_stop dollars since the UTC day's first pass, a fall of [book] hard_stop of the
 ceiling below the summed profit's peak, or a money account unread past blind_after_seconds (it fails closed). Past any
 of these, every money account's entries stop and stay stopped until a human clears it: a bot gets /stopentry and its

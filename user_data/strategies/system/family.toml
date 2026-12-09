@@ -1,7 +1,7 @@
 # The system: Carver's Systematic Trading (2015), the staunch systems trader of Ch15, long only on spot (docs/systematic-trading.md).
 # One strategy per venue bot. Per pair: EWMAC 16:64, 32:128 and 64:256 (Table 49 scalars, lab/forecasts.py), each capped at 20,
 # weighted and times the FDM, capped at 20; position = combined / 10 x volatility scalar x instrument weight x IDM against
-# the book's one volatility target (lab/crypto/suggest.toml [risk]) on current capital, floored at 0; traded only past
+# the book's one volatility target (lab/core/gates.toml [risk]) on current capital, floored at 0; traded only past
 # the 10% position-inertia buffer. Every number here is set once and never re-fit (Epilogue; Ch4 Table 12 col C: no
 # Sharpe-based weights under 10 years of data). lab/families/generate.py writes SystemD.py and config.json from this file:
 # edit here, then rerun it.
@@ -52,7 +52,7 @@ max_open_trades = 10
 dry_run_wallet = 10000
 
 [walkforward]
-# Ch3, App A: fit on an expanding window. The system is pre-registered (lab/crypto/suggest.toml), so nothing is tuned;
+# Ch3, App A: fit on an expanding window. The system is pre-registered (lab/core/gates.toml), so nothing is tuned;
 # each fold's in-sample span runs from the venue's first candle.
 window = "expanding"
 

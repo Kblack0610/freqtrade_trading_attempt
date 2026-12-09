@@ -4,7 +4,7 @@
 python lab/futures/research/carry.py <userdir>, inside the image with DATABASE_URL set. Research only: nothing here trades.
 Funding comes from funding_rates (lab/futures/funding.py), kucoin's series, the only one that starts before the lockbox
 (okx's starts 2026-08-03). Spot candles are kucoin's daily candles, downloaded into the userdir once. The window
-runs from the first funding day to the lockbox start in lab/crypto/suggest.toml, so the lockbox months stay unseen.
+runs from the first funding day to the lockbox start in lab/core/gates.toml, so the lockbox months stay unseen.
 Every rule measured here is a row in the trial register (migration 059). See docs/carry.md.
 
 Timing: a settlement counts on the UTC day it settles, a day's spot return is that day's close over the last, and

@@ -43,31 +43,29 @@ def trade_rows(rows) -> list[tuple]:
 
 
 def chunk_sample(conn, rng: random.Random, n: int, ft_version: str, today: dt.date | None = None) -> list[dict]:
-    """Up to n stored, ok chunks, as-is or under a setup overlay, whose cache key their inputs still give."""
+    """Up to n stored, ok chunks whose cache key their inputs still give."""
     today = today or dt.datetime.now(dt.timezone.utc).date()
     rows = conn.execute("""
         SELECT c.id, c.strategy, c.exchange, c.chunk_start, c.chunk_end, c.cache_key, c.final_balance,
-               s.name, s.file, s.file_hash, s.timeframe, c.overlay, o.params
-        FROM backtest_chunks c JOIN strategies s ON s.name = c.strategy LEFT JOIN overlays o ON o.id = c.overlay
+               s.name, s.file, s.file_hash, s.timeframe
+        FROM backtest_chunks c JOIN strategies s ON s.name = c.strategy
         WHERE c.ok AND s.load_error IS NULL ORDER BY c.id""").fetchall()
     rng.shuffle(rows)
     digests: dict[tuple[str, str], dict] = {}
     out = []
-    for cid, strategy, ex, start, end, key, final, name, file, file_hash, tf, oid, overlay in rows:
+    for cid, strategy, ex, start, end, key, final, name, file, file_hash, tf in rows:
         if len(out) >= n:
             break
         try:
             analyze.dropped_pairs(ex)
         except analyze.MarketsUnavailable:  # its key cannot be told, so it cannot be sampled
             continue
-        tf = analyze.chunk_timeframe(tf, overlay)
         if (ex, tf) not in digests:
             digests[ex, tf] = analyze.candle_digests(ex, tf, "chunk", today)
-        cfg = analyze.overlay_config(ex, overlay)
         candles = digests[ex, tf].get(analyze.digest_key(start, today), "")
-        if analyze.chunk_key(file_hash, ex, start, end, ft_version, candles, cfg) == key:
+        if analyze.chunk_key(file_hash, ex, start, end, ft_version, candles) == key:
             out.append({"id": cid, "strategy": strategy, "exchange": ex, "start": start, "end": end,
-                        "final_balance": final, "overlay": oid, "config": cfg})
+                        "final_balance": final})
     return out
 
 
@@ -111,7 +109,7 @@ def fold_result(params, is_trades, base_trades, base_returns, tuned_trades, tune
 
 
 def check_chunk(conn, runner, c: dict) -> dict:
-    res = runner.backtest(c["strategy"], c["exchange"], c["start"], c["end"], c.get("config"))
+    res = runner.backtest(c["strategy"], c["exchange"], c["start"], c["end"])
     if not res["ok"]:
         return {"failed": res.get("error") or "failed"}
     stored = trade_rows(conn.execute(f"SELECT {', '.join(analyze.TRADE_COLS)} FROM backtest_trades WHERE chunk_id = %s",
@@ -152,7 +150,7 @@ def main(chunk_runner=None, fold_runner=None, rng: random.Random | None = None) 
         try:
             chunks = chunk_sample(conn, rng, CHUNKS, chunk_runner.version())
             folds = fold_sample(conn, rng, FOLDS, fold_runner.version())
-            tasks = [("chunk", f"{c['strategy']} {c['exchange']}{' ' + c['overlay'] if c['overlay'] else ''} {c['start']}..{c['end']}", lambda c=c: check_chunk(conn, chunk_runner, c))
+            tasks = [("chunk", f"{c['strategy']} {c['exchange']} {c['start']}..{c['end']}", lambda c=c: check_chunk(conn, chunk_runner, c))
                      for c in chunks]
             tasks += [("fold", f"{f['strategy']} {f['exchange']} {f['fold'][1]:%Y-%m}", lambda f=f: check_fold(fold_runner, f))
                       for f in folds]

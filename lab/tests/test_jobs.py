@@ -81,7 +81,7 @@ def test_a_one_step_job_is_execd(steps_ran):
     calls, _ = steps_ran
     with pytest.raises(Exec):
         jobs_main.run("league", JOBS)
-    assert calls == [("exec", "lab.crypto.league")]
+    assert calls == [("exec", "lab.crypto.bot run")]
 
 
 def test_stop_on_failure_skips_the_rest(steps_ran):

@@ -15,9 +15,8 @@ USER_DATA = Path(os.environ.get("FT_USER_DATA", "/repo/user_data"))
 ROSTER = Path(os.environ.get("LEAGUE_ROSTER", "/etc/freqtrade-league/roster.tsv"))
 API_PORT = 8080  # a freqtrade bot's REST API
 SHARD = int(os.environ.get("JOB_COMPLETION_INDEX", "0"))  # this pod's index in an indexed Job
-TRAIN_DAYS = int(os.environ.get("WF_TRAIN_DAYS", "180"))  # the walk-forward's train window, which calibration reads too
+TRAIN_DAYS = int(os.environ.get("WF_TRAIN_DAYS", "180"))  # the walk-forward train window
 
-BASE = "base"  # the roster's word for no overlay
 QUOTE = "USDT"
 SOURCE = "paper"  # the fills view's source: one paper ledger
 CCXT_ID = {"okx": "okx", "kucoin": "kucoinfutures"}  # a futures venue's ccxt exchange id

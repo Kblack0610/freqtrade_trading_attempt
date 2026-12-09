@@ -3,7 +3,7 @@
 import pytest
 
 from lab.money import guard
-from lab.crypto import league
+from lab.crypto import bot
 from lab.market import Position
 from lab.stages import live
 
@@ -87,7 +87,7 @@ def test_the_league_names_the_guard_when_it_refuses(tmp_path, capsys):
     over = tmp_path / "overlay.json"
     over.write_text('{"dry_run": false}')
     with pytest.raises(SystemExit):
-        league.guard([league.USER_DATA / "config.base.json", league.USER_DATA / "exchanges" / "kraken.json", over])
+        bot.guard([bot.USER_DATA / "config.base.json", bot.USER_DATA / "exchanges" / "kraken.json", over])
     err = capsys.readouterr().err
     assert "dry_run is not true" in err and "no-real-money guard is on" in err and "not at ready" not in err
 
@@ -101,8 +101,8 @@ def test_the_league_refuses_whatever_the_guard_says(tmp_path, monkeypatch, capsy
     over = tmp_path / "overlay.json"
     over.write_text('{"dry_run": false, "stake_amount": 10, "max_open_trades": 1}')
     with pytest.raises(SystemExit):
-        league.guard([league.USER_DATA / "config.base.json", league.USER_DATA / "exchanges" / "kraken.json", over])
-    assert capsys.readouterr().err.strip() == "league: refusing to start: dry_run is not true"
+        bot.guard([bot.USER_DATA / "config.base.json", bot.USER_DATA / "exchanges" / "kraken.json", over])
+    assert capsys.readouterr().err.strip() == "bot: refusing to start: dry_run is not true"
 
 
 def test_the_league_refuses_when_the_guard_cannot_be_read(tmp_path, monkeypatch, capsys):
@@ -110,7 +110,7 @@ def test_the_league_refuses_when_the_guard_cannot_be_read(tmp_path, monkeypatch,
     over = tmp_path / "overlay.json"
     over.write_text('{"dry_run": false}')
     with pytest.raises(SystemExit) as e:
-        league.guard([league.USER_DATA / "config.base.json", league.USER_DATA / "exchanges" / "kraken.json", over])
+        bot.guard([bot.USER_DATA / "config.base.json", bot.USER_DATA / "exchanges" / "kraken.json", over])
     err = capsys.readouterr().err
     assert e.value.code == 2 and "dry_run is not true" in err and "the guard could not read" in err
 

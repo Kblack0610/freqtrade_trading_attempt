@@ -14,7 +14,6 @@ TABS = (
         ("Leagues", "/leagues", ()),
         ("Book", "/book", ()),
         ("Accounts", "/accounts", ()),
-        ("Suggestions", "/suggestions", ()),
     )),
     ("Evidence", (
         ("Strategies", "/strategies", ()),
@@ -23,7 +22,6 @@ TABS = (
         ("Calendar", "/calendar", ()),
         ("Confidence", "/confidence", ()),
         ("Calls", "/calls", ()),
-        ("Coverage", "/coverage", ()),
         ("Avenues", "/avenues", ()),
     )),
     ("Pipeline", (
