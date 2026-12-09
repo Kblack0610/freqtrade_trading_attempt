@@ -263,6 +263,17 @@ ORDER BY a.state = 'retired', a.state <> 'winning', a.retired_on DESC NULLS FIRS
          coalesce(m.equity, a.capital) / a.capital DESC, a.account
 LIMIT 200"""
 SHADOW_COUNTS = "SELECT cohort, state, count(*) AS n FROM shadow_accounts GROUP BY 1, 2"
+# One UTC day of the shadow race: every account marked that day, its trades from strategy_daily (overlay_daily for an overlay series).
+RACE = """
+SELECT a.account, a.strategy, a.exchange, a.overlay, a.cohort, a.state, a.promoted_on, a.retired_on, a.capital,
+       m.ret, m.equity, coalesce(t.trades, 0) AS trades
+FROM shadow_marks m JOIN shadow_accounts a USING (account)
+LEFT JOIN (SELECT strategy, exchange, '' AS overlay, day, trades FROM strategy_daily
+           UNION ALL SELECT strategy, exchange, overlay, day, trades FROM overlay_daily) t
+  ON t.strategy = a.strategy AND t.exchange = a.exchange AND t.overlay = a.overlay AND t.day = m.day
+WHERE m.day = %s
+ORDER BY a.cohort DESC, m.equity / a.capital DESC, a.account"""
+RACE_SPAN = "SELECT min(day) AS first, max(day) AS last FROM shadow_marks"
 
 cfg = auth.Config()
 _pool: ConnectionPool | None = None
@@ -630,6 +641,22 @@ def today(request: Request, day: str = ""):
                 orders=t["orders"], fills=t["fills"], markets=t["markets"], venues=t["venues"],
                 best=rows(TODAY_BEST.format(order="DESC"), (list(history.DRY_SOURCES), a, b)),
                 worst=rows(TODAY_BEST.format(order="ASC"), (list(history.DRY_SOURCES), a, b)))
+
+
+@app.get("/race", response_class=HTMLResponse)
+def race(request: Request, day: str = ""):
+    """The shadow race of one UTC day (default: the newest marked day): every candidate's trades, return and equity, best first per cohort."""
+    user_of(request)
+    span = rows(RACE_SPAN)[0]
+    d = parse_day(day, "day") if day else span["last"] or dt.datetime.now(dt.timezone.utc).date()
+    counts = {(r["cohort"], r["state"]): r["n"] for r in rows(SHADOW_COUNTS)}
+    found = rows(RACE, (d,))
+    cohorts = [{"name": c, "rows": [r for r in found if r["cohort"] == c],
+                "winning": counts.get((c, "winning"), 0),
+                "active": counts.get((c, "trial"), 0) + counts.get((c, "winning"), 0)} for c in ("short", "long")]
+    return page(request, "race.html", day=d, cohorts=cohorts, total=len(found),
+                prev=d - dt.timedelta(days=1) if span["first"] and d > span["first"] else None,
+                next=d + dt.timedelta(days=1) if span["last"] and d < span["last"] else None)
 
 
 # /history: the ledger over any UTC date range, grouped by time or category, every number from web/history.py.

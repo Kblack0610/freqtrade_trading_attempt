@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Race{% endblock %}
+{% block body %}
+{% from "_head.html" import page_head %}
+{% set act %}<span class="muted">{{ day.isoformat() }} (UTC)</span>{% if prev %} <a href="/race?day={{ prev.isoformat() }}">Previous day</a>{% endif %}{% if next %} <a href="/race?day={{ next.isoformat() }}">Next day</a>{% endif %}{% endset %}
+{{ page_head("Race", act) }}
+<p class="muted">Every replay account marked on this day, best return first within its hold cohort (<code>lab/crypto/shadow.py</code>). State is the account's state now. Trades are that day's backtest trades of its series. The rules and the totals are on <a href="/accounts#shadow">Accounts</a>.</p>
+{% for c in cohorts %}
+<h2 class="sec">{{ c.name | capitalize }} hold</h2>
+<p>Active {{ c.active }}, winning {{ c.winning }}. Marked on this day: {{ c.rows | length }}.</p>
+{% if c.rows %}
+<div class="scroll"><table><thead><tr><th class="n">Rank</th><th>Account</th><th>State</th><th class="n">Trades</th><th class="n">Day return</th><th class="n">Equity</th><th class="n">Total return</th><th>Promoted</th></tr></thead><tbody>
+{% for a in c.rows %}
+<tr><td class="n">{{ loop.index }}</td><td><a href="/strategies/{{ a.strategy | urlencode }}?exchange={{ a.exchange | urlencode }}">{{ a.account }}</a></td><td>{% if a.state == "winning" %}<span class="pill ok">Winning</span>{% elif a.state == "retired" %}<span class="pill">Retired{% if a.retired_on %} {{ a.retired_on }}{% endif %}</span>{% else %}<span class="pill">Trial</span>{% endif %}</td><td class="n">{{ a.trades | num(0) }}</td><td class="n {{ a.ret | tone }}">{{ a.ret | pct(1) }}</td><td class="n">{{ a.equity | num(2) }}</td><td class="n {{ (a.equity - a.capital) | tone }}">{{ "%+.1f%%" | format((a.equity / a.capital - 1) * 100) }}</td><td>{{ a.promoted_on }}</td></tr>
+{% endfor %}
+</tbody></table></div>
+{% else %}<p class="muted">No {{ c.name }} account was marked on this day.</p>{% endif %}
+{% endfor %}
+{% endblock %}
