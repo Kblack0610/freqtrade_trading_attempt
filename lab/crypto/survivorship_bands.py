@@ -35,8 +35,8 @@ import numpy as np
 import pandas as pd
 
 from lab.crypto import backfill, survivorship
+from lab.crypto.listings import VENUE  # the one venue with a point-in-time universe
 
-VENUE = "binanceus"
 VOLUME_EDGES = (10_000.0, 100_000.0, 1_000_000.0)  # median daily quote volume, USDT
 SPREAD_EDGES = (0.003, 0.006, 0.012)  # the spread estimate, a share of price
 FILLABLE = {"volume": 100_000.0, "spread": 0.006}  # at least this volume, under this spread, not delisting
@@ -245,7 +245,7 @@ def markdown(res: dict) -> str:
     return "\n".join(lines)
 
 
-def run_cli(argv: list[str] | None = None) -> int:
+def report_cli(argv: list[str] | None = None) -> int:
     from lab.core.db import connect
 
     ap = argparse.ArgumentParser(description=__doc__.band_gaps("\n\n")[0])
@@ -264,4 +264,4 @@ def run_cli(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(run_cli())
+    sys.exit(report_cli())
