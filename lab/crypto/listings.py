@@ -128,7 +128,7 @@ def backfill_universe(conn, found: dict[str, tuple[dt.datetime, dt.datetime]], t
     served = set(backfill.Cli().timeframes(VENUE))
     dh = backfill.handler(VENUE)
     backfill.datadir(VENUE).mkdir(parents=True, exist_ok=True)
-    ok, rows, left = True, [], 0
+    ok, rows, first_fill_left, tail_left = True, [], 0, 0
     for pair in sorted(status.keys() & found.keys()):
         first, last = found[pair]
         for tf, start in series(status[pair], first, last, timeframes):
@@ -136,11 +136,15 @@ def backfill_universe(conn, found: dict[str, tuple[dt.datetime, dt.datetime]], t
                 continue
             step = dt.timedelta(seconds=timeframe_to_seconds(tf))
             have = backfill.scan(backfill.series_file(VENUE, pair, tf), tf)
+            filled = have["first_ts"] is not None and have["first_ts"] <= start + step
             if not have["last_ts"] or have["last_ts"] < last - step:
                 if stop_at is not None and time.monotonic() >= stop_at:
-                    left += 1
+                    if filled:
+                        tail_left += 1
+                    else:
+                        first_fill_left += 1
                     continue
-                since = have["last_ts"] if have["first_ts"] and have["first_ts"] <= start + step else start
+                since = have["last_ts"] if filled else start
                 try:
                     new = fetch(pair.replace("/", ""), tf, since, last)
                 except Exception as e:
@@ -155,7 +159,8 @@ def backfill_universe(conn, found: dict[str, tuple[dt.datetime, dt.datetime]], t
             rows.append(r | {"exchange": VENUE, "pair": pair, "timeframe": tf, "oldest_reached": r["first_ts"] <= first + step})
     if rows:
         conn.cursor().executemany(backfill.UPSERT, rows)
-    print(f"listings: {VENUE}: {len(rows)} universe series, {left} left for the next run, ok={ok}", flush=True)
+    print(f"listings: {VENUE}: {len(rows)} universe series, {first_fill_left} first-fill left, "
+          f"{tail_left} tail left for the next run, ok={ok}", flush=True)
     return ok
 
 

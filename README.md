@@ -146,6 +146,8 @@ Analysis knobs (env): `ANALYZE_EXCHANGES` (`binanceus coinbase`), `ANALYZE_STRAT
 
 Backfill knobs (env): `BACKFILL_EXCHANGES` (`binanceus coinbase kraken`), `TIMEFRAMES` (`1m 5m 15m 30m 1h 4h 1d`, each capped at what the exchange offers), `FORWARD_EXCHANGES` (`kraken`), `PREPEND_FROM` (`20150101`), `PREPEND_FLOORS` (`1m=20240101`: space-separated `<timeframe>=<date>` pairs, the oldest candle a timeframe is prepended to), `HALT_DAYS` (`7`: a run of flat, zero-volume candles at least this long is a suspended market the exchange padded, and is dropped), `LAB_RESULTS` (`/lab`). For a quick local run, add `-e TIMEFRAMES='4h 1d' -v "$HOME/.cache/trader-lab:/lab"` to the test container and run `python lab/crypto/backfill.py`.
 
+The listings summary splits work deferred by `UNIVERSE_BUDGET_S` into `first-fill left` (files that have not reached the requested start) and `tail left` (files that reach the start but need newer candles). `0 first-fill left` with a positive `tail left` means the initial fill is done for the deferred series; tail refreshes remain for the next run. Check `ok` for fetch failures separately.
+
 ## CI
 
 `.github/workflows/image.yml` runs on every pull request and on each push to master. `secrets` runs gitleaks v8.28.0 over the commits the PR or push adds and fails on any finding. It does not scan all history: one full scan on 2026-11-06 found 801 hits in 94 commits, all freqtrade API JWTs in logs committed in 2023-2025 and an old `jwt_secret_key` and `ws_token` in old config files, none of them still in HEAD. To repeat that scan:
