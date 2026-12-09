@@ -33,11 +33,24 @@ def test_daily_returns_of_no_trades_are_zeros():
     assert d["ret"].tolist() == [0.0, 0.0, 0.0]
 
 
-def test_max_drawdown_and_sharpe():
+def test_max_drawdown():
     assert math.isclose(metrics.max_drawdown(np.array([0.1, -0.5, 0.2])), 0.5)
     assert metrics.max_drawdown(np.array([0.01, 0.02])) == 0.0
-    assert metrics.sharpe(np.zeros(10)) is None
-    assert metrics.sharpe(np.array([0.01, 0.03])) > 0
+
+
+@pytest.mark.parametrize("returns, expected", [
+    ([0.01, 0.03], math.sqrt(730)),
+    ([-0.01, -0.03], -math.sqrt(730)),
+    ([-0.01, 0.01], 0.0),
+    ([0.0, 0.01, 0.02], math.sqrt(365)),
+])
+def test_sharpe_from_known_daily_returns(returns, expected):
+    assert metrics.sharpe(np.array(returns)) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("returns", [[], [0.01], [0.01, 0.01], [0.0, 0.0]])
+def test_sharpe_is_unavailable_without_sample_variance(returns):
+    assert metrics.sharpe(np.array(returns)) is None
 
 
 def test_exposure_merges_overlapping_trades():

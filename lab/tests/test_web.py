@@ -226,6 +226,23 @@ def test_every_page_renders_with_data(conn, signed_in):
     assert client.get("/strategies?win=7d").status_code == 404
 
 
+def test_each_strategy_displays_its_sharpe(conn, signed_in):
+    seed(conn)
+    conn.execute("UPDATE strategy_windows SET sharpe = -0.75 WHERE strategy = 'Planted'")
+    _, client = signed_in
+    response = client.get("/strategies")
+    assert response.status_code == 200
+    assert "Sharpe (90% CI)" in response.text
+    rows = re.findall(r"<tr[^>]*>(.*?)</tr>", response.text, re.S)
+    for name, value in (("Strategy001", "1.10"), ("Planted", "-0.75")):
+        row = next(row for row in rows if f"/strategies/{name}?" in row)
+        assert f'<td class="n">{value} <span class="muted">(' in row
+        detail = client.get(f"/strategies/{name}?exchange=binanceus")
+        assert detail.status_code == 200
+        assert "Sharpe (90% CI)" in detail.text
+        assert f'<td class="n">{value} <span class="muted">(' in detail.text
+
+
 def test_a_biased_strategy_ranks_last_however_good_it_looks(conn, signed_in):
     seed(conn)
     text = signed_in[1].get("/strategies").text
