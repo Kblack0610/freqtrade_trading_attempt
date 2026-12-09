@@ -4,7 +4,7 @@
 {% from "_head.html" import page_head %}
 {% set act %}<span class="muted">{{ start.isoformat() }} to {{ end.isoformat() }} (UTC)</span>{% if prev_link %} <a href="{{ prev_link }}">Previous period</a>{% endif %}{% if next_link %} <a href="{{ next_link }}">Next period</a>{% endif %}{% endset %}
 {{ page_head("History", act) }}
-<p class="muted">Every dry run over a range of UTC days, from the same ledger as <a href="/today">Today</a>. Orders and fills count on the day they were sent, P&amp;L, closed and win rate on the day a fill closed, so a fill opened before the range can add P&amp;L and no fill. Markets count once over the range. Weeks start Monday.</p>
+<p class="muted">Every dry run over a range of UTC days, from the same ledger as <a href="/today">Today</a>. Orders and fills count on the day they were sent, P&amp;L, closed and win rate on the day a fill closed, so a fill opened before the range can add P&amp;L and no fill. Markets count once over the range. Weeks start Monday. Best fill is the closed fill with the best return in the bucket. <a href="/calendar">Calendar</a> shows backtested returns, a different fact.</p>
 <nav class="tabs" aria-label="Range presets">{% for label, href in presets %}<a href="{{ href }}">{{ label }}</a>{% endfor %}</nav>
 <form method="get" class="history-form">
   <label>From <input type="date" name="from" value="{{ start.isoformat() }}"></label>
@@ -32,13 +32,14 @@
 {% if table %}
 <div class="scroll">
 <table>
-  <thead><tr><th>{{ by_options[by] }}</th><th class="n">Orders</th><th class="n">Fills</th><th class="n">Markets</th><th class="n">Closed</th><th class="n">P&amp;L</th><th class="n">Win rate</th><th class="n">Return</th></tr></thead>
+  <thead><tr><th>{{ by_options[by] }}</th><th class="n">Orders</th><th class="n">Fills</th><th class="n">Markets</th><th class="n">Closed</th><th class="n">P&amp;L</th><th class="n">Win rate</th><th class="n">Return</th><th>Best fill</th></tr></thead>
   <tbody>
   {% for r in table %}
   {% set k = r[by] %}
   <tr><td><a href="{{ r.link }}">{% if k is none %}freqtrade bots{% elif by in ("day", "week", "month") %}{{ k.strftime("%Y-%m" if by == "month" else "%Y-%m-%d") }}{% else %}{{ k }}{% endif %}</a></td>
     <td class="n">{{ r.orders | num(0) }}</td><td class="n">{{ r.fills | num(0) }}</td><td class="n">{{ r.markets | num(0) }}</td><td class="n">{{ r.closed | num(0) }}</td>
-    <td class="n {{ r.pnl | tone }}">{{ r.pnl | num(2) }}</td><td class="n">{{ r.win_rate | pct(1) }}</td><td class="n {{ r.ret | tone }}">{{ r.ret | pct(1) }}</td></tr>
+    <td class="n {{ r.pnl | tone }}">{{ r.pnl | num(2) }}</td><td class="n">{{ r.win_rate | pct(1) }}</td><td class="n {{ r.ret | tone }}">{{ r.ret | pct(1) }}</td>
+    <td>{% if r.best %}<a href="/trades/{{ r.best.fill_source }}/{{ r.best.fill_id }}{% if r.best.fill_source == 'freqtrade' %}?bot={{ r.best.fill_account | urlencode }}{% endif %}">{{ r.best.title or r.best.instrument }}</a> <span class="{{ r.best.profit_ratio | tone }}">{{ r.best.profit_ratio | pct(1) }}</span>{% else %}-{% endif %}</td></tr>
   {% endfor %}
   </tbody>
 </table>
