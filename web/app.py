@@ -1285,8 +1285,8 @@ def calendar(request: Request, exchange: str = "", month: str = ""):
     """One venue's month, a row per day: the climate label, the system's return, each variation's, and the system's
     running total. A view only: Ch3 Table 5 says weights never follow who won a week (docs/systematic-trading.md)."""
     user_of(request)
-    fam = variations.family()
-    system, labels = variations.system(fam), variations.labels(fam)
+    fam = variations.system_family()
+    system, labels = variations.system(fam), variations.variation_labels(fam)
     venues = {r["exchange"]: r for r in rows(CALENDAR_VENUES, (system,))}
     if not venues:
         return page(request, "calendar.html", system=system, labels=labels, venues=[], days=[])

@@ -27,7 +27,7 @@ def label(fast: int) -> str:
     return f"{fast}:{4 * fast}"
 
 
-def family() -> dict:
+def system_family() -> dict:
     return tomllib.loads(FAMILY.read_text(encoding="utf-8"))
 
 
@@ -36,7 +36,7 @@ def system(fam: dict) -> str:
     return generate.rungs(fam)[0][0]
 
 
-def labels(fam: dict) -> list[str]:
+def variation_labels(fam: dict) -> list[str]:
     """The variations in family.toml's order, as variation_daily names them."""
     return [label(int(fast)) for fast in fam["forecast"]["weights"]]
 
@@ -58,7 +58,7 @@ def venue_returns(closes: dict[str, pd.Series], fast: int, target: float, weight
 
 def series_rows(files: dict[str, dict[str, Path]], cfg: dict) -> list[dict]:
     """files: exchange -> pair -> its daily candle file."""
-    fam = family()
+    fam = system_family()
     _, idm = generate.multipliers(fam)
     weight, target = 1 / fam["instruments"]["count"], generate.book_target()
     out = []
