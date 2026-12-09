@@ -13,8 +13,9 @@ fetch [exchange ...] (in each lab pod, before its job): downloads the latest man
 its whitelist and informative pairs (backfill.read_pairs): the listings' universe stays on the PVC, where
 lab/crypto/survivorship.py reads it, and off the walk-forward pods' disk.
 
-Every read and download retries a transient object-store error (a 503, a throttle, a dropped connection: TRANSIENT)
-after RETRY_WAITS_S, past the SDK's own 3 quick attempts. A CI pod preempts a walk-forward shard on the CI hosts, and
+Every fetch read and download retries a transient object-store error (a 503, a throttle, a dropped connection,
+a blob whose sha256 does not match: transient()) after each of RETRY_WAITS_S, jittered so shards that failed together
+do not retry together, past the SDK's own 3 quick attempts. publish does not retry: its next run is the retry. A CI pod preempts a walk-forward shard on the CI hosts, and
 each replacement pod fetches the whole snapshot again, so a short MinIO blip failed every index at once on
 2026-12-09 (tr-632). A missing key or a denied read is no blip and raises at once.
 
@@ -26,6 +27,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+import random
 import re
 import sys
 import time
@@ -43,7 +45,7 @@ CHUNK = 8 << 20
 RETRY_WAITS_S = (5, 10, 20, 40, 60)  # about 2 min 15 s in all, then the error stands
 # AWS SDK error names pyarrow puts in an OSError's message, and any 5xx it reports by status alone
 TRANSIENT = re.compile(r"AWS Error (SERVICE_UNAVAILABLE|SLOW_DOWN|THROTTLING|REQUEST_TIMEOUT|NETWORK_CONNECTION"
-                       r"|INTERNAL_FAILURE)|HTTP status 5\d\d")
+                       r"|INTERNAL_FAILURE)|HTTP status (5\d\d|429)")
 
 
 def sha256_file(path: Path) -> str:
@@ -64,18 +66,21 @@ def digest(manifest: dict[str, str]) -> str:
 
 
 def transient(e: OSError) -> bool:
-    return not isinstance(e, FileNotFoundError) and bool(TRANSIENT.search(str(e)))
+    if isinstance(e, FileNotFoundError):
+        return False
+    return isinstance(e, (ConnectionError, TimeoutError)) or bool(TRANSIENT.search(str(e)))
 
 
 def retrying(what: str, call, sleep=time.sleep):
-    """call(), again after each RETRY_WAITS_S wait while it raises a transient object-store error."""
-    for wait in (*RETRY_WAITS_S, None):
+    """call(), again after each RETRY_WAITS_S wait (times 0.5 to 1.5) while it raises a transient object-store error."""
+    for n, wait in enumerate((*RETRY_WAITS_S, None), 1):
         try:
             return call()
         except OSError as e:
             if wait is None or not transient(e):
                 raise
-            print(f"snapshot: {what}: {e}; retry in {wait}s", file=sys.stderr, flush=True)
+            wait = round(wait * random.uniform(0.5, 1.5), 1)
+            print(f"snapshot: {what}: retry {n}/{len(RETRY_WAITS_S)} in {wait}s: {e}", file=sys.stderr, flush=True)
             sleep(wait)
 
 
@@ -96,12 +101,14 @@ def _read(fs: pafs.FileSystem, path: str, sleep=time.sleep) -> bytes:
     return retrying(path, read, sleep)
 
 
-def _download(fs: pafs.FileSystem, path: str, part: Path, sleep=time.sleep) -> None:
-    """Copies path to part, whole: a retry after a blip mid-file starts the file over."""
+def _download(fs: pafs.FileSystem, path: str, part: Path, sha: str, sleep=time.sleep) -> None:
+    """Copies path to part, whole, and checks it against sha: a retry after a blip mid-file starts the file over."""
     def copy():
         with fs.open_input_stream(path) as src, part.open("wb") as out:
             while b := src.read(CHUNK):
                 out.write(b)
+        if sha256_file(part) != sha:
+            raise ConnectionError(f"{path}: the copy's sha256 does not match, a short read")
     retrying(path, copy, sleep)
 
 
@@ -162,7 +169,7 @@ def fetch(fs: pafs.FileSystem, exchanges: list[str], root: str = ROOT, data: Pat
         if dest.exists() and sha256_file(dest) == sha:
             continue
         part = dest.with_name(dest.name + ".part")
-        _download(fs, f"{root}/blobs/{sha}", part, sleep)
+        _download(fs, f"{root}/blobs/{sha}", part, sha, sleep)
         part.replace(dest)
     return {"digest": d, "files": len(want)}
 
