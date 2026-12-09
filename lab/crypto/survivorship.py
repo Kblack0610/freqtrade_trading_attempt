@@ -34,7 +34,7 @@ from psycopg.types.json import Jsonb
 from lab.crypto import analyze, backfill, suggest
 
 # Change when an edit changes a stored rerun's result, so every fold reruns once.
-IMPLEMENTATION = "tr-541"
+IMPLEMENTATION = "tr-600"  # tr-600: keeps each trade's pair (dated)
 BUDGET_S = float(os.environ.get("SURVIVORSHIP_BUDGET_S", "3600"))
 
 FOLDS = """
@@ -113,7 +113,8 @@ def overlay(pairs: list[str]) -> dict:
 
 
 def summarize(res: dict, ended: set[str]) -> dict:
-    """A rerun's trades in close order. Force exits are dropped as walkforward.stats drops them, except on a pair in
+    """A rerun's trades in close order, each also dated with its pair (lab/crypto/survivorship_bands.py splits them by
+    the pair's liquidity). Force exits are dropped as walkforward.stats drops them, except on a pair in
     `ended`, whose candles stop inside the month: that exit is the delisting."""
     t = res["trades"]
     if len(t) and "exit_reason" in t:
@@ -122,8 +123,10 @@ def summarize(res: dict, ended: set[str]) -> dict:
         t = t.sort_values("close_date", kind="stable")
     returns = [float(x) for x in t["profit_ratio"]] if len(t) else []
     delisted = int(((t["exit_reason"] == "force_exit") & t["pair"].isin(ended)).sum()) if len(t) and "exit_reason" in t else 0
+    dated = [(str(r.pair), r.open_date.isoformat(), r.close_date.isoformat(), float(r.profit_ratio))
+             for r in t.itertuples()] if len(t) and {"pair", "open_date", "close_date"} <= set(t) else []
     return {"trades": len(returns), "expectancy": float(np.mean(returns)) if returns else None, "returns": returns,
-            "delisting_exits": delisted}
+            "delisting_exits": delisted, "dated": dated}
 
 
 class Runner(Protocol):

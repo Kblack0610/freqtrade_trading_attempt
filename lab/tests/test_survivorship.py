@@ -59,10 +59,13 @@ def test_summarize_keeps_a_delisted_pairs_force_exit_and_drops_the_rest():
     trades = pd.DataFrame({"pair": ["BTC/USDT", "SRM/USDT", "BTC/USDT", "ETH/USDT"],
                            "exit_reason": ["roi", "force_exit", "force_exit", "stop_loss"],
                            "profit_ratio": [0.02, -0.5, 0.01, -0.03],
+                           "open_date": [ts(2026, 11, 4), ts(2026, 11, 9), ts(2026, 11, 29), ts(2026, 11, 1)],
                            "close_date": [ts(2026, 11, 5), ts(2026, 11, 10), ts(2026, 11, 30), ts(2026, 11, 2)]})
     out = survivorship.summarize({"trades": trades}, {"SRM/USDT"})
     assert out["returns"] == [-0.03, 0.02, -0.5] and out["trades"] == 3 and out["delisting_exits"] == 1
     assert out["expectancy"] == pytest.approx(-0.17)
+    assert [(p, r) for p, _, _, r in out["dated"]] == [("ETH/USDT", -0.03), ("BTC/USDT", 0.02), ("SRM/USDT", -0.5)]
+    assert out["dated"][0][1:3] == (ts(2026, 11, 1).isoformat(), ts(2026, 11, 2).isoformat()), "JSON-safe dates"
 
 
 class FakeRunner:

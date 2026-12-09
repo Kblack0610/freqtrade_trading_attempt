@@ -8,6 +8,7 @@ The repo README is the reference for layout, the analysis and the site. These pa
 - [Standards](standards.md): contributor checks and their scope.
 - [Deployment](operations/deploy.md): image promotion to home-k3s, verification and rollback.
 - [Pipeline](pipeline.md): the research pipeline step by step in plain words: price data, nightly analysis, walk-forward, scoring, the paper league, where the time goes and troubleshooting.
+- [Survivorship bands](survivorship-bands.md): the binanceus survivorship gain split by pair volume and spread; it comes from pairs under 10k USDT a day (tr-600).
 - [Walk-forward months](walkforward-months.md): per strategy x venue, the out-of-sample months the walk-forward holds and the cause of every gap, as dated reads of the live table.
 - [Operating rules](operating-rules.md): the rules that bind the operator, paper league included, written before any real money.
 - [Brand](brand.md): the site palette and why there is no logo.
