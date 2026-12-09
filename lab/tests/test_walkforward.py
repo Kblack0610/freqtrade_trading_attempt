@@ -23,15 +23,19 @@ TUNE = {"spaces": "default", "epochs": 150, "early_stop": 40, "sampler": "NSGAII
 
 
 class FakeRunner:
-    """A fold's result from its strategy and month; `fail`, `hole` and `untuned` name strategies."""
+    """A fold's result from its strategy and month; `fail`, `hole` and `untuned` name strategies, `gone` the files
+    its image lacks."""
 
-    def __init__(self, fail=frozenset(), hole=frozenset(), untuned=frozenset()):
-        self.fail, self.hole, self.untuned = set(fail), set(hole), set(untuned)
+    def __init__(self, fail=frozenset(), hole=frozenset(), untuned=frozenset(), gone=frozenset()):
+        self.fail, self.hole, self.untuned, self.gone = set(fail), set(hole), set(untuned), set(gone)
         self.calls: list[tuple] = []
         self.replays: list[tuple] = []
 
     def version(self):
         return "test"
+
+    def has(self, file):
+        return file not in self.gone
 
     def fold(self, strategy, file, exchange, fold, seed, hold=None):
         self.calls.append((strategy, fold[1], seed, exchange))
@@ -288,6 +292,18 @@ def test_a_run_stores_each_fold_and_the_next_run_reuses_it(wlab):
     again = FakeRunner()
     assert wf.main(again, TODAY) == 0 and again.calls == []
     assert wlab.execute("SELECT raw->>'folds_cached' FROM runs ORDER BY id DESC LIMIT 1").fetchone()[0] == "9"
+
+
+def test_a_strategy_whose_file_left_the_image_is_neither_run_nor_overwritten(wlab, monkeypatch):
+    assert wf.main(FakeRunner(), TODAY) == 0
+    monkeypatch.setattr(wf, "LIMIT", 1)
+    wlab.execute("UPDATE strategies SET file_hash = file_hash || '-2'")  # without the check, Live's folds would rerun
+    runner = FakeRunner(gone={"user_data/strategies/Live.py"})
+    assert wf.main(runner, TODAY) == 0
+    assert {c[0] for c in runner.calls} == {"Promising"}, "the deleted file frees its place under WF_LIMIT"
+    raw = wlab.execute("SELECT raw FROM runs WHERE kind = 'walkforward' ORDER BY id DESC LIMIT 1").fetchone()[0]
+    assert raw["candidates"] == ["Promising"]
+    assert wlab.execute("SELECT count(*) FILTER (WHERE ok), count(*) FROM walkforward WHERE strategy = 'Live'").fetchone() == (3, 3)
 
 
 def test_a_new_month_or_a_changed_file_reruns_only_what_it_touches(wlab):
@@ -605,7 +621,7 @@ def test_a_crashed_shard_is_recorded_and_the_run_still_finishes(wlab, monkeypatc
     monkeypatch.setattr(wf, "SHARD", 0)
     assert wf.main(FakeRunner(), TODAY) == 0
     monkeypatch.setattr(wf, "SHARD", 1)
-    monkeypatch.setattr(wf, "candidates", lambda c: (_ for _ in ()).throw(RuntimeError("db gone")))
+    monkeypatch.setattr(wf, "candidates", lambda c, has=None: (_ for _ in ()).throw(RuntimeError("db gone")))
     assert wf.main(FakeRunner(), TODAY) == 1
     ok, raw = wlab.execute("SELECT ok, raw FROM runs WHERE kind = 'walkforward' AND name = 'crash'").fetchone()
     assert not ok and "RuntimeError: db gone" in raw["error"]
@@ -692,7 +708,7 @@ def test_folds_share_a_budget_below_a_whole_month_of_detail_and_never_exceed_it(
     monkeypatch.setattr(wf, "WORKERS", 2)
     wlab.execute("INSERT INTO strategies (name, file, file_hash, timeframe) "
                  "VALUES ('FiveMinute', 'lab/tests/fixtures/strategies/FiveMinute.py', 'h', '5m')")
-    monkeypatch.setattr(wf, "candidates", lambda conn: [
+    monkeypatch.setattr(wf, "candidates", lambda conn, has=None: [
         {"name": "FiveMinute", "file": FIVE, "file_hash": "h", "timeframe": "5m"}])
     used, held = [], []
 
