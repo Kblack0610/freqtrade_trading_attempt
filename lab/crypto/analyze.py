@@ -888,6 +888,46 @@ def correlation_rows(series: dict, league: set[str]) -> list[dict]:
     return rows
 
 
+def diversification_rows(series: dict, league: set[str]) -> list[dict]:
+    """Raw-return diversification of each candidate versus an equal-weight basket of its league peers."""
+    returns = {key: daily.set_index("day")["ret"].sort_index().replace([float("inf"), -float("inf")], float("nan"))
+               for key, daily in series.items()}
+    rows = []
+    for (strategy, exchange), daily in returns.items():
+        mine = daily.iloc[-CORR_DAYS:]
+        peers = {}
+        for other in sorted(league - {strategy}):
+            if (other, exchange) not in returns:
+                continue
+            theirs = returns[other, exchange]
+            both = pd.concat([mine, theirs], axis=1, join="inner").dropna()
+            if len(both) >= CORR_MIN_DAYS and both.iloc[:, 1].nunique() > 1 and both.iloc[:, 1].var() > 0:
+                peers[other] = theirs
+        common = pd.concat([mine, *peers.values()], axis=1, join="inner").dropna()
+        row = {"strategy": strategy, "exchange": exchange, "multiplier": None, "rho": None,
+               "days": len(common), "peers": list(peers), "as_of": mine.index[-1] if len(mine) else None,
+               "unavailable_reason": None}
+        if not peers:
+            row["unavailable_reason"] = "no_eligible_peers"
+        elif len(common) < CORR_MIN_DAYS:
+            row["unavailable_reason"] = "insufficient_common_days"
+        else:
+            candidate, basket = common.iloc[:, 0], common.iloc[:, 1:].mean(axis=1)
+            if candidate.nunique() == 1 or candidate.var() == 0:
+                row["unavailable_reason"] = "zero_candidate_variance"
+            elif basket.nunique() == 1 or basket.var() == 0:
+                row["unavailable_reason"] = "zero_basket_variance"
+            else:
+                rho = float(candidate.corr(basket))
+                if not math.isfinite(rho):
+                    row["unavailable_reason"] = "nonfinite_rho"
+                else:
+                    row["rho"] = rho
+                    row["multiplier"] = risk.diversification_multiplier([0.5, 0.5], [[1, rho], [rho, 1]])
+        rows.append(row)
+    return rows
+
+
 def cluster_rows(series: dict, close: pd.Series, max_rho: float) -> tuple[list[dict], list[dict]]:
     """Per venue, each series' residual cluster (diversity.clusters) over its last CORR_DAYS days, and the venue's
     series count, cluster count and residual effective count. Lazy import: diversity imports cohorts, which imports
@@ -976,16 +1016,19 @@ def derive(conn) -> dict:
     estimates = estimate_rows(series)
     bench = book.benchmark_rows(close, daily_close("ETH"), suggest.load_all())
     corr, reg, overfit = correlation_rows(series, league), regime_rows(close, suggest.load_all()), overfit_rows(series)
+    diversification = diversification_rows(series, league)
     members, venues = cluster_rows(series, close, suggest.load_all()["diversity"]["max_rho"])
     with conn.transaction():
         conn.execute("TRUNCATE strategy_daily, overlay_daily, strategy_windows, overlay_windows, estimates, correlations, regimes, overfit,"
-                     " benchmarks, residual_clusters, residual_venues")
+                     " benchmarks, residual_clusters, residual_venues, strategy_diversification")
         insert_many(conn, "strategy_daily", daily, ["strategy", "exchange", "day", "ret", "pnl", "trades"])
         insert_many(conn, "overlay_daily", overlay_daily, ["strategy", "exchange", "overlay", "day", "ret", "pnl", "trades"])
         insert_many(conn, "strategy_windows", windows, WINDOW_COLS)
         insert_many(conn, "overlay_windows", overlaid, ["overlay", *WINDOW_COLS])
         insert_many(conn, "estimates", estimates, ESTIMATE_COLS)
         insert_many(conn, "correlations", corr, ["strategy", "exchange", "other", "rho", "days"])
+        insert_many(conn, "strategy_diversification", diversification,
+                    ["strategy", "exchange", "multiplier", "rho", "days", "peers", "as_of", "unavailable_reason"])
         insert_many(conn, "regimes", reg, ["day", "btc_close", "trend", "vol_30d", "vol_bucket"])
         insert_many(conn, "overfit", overfit, ["exchange", "win", "strategies", "days", "blocks", "splits", "pbo",
                                                "logit_median"])
@@ -996,7 +1039,8 @@ def derive(conn) -> dict:
             "overlay_series": len({(r["strategy"], r["exchange"], r["overlay"]) for r in overlaid}),
             "overlay_daily_rows": sum(len(d) for d in overlay_series.values()),
             "overlay_windows": len(overlaid), "estimates": len(estimates),
-            "correlations": len(corr), "regime_days": len(reg), "overfit": len(overfit), "benchmarks": len(bench),
+            "correlations": len(corr), "strategy_diversification": len(diversification),
+            "regime_days": len(reg), "overfit": len(overfit), "benchmarks": len(bench),
             "residual_clusters": sum(v["clusters"] for v in venues)}
 
 
