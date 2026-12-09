@@ -1391,6 +1391,7 @@ def test_calendar_shows_a_month_of_days_and_a_missing_day_as_missing(conn, signe
     assert "Future" in calendar_cell(body, "2026-12-10")
     assert "<details" not in calendar_cell(body, "2026-12-10")
     assert "Backtested returns" in body and "Timezone: UTC" in body and 'href="/history"' in body
+    assert 'href="/calendar" aria-current="page">Backtested returns</a>' in body
     assert 'href="/calendar?exchange=kraken&amp;month=2026-12"' in body
 
     nov = client.get("/calendar?exchange=binanceus&month=2026-11").text

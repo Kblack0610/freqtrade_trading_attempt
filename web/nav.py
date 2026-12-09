@@ -20,7 +20,7 @@ TABS = (
         ("Strategies", "/strategies", ()),
         ("Cohorts", "/cohorts", ()),
         ("Walk-forward", "/walkforward", ()),
-        ("Calendar", "/calendar", ()),
+        ("Backtested returns", "/calendar", ()),
         ("Confidence", "/confidence", ()),
         ("Calls", "/calls", ()),
         ("Coverage", "/coverage", ()),
