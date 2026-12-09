@@ -914,24 +914,6 @@ def test_accounts_ranks_shadow_accounts_and_says_how_many_each_cohort_holds(conn
     assert "+30.0%" in table and "+4.5%" in table and "5.0%" in table and "drawdown 25.0% past 20%" in table
 
 
-def test_race_ranks_one_days_shadow_marks_by_equity_with_state_and_trades(conn, signed_in):
-    client = signed_in[1]
-    assert "No short account was marked" in client.get("/race").text
-    conn.execute("INSERT INTO shadow_accounts (account, strategy, exchange, cohort, capital, promoted_on, entry, state) VALUES "
-                 "('shadow-A-binanceus', 'A', 'binanceus', 'short', 1000, '2026-10-01', '{}', 'trial'), "
-                 "('shadow-B-kraken', 'B', 'kraken', 'short', 1000, '2026-10-01', '{}', 'winning')")
-    conn.execute("INSERT INTO shadow_marks (account, day, ret, equity) VALUES "
-                 "('shadow-A-binanceus', '2026-10-02', 0.10, 1100), ('shadow-B-kraken', '2026-10-02', 0.20, 1200), "
-                 "('shadow-A-binanceus', '2026-10-03', 0.01, 1111)")
-    conn.execute("INSERT INTO strategy_daily (strategy, exchange, day, ret, pnl, trades) VALUES ('A', 'binanceus', '2026-10-02', 0.1, 100, 7)")
-    body = client.get("/race?day=2026-10-02").text
-    assert body.index("shadow-B-kraken") < body.index("shadow-A-binanceus")
-    assert "Winning" in body and "Trial" in body and "winning 1" in body and "/strategies/A?exchange=binanceus" in body
-    assert ">7<" in body and "Next day" in body and "Previous day" not in body
-    newest = client.get("/race").text
-    assert "2026-10-03 (UTC)" in newest and "Previous day" in newest and "Next day" not in newest
-
-
 def test_every_table_sits_in_a_scroll_box():
     """Cells never wrap (site.css), so a bare table widens the whole page past the viewport (tr-242: /accounts at 2325 px on a 1280 px window)."""
 
@@ -1399,3 +1381,21 @@ def test_calendar_shows_a_month_of_days_and_a_missing_day_as_missing(conn, signe
 
 def test_calendar_on_an_empty_database_says_why(conn, signed_in):
     assert "No calendar yet" in signed_in[1].get("/calendar").text
+
+
+def test_race_ranks_one_days_shadow_marks_by_equity_with_state_and_trades(conn, signed_in):
+    client = signed_in[1]
+    assert "No short account was marked" in client.get("/race").text
+    conn.execute("INSERT INTO shadow_accounts (account, strategy, exchange, cohort, capital, promoted_on, entry, state) VALUES "
+                 "('shadow-A-binanceus', 'A', 'binanceus', 'short', 1000, '2026-10-01', '{}', 'trial'), "
+                 "('shadow-B-kraken', 'B', 'kraken', 'short', 1000, '2026-10-01', '{}', 'winning')")
+    conn.execute("INSERT INTO shadow_marks (account, day, ret, equity) VALUES "
+                 "('shadow-A-binanceus', '2026-10-02', 0.10, 1100), ('shadow-B-kraken', '2026-10-02', 0.20, 1200), "
+                 "('shadow-A-binanceus', '2026-10-03', 0.01, 1111)")
+    conn.execute("INSERT INTO strategy_daily (strategy, exchange, day, ret, pnl, trades) VALUES ('A', 'binanceus', '2026-10-02', 0.1, 100, 7)")
+    body = client.get("/race?day=2026-10-02").text
+    assert body.index("shadow-B-kraken") < body.index("shadow-A-binanceus")
+    assert "Winning" in body and "Trial" in body and "winning 1" in body and "/strategies/A?exchange=binanceus" in body
+    assert ">7<" in body and "Next day" in body and "Previous day" not in body
+    newest = client.get("/race").text
+    assert "2026-10-03 (UTC)" in newest and "Previous day" in newest and "Next day" not in newest
