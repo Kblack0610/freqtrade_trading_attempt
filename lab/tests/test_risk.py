@@ -174,3 +174,27 @@ def test_position_inertia_trades_only_outside_ten_percent_of_the_target():
     assert not risk.inertia(105, 100) and not risk.inertia(91, 100)
     assert risk.inertia(111, 100) and risk.inertia(89, 100)
     assert risk.inertia(5, 0) and not risk.inertia(0, 0)
+
+
+def _days(x, start="2026-01-01"):
+    return pd.Series(x, index=pd.date_range(start, periods=len(x), freq="D", tz="UTC"))
+
+
+def test_contrarian_sign_convention():
+    m = _days(np.random.default_rng(3).normal(size=60))
+    follow = m.shift(1).dropna()
+    assert risk.contrarian(-follow, m) == pytest.approx(1.0)
+    assert risk.contrarian(follow, m) == pytest.approx(-1.0)
+    assert risk.contrarian(-m.shift(2).dropna(), m, lag=2) == pytest.approx(1.0)
+
+
+def test_contrarian_unrelated_series_is_near_zero():
+    rng = np.random.default_rng(4)
+    assert abs(risk.contrarian(_days(rng.normal(size=2000)), _days(rng.normal(size=2000)))) < 0.1
+
+
+def test_contrarian_none_when_short_or_flat():
+    m = _days(np.random.default_rng(5).normal(size=60))
+    assert risk.contrarian(-m.shift(1).dropna().iloc[:19], m) is None
+    assert risk.contrarian(_days(np.full(60, 0.01)), m) is None
+    assert risk.contrarian(m, _days(np.zeros(60))) is None
