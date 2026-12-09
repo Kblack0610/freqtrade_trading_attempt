@@ -17,7 +17,7 @@ from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from pathlib import Path
 from zoneinfo import ZoneInfo
-from urllib.parse import urljoin
+from urllib.parse import urlencode, urljoin
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
@@ -594,45 +594,122 @@ SELECT 'paper' AS source, venue, family FROM paper_accounts WHERE retired_at IS 
 """
 
 
-def today_board(fills: list[dict], orders: list[dict], active: list[dict]) -> dict:
+def today_board(found: list[dict], active: list[dict]) -> dict:
     """The /today table: one row per (source, venue, family), the day's totals, and the families that run but placed nothing."""
-    placed = {(o["venue"], o["family"]): o["orders"] for o in orders}
-    table = []
-    for f in fills:
-        paper = f["source"] == "paper"
-        n = placed.pop((f["venue"], f["family"]), 0) if paper else f["fills"]
-        table.append({**f, "orders": max(n, f["fills"]), "label": f["venue"] if f["source"] != "freqtrade"
-                      else f"{f['venue']} ({f['accounts']} bots)", "family": f["family"] or f"{f['strategies']} strategies"})
-    for (venue, family), n in placed.items():  # orders that never filled: the family still traded today
-        table.append({"source": "paper", "venue": venue, "family": family, "label": venue, "orders": n, "fills": 0,
-                      "markets": 0, "pnl": None, "accounts": None})
-    seen = {(r["source"], r["venue"], r["family"]) for r in table}
+    table = [{**r, "label": r["venue"] if r["source"] != "freqtrade" else f"{r['venue']} ({r['accounts']} bots)",
+              "family": r["family"] or f"{r['strategies']} strategies"} for r in found]
+    seen = {(r["source"], r["venue"], r["family"]) for r in found}
     table.sort(key=lambda r: (-r["orders"], r["label"], r["family"]))
     return {"table": table,
-            "orders": sum(r["orders"] for r in table), "fills": sum(r["fills"] for r in table),
-            "venues": len({r["venue"] for r in table}),
             "idle": sorted((a["source"], a["venue"], a["family"]) for a in active
                            if (a["source"], a["venue"], a["family"]) not in seen)}
+
+
+def utc_day(d: dt.date) -> dt.datetime:
+    return dt.datetime.combine(d, dt.time(), dt.timezone.utc)
+
+
+def parse_day(s: str, what: str) -> dt.date:
+    try:
+        return dt.date.fromisoformat(s)
+    except ValueError:
+        raise HTTPException(404, f"{what} is YYYY-MM-DD")
 
 
 @app.get("/today", response_class=HTMLResponse)
 def today(request: Request, day: str = ""):
     """Every dry run of one UTC day on one page: orders, fills and day P&L per venue and family, the day's best and worst."""
     user_of(request)
-    try:
-        d = dt.date.fromisoformat(day) if day else dt.datetime.now(dt.timezone.utc).date()
-    except ValueError:
-        raise HTTPException(404, "day is YYYY-MM-DD")
-    a = dt.datetime.combine(d, dt.time(), dt.timezone.utc)
-    b = a + dt.timedelta(days=1)
-    day_ledger = history.ledger(rows, a, b)
-    board = today_board(day_ledger["fills"], day_ledger["orders"], rows(TODAY_ACTIVE))
+    d = parse_day(day, "day") if day else dt.datetime.now(dt.timezone.utc).date()
+    a, b = utc_day(d), utc_day(d + dt.timedelta(days=1))
+    day_ledger = history.rollup(rows, a, b, ("source", "venue", "family"))
+    board = today_board(day_ledger["rows"], rows(TODAY_ACTIVE))
+    t = day_ledger["total"]
     return page(request, "today.html", day=d, prev=d - dt.timedelta(days=1),
                 next=d + dt.timedelta(days=1) if b <= dt.datetime.now(dt.timezone.utc) else None, **board,
-                markets=day_ledger["markets"],
+                orders=t["orders"], fills=t["fills"], markets=t["markets"], venues=t["venues"],
                 best=rows(TODAY_BEST.format(order="DESC"), (list(history.DRY_SOURCES), a, b)),
                 worst=rows(TODAY_BEST.format(order="ASC"), (list(history.DRY_SOURCES), a, b)))
 
+
+# /history: the ledger over any UTC date range, grouped by time or category, every number from web/history.py.
+HISTORY_DAYS = 30  # the default range, ending today
+HISTORY_PRESETS = (("7 days", 7), ("30 days", 30), ("90 days", 90))
+HISTORY_BY = {"day": "Day", "week": "Week", "month": "Month", "source": "League", "venue": "Venue", "family": "Family",
+              "account": "Account"}
+HISTORY_FIRST = "SELECT least((SELECT min(open_date) FROM bot_trades), (SELECT min(sent_at) FROM paper_orders)) AS first"
+HISTORY_CHOICES = """
+SELECT 'venue' AS col, venue AS value FROM paper_accounts UNION SELECT 'venue', exchange FROM bots
+UNION SELECT 'family', family FROM paper_accounts ORDER BY 1, 2
+"""
+
+
+def history_link(from_: dt.date, to: dt.date, by: str, filters: dict) -> str:
+    """The /history URL for one view: the URL is the page's whole state."""
+    q = [("from", from_.isoformat()), ("to", to.isoformat()), ("by", by)]
+    q += [(c, v) for c in history.COLUMNS for v in filters.get(c, [])]
+    return "/history?" + urlencode(q)
+
+
+def history_drill(r: dict, by: str, first: dt.date, to: dt.date, filters: dict) -> str:
+    """Where a bucket row leads: a day to its /today, a week or month to its days, a category to the page narrowed to it."""
+    if by == "day":
+        return f"/today?day={r['day'].isoformat()}"
+    if by in history.TIME:
+        return history_link(max(r[by], first), min(history.next_start(r[by], by) - dt.timedelta(days=1), to), "day", filters)
+    if r[by] is None:  # the freqtrade family: its bots are the freqtrade league
+        narrowed = {**filters, "source": ["freqtrade"]}
+    else:
+        narrowed = {**filters, by: sorted({*filters.get(by, []), r[by]})}
+    return history_link(first, to, "day", narrowed)
+
+
+@app.get("/history", response_class=HTMLResponse)
+def history_page(request: Request, from_: str = Query("", alias="from"), to: str = "", by: str = "day",
+                 source: list[str] = Query([]), venue: list[str] = Query([]), family: list[str] = Query([]),
+                 account: list[str] = Query([])):
+    """The paper ledger over any UTC date range: totals beside the previous period, cumulative P&L, one row per bucket."""
+    user_of(request)
+    today_d = dt.datetime.now(dt.timezone.utc).date()
+    if by not in HISTORY_BY:
+        raise HTTPException(404, f"by is one of {', '.join(HISTORY_BY)}")
+    end = min(parse_day(to, "to") if to else today_d, today_d)
+    start = parse_day(from_, "from") if from_ else end - dt.timedelta(days=HISTORY_DAYS - 1)
+    filters = {c: v for c, v in (("source", source), ("venue", venue), ("family", family), ("account", account)) if v}
+    first = (rows(HISTORY_FIRST)[0]["first"] or utc_day(today_d)).astimezone(dt.timezone.utc).date()
+    presets = [(label, history_link(today_d - dt.timedelta(days=n - 1), today_d, by, filters)) for label, n in HISTORY_PRESETS]
+    presets += [("Year to date", history_link(today_d.replace(month=1, day=1), today_d, by, filters)),
+                ("All", history_link(min(first, today_d), today_d, by, filters))]
+    choices: dict[str, list[str]] = {"source": list(history.DRY_SOURCES)}
+    for r in rows(HISTORY_CHOICES):
+        choices.setdefault(r["col"], []).append(r["value"])
+    ctx = {"start": start, "end": end, "by": by, "by_options": HISTORY_BY, "filters": filters, "presets": presets,
+           "choices": choices,
+           "unfilter": [(c, v, history_link(start, end, by, {**filters, c: [x for x in filters[c] if x != v]}))
+                        for c in filters for v in filters[c]]}
+    if start > end:
+        return page(request, "history.html", **ctx, error=f"The from date {start} is after the to date {end}.")
+    days = (end - start).days + 1
+    a, b = utc_day(start), utc_day(end + dt.timedelta(days=1))
+    prev_start, prev_end = start - dt.timedelta(days=days), start - dt.timedelta(days=1)
+    now = history.rollup(rows, a, b, (by,), filters)
+    prev = history.rollup(rows, utc_day(prev_start), a, (), filters)["total"]
+    daily = now["rows"] if by == "day" else history.rollup(rows, a, b, ("day",), filters)["rows"]
+    cum, points = 0.0, []
+    for r in history.filled(daily, start, end, "day"):
+        cum += r["pnl"] or 0.0
+        points.append((utc_day(r["day"]), cum))
+    if by in history.TIME:
+        table = history.filled(now["rows"], start, end, by)
+    else:
+        table = sorted(now["rows"], key=lambda r: (-r["orders"], -r["fills"], str(r[by])))
+    for r in table:
+        r["link"] = history_drill(r, by, start, end, filters)
+    return page(request, "history.html", **ctx, days=days, total=now["total"], prev=prev,
+                prev_link=history_link(prev_start, prev_end, by, filters),
+                next_link=history_link(end + dt.timedelta(days=1), min(end + dt.timedelta(days=days), today_d), by, filters)
+                if end < today_d else None,
+                chart=charts.line(points, unit="", label="Cumulative P&L", fmt="%b %d"), table=table)
 
 
 # /desk: the lot-size notes, each recent day's best dry run, and the weather bets, on one page. A weather order is

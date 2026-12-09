@@ -95,7 +95,7 @@ def test_healthz_needs_no_sign_in(site):
     assert site[1].get("/healthz").text == "ok"
 
 
-@pytest.mark.parametrize("path", ["/", "/live", "/live/rows", "/bots/x", "/strategies", "/strategies/x", "/suggestions", "/confidence", "/book", "/coverage", "/guide", "/data", "/runs", "/runs/1", "/markets", "/links", "/markets/book", "/accounts", "/leagues", "/today", "/trades/paper/1"])
+@pytest.mark.parametrize("path", ["/", "/live", "/live/rows", "/bots/x", "/strategies", "/strategies/x", "/suggestions", "/confidence", "/book", "/coverage", "/guide", "/data", "/runs", "/runs/1", "/markets", "/links", "/markets/book", "/accounts", "/leagues", "/today", "/history", "/trades/paper/1"])
 def test_signed_out_goes_to_login(site, path):
     r = site[1].get(path)
     assert r.status_code == 303 and r.headers["location"] == "/login"
@@ -336,7 +336,7 @@ def test_overview_puts_a_kpi_row_before_the_lanes(conn, signed_in):
 
 def test_pages_render_on_an_empty_database(conn, signed_in):
     assert signed_in[1].get("/").text.count('<span class="pill">No data</span>') == 10  # every lane but the guard
-    for path in ("/", "/cohorts", "/data", "/runs", "/strategies", "/suggestions", "/walkforward", "/coverage", "/markets", "/links", "/markets/book", "/accounts", "/calls", "/leagues", "/today"):
+    for path in ("/", "/cohorts", "/data", "/runs", "/strategies", "/suggestions", "/walkforward", "/coverage", "/markets", "/links", "/markets/book", "/accounts", "/calls", "/leagues", "/today", "/history"):
         assert signed_in[1].get(path).status_code == 200, path
 
 
@@ -1128,8 +1128,12 @@ def test_a_missing_record_signed_out_or_polled_is_no_page(conn, signed_in):
     assert client.get("/runs/99", follow_redirects=False).headers["location"] == "/login"
 
 
-def test_today_counts_the_days_orders_fills_and_what_did_not_trade(conn, signed_in):
-    day = dt.datetime(2026, 1, 5, 12, tzinfo=dt.timezone.utc)
+LEDGER_DAY = dt.datetime(2026, 1, 5, 12, tzinfo=dt.timezone.utc)
+
+
+def seed_ledger(conn, day=LEDGER_DAY):
+    """One UTC day of dry runs: a crypto fill, three longshot orders (one unfilled), a weather order on a market longshot
+    also traded, and a longshot order three days before."""
     seed(conn)
     conn.execute("INSERT INTO bot_trades (bot, trade_id, open_date, pair, is_open, close_date, stake_amount, profit_ratio, "
                  "profit_abs, exit_reason, raw) VALUES ('kraken-s001', 9, %s, 'ETH/USD', false, %s, 100, 0.05, 5, 'roi', '{}')",
@@ -1147,6 +1151,10 @@ def test_today_counts_the_days_orders_fills_and_what_did_not_trade(conn, signed_
                  "('paper-longshot-aaaa1111', 'OLD', 'no', 10, %s, %s, 5, 0.9, 0), "
                  "('paper-weather-bbbb2222', 'M0', 'no', 10, %s, %s, 5, 0.9, 0)",  # a market two families traded
                  (day - dt.timedelta(days=3),) * 2 + (day,) * 2)
+
+
+def test_today_counts_the_days_orders_fills_and_what_did_not_trade(conn, signed_in):
+    seed_ledger(conn)
     _, client = signed_in
     page = client.get("/today?day=2026-01-05").text
     assert "<strong>5</strong> orders" in page  # 4 paper orders (one unfilled) and 1 crypto fill; OLD is another day
@@ -1179,12 +1187,80 @@ def test_history_ledger_counts_a_fill_on_its_open_and_its_pnl_on_its_close(conn)
     def query(sql, params=()):
         return conn.cursor(row_factory=dict_row).execute(sql, params).fetchall()
 
-    two_days = history.ledger(query, a, a + dt.timedelta(days=2))
-    (row,) = two_days["fills"]
-    assert (row["fills"], row["pnl"]) == (2, 3.0)  # the two M0 opens; EARLY's +4 and M0's -1 closed in range
-    assert two_days["markets"] == 1 and two_days["orders"][0]["orders"] == 2  # M0 on two days counts once
-    first_day = history.ledger(query, a, a + dt.timedelta(days=1))
-    assert (first_day["fills"][0]["fills"], first_day["fills"][0]["pnl"]) == (1, 4.0)
+    two_days = history.rollup(query, a, a + dt.timedelta(days=2), ("source", "venue", "family"))
+    (row,) = two_days["rows"]
+    assert (row["fills"], row["pnl"], row["closed"], row["wins"]) == (2, 3.0, 2, 1)  # two M0 opens; EARLY +4, M0 -1 closed
+    assert two_days["total"]["markets"] == 1 and row["orders"] == 2  # M0 on two days counts once
+    first_day = history.rollup(query, a, a + dt.timedelta(days=1), ("source", "venue", "family"))["total"]
+    assert (first_day["fills"], first_day["pnl"], first_day["ret"]) == (1, 4.0, 4.0 / 9)  # stake 10 x 0.9
+    by_day = history.rollup(query, a, a + dt.timedelta(days=2), ("day",))
+    assert [(r["day"].day, r["fills"], r["markets"], r["pnl"]) for r in by_day["rows"]] == [(5, 1, 1, 4.0), (6, 1, 1, -1.0)]
+    assert sum(r["fills"] for r in by_day["rows"]) == by_day["total"]["fills"] and by_day["total"]["markets"] == 1
+
+
+def test_history_buckets_fill_every_day_week_and_month_the_range_touches():
+    from web import history
+
+    d = dt.date
+    assert history.buckets(d(2026, 1, 30), d(2026, 2, 2), "day") == [d(2026, 1, 30), d(2026, 1, 31), d(2026, 2, 1), d(2026, 2, 2)]
+    assert history.buckets(d(2026, 1, 7), d(2026, 1, 19), "week") == [d(2026, 1, 5), d(2026, 1, 12), d(2026, 1, 19)]
+    assert history.buckets(d(2025, 12, 31), d(2026, 2, 1), "month") == [d(2025, 12, 1), d(2026, 1, 1), d(2026, 2, 1)]
+    filled = history.filled([{**history.zero(day=d(2026, 1, 2)), "fills": 3}], d(2026, 1, 1), d(2026, 1, 3), "day")
+    assert [r["fills"] for r in filled] == [0, 3, 0] and filled[0]["win_rate"] is None
+
+
+def tiles(page: str) -> dict:
+    """The /history headline: tile label -> (value, previous period)."""
+    found = re.findall(r'<span class="tl">([^<]+)</span><span class="tv">(.*?)</span><span class="ts1">previous \d+ days: (.*?)</span>', page)
+    return {label: (re.sub("<[^>]+>", "", v), re.sub("<[^>]+>", "", p)) for label, v, p in found}
+
+
+def test_history_for_one_day_matches_today(conn, signed_in):
+    seed_ledger(conn)
+    _, client = signed_in
+    today = client.get("/today?day=2026-01-05").text
+    page = client.get("/history?from=2026-01-05&to=2026-01-05").text
+    t = tiles(page)
+    for label in ("orders", "fills", "markets"):
+        n = re.search(rf"<strong>([\d,]+)</strong> {label}", today).group(1)
+        assert t[label.capitalize()][0] == n, label
+    assert t["P&amp;L"][0] == "6.00" and t["Closed"][0] == "3" and t["Win rate"][0] == "66.7%"  # ETH +5, M0 +2, M1 -1
+    assert t["Orders"][1] == "0"  # the previous period is 2026-01-04; OLD went on 2026-01-02
+    assert 'href="/today?day=2026-01-05"' in page
+
+
+def test_history_groups_filters_and_compares_with_the_previous_period(conn, signed_in):
+    seed_ledger(conn)
+    _, client = signed_in
+    base = "/history?from=2026-01-01&to=2026-01-07"
+    days = client.get(base).text
+    t = tiles(days)
+    assert (t["Orders"], t["Fills"], t["Markets"]) == (("6", "0"), ("5", "0"), ("4", "0"))  # OLD on 01-02 is in range
+    rows_ = re.findall(r'<a href="/today\?day=(2026-01-0\d)">', days)
+    assert rows_ == [f"2026-01-0{i}" for i in range(1, 8)]  # an empty day shows as a row of zeros
+    assert "<svg" in days and "Cumulative P&amp;L" in days
+    venue = client.get(base + "&by=venue").text
+    assert "kalshi</a>" in venue and "kraken</a>" in venue and "odds_api" not in venue.split("<tbody>")[1]
+    assert "/history?from=2026-01-01&amp;to=2026-01-07&amp;by=day&amp;venue=kalshi" in venue  # a category row narrows the page
+    narrowed = tiles(client.get(base + "&venue=kalshi").text)
+    assert (narrowed["Orders"][0], narrowed["Fills"][0], narrowed["Markets"][0]) == ("5", "4", "3")  # kraken's fill gone
+    fam = client.get(base + "&by=family&source=paper").text
+    assert "longshot</a>" in fam and "weather</a>" in fam and "freqtrade bots" not in fam and "Narrowed to" in fam
+    crypto = client.get(base + "&by=family").text
+    assert "freqtrade bots</a>" in crypto and "by=day&amp;source=freqtrade" in crypto
+    week = client.get(base + "&by=week").text
+    assert "2025-12-29</a>" in week and "/history?from=2026-01-01&amp;to=2026-01-04&amp;by=day" in week
+    later = tiles(client.get("/history?from=2026-01-08&to=2026-01-14").text)
+    assert later["Fills"] == ("0", "5") and later["P&amp;L"] == ("-", "6.00")  # the previous 7 days are the seeded week
+
+
+def test_history_rejects_bad_ranges(conn, signed_in):
+    _, client = signed_in
+    assert client.get("/history?from=nope").status_code == 404 and client.get("/history?by=hour").status_code == 404
+    flipped = client.get("/history?from=2026-01-07&to=2026-01-01")
+    assert flipped.status_code == 200 and "is after the to date" in flipped.text and "<tbody>" not in flipped.text
+    future = client.get("/history?from=2026-01-01&to=2999-01-01").text
+    assert dt.datetime.now(dt.timezone.utc).date().isoformat() in future and "Next period" not in future
 
 
 def test_coverage_shows_the_stage_gaps_red(conn, signed_in):
