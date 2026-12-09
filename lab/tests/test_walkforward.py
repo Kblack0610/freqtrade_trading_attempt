@@ -374,7 +374,7 @@ def test_retune_rows_come_from_stored_folds(wlab, monkeypatch):
     from lab.crypto import suggest
 
     monkeypatch.setattr(wf, "ONLY", {"Live"})
-    box = suggest.load_all()
+    wf.main(FakeRunner(), TODAY)
     box = suggest.load_all()
     monkeypatch.undo()
     monkeypatch.setattr(suggest, "load_all", lambda: box)
@@ -491,7 +491,7 @@ def test_a_rescheduled_shard_counts_the_budget_from_the_jobs_first_start(wlab, m
 def test_robustness_configuration_invalidates_cached_folds(monkeypatch):
     cfg = wf.suggest.load_all()
     first = wf.fold_key('h', 'binanceus', (TODAY, TODAY, TODAY), 'v', 'candles', TUNE)
-    monkeypatch.setattr(wf.suggest, 'load_config', lambda: {**cfg, 'confidence': {
+    monkeypatch.setattr(wf.suggest, 'load_all', lambda: {**cfg, 'confidence': {
         **cfg['confidence'], 'entry_delay_candles': cfg['confidence']['entry_delay_candles'] + 1}})
     assert wf.fold_key('h', 'binanceus', (TODAY, TODAY, TODAY), 'v', 'candles', TUNE) != first
 
