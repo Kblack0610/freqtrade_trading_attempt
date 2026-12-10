@@ -35,7 +35,7 @@ from lab import metrics
 from lab.core.db import connect
 from lab.core.grid import variant_of
 from lab.crypto import confidence as conf
-from lab.events.backtest import Lookahead, evaluate, save
+from lab.events.backtest import Lookahead, evaluate, store_row
 from lab.inputs import calls
 from lab.market import bps_fee
 from lab.stocks import paper
@@ -145,7 +145,7 @@ def store(conn, family: str, params: dict, res: Result, start: dt.date, end: dt.
     out = evaluate(t, s, e, cfg["paper"]["capital"], metrics.seed_of(family, venue, variant, "confidence"), ccfg, trials,
                    event=False)
     ev, events = out["interval"], t["close_date"].dt.strftime("%Y-%m-%d").tolist()
-    save(conn, family, venue, variant, params, s, e, (res.orders, res.orders, len(t), res.open_fills), out, events, trials)
+    store_row(conn, family, venue, variant, params, s, e, (res.orders, res.orders, len(t), res.open_fills), out, events, trials)
     return ({"orders": res.orders, "trades": len(t), "open": res.open_fills, "expectancy": ev["mean"]},
             {"variant": variant, "start_at": start, "end_at": end, "returns": ev["returns"].tolist(),
              "events": events})

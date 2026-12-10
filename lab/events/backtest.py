@@ -302,7 +302,7 @@ def by_category(trades: pd.DataFrame, markets: dict, categories: dict, seed: int
     return out
 
 
-def save(conn, family: str, venue: str, variant: str, params: dict, start, end, counts: tuple[int, int, int, int],
+def store_row(conn, family: str, venue: str, variant: str, params: dict, start, end, counts: tuple[int, int, int, int],
          e: dict, events: list, trials: int) -> None:
     """Upsert one market_backtests row from evaluate's output `e`; counts are (orders, fills, trades, open_fills).
     The one writer of the table: the event-contract and stock backtests both store through it."""
@@ -342,7 +342,7 @@ def run(conn, strategy: Strategy, venue: str, book: pd.DataFrame, start: dt.date
     ev = e["interval"]
     e["metrics"]["clv"] = finite(clv(fills, book, markets, res))
     e["metrics"].update({k: finite(v) for k, v in calibration(fills, res).items()})
-    save(conn, strategy.name, venue, variant, strategy.params, start, end,
+    store_row(conn, strategy.name, venue, variant, strategy.params, start, end,
          (sent, len(fills), len(trades), len(fills) - len(trades)), e, events, trials)
     conn.execute("DELETE FROM market_category_results WHERE family = %s AND venue = %s AND variant = %s AND start_at = %s",
                  (strategy.name, venue, variant, start))
