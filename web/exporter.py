@@ -18,14 +18,10 @@ from lab.stocks import paper as stocks
 from lab.core.db import connect
 from lab.events import paper_venues, quiet_limits, sweep_ages
 from lab.core.config import load_config
+from web.queries import METRIC_BOTS, METRIC_RUNS, METRIC_FUTURES
 
 RUN_KINDS = ("analysis", "walkforward", "reproduce")
 
-BOTS = """
-SELECT DISTINCT ON (s.bot) s.bot, b.cohort, s.ts, s.dry_run, s.error, s.open_trades, s.closed_trades,
-       s.profit_all_pct, s.balance_total
-FROM bot_snapshots s JOIN bots b ON b.name = s.bot ORDER BY s.bot, s.ts DESC
-"""
 # Every row one watcher pass writes, read or failed, gets that pass's checked_at. A row the newest pass did not write
 # is a bot gone from the roster or an account gone from its league: no pass reads it again, so it would age as blind
 # forever (the agg bots renamed 2026-11-10). It stays in the table with its breach and stop state; only the
@@ -33,21 +29,9 @@ FROM bot_snapshots s JOIN bots b ON b.name = s.bot ORDER BY s.bot, s.ts DESC
 WATCH = ("SELECT w.bot, w.checked_at, w.seen_at, w.state, w.capital, w.equity, w.day_open, w.breached_at, p.venue, "
          "p.venue = 'alpaca' AS stock, w.checked_at = max(w.checked_at) OVER () AS current "
          "FROM watch w LEFT JOIN paper_accounts p ON p.account = w.bot")
-RUNS = """
-SELECT k AS kind,
-       (SELECT max(started_at) FROM runs WHERE kind = k) AS started_at,
-       (SELECT max(finished_at) FROM runs WHERE kind = k) AS finished_at,
-       (SELECT ok FROM runs WHERE kind = k AND finished_at IS NOT NULL ORDER BY finished_at DESC LIMIT 1) AS ok,
-       (SELECT max(finished_at) FROM runs WHERE kind = k AND ok) AS last_ok_at
-FROM unnest(%s::text[]) AS k
-"""
 CANDLES = """
 SELECT exchange, max(last_ts) AS newest, max(updated_at) AS updated, count(*) AS series
 FROM data_coverage GROUP BY exchange
-"""
-FUTURES = """
-SELECT 'funding' AS kind, exchange, max(ts) AS newest FROM funding_rates GROUP BY exchange
-UNION ALL SELECT 'open_interest', exchange, max(ts) FROM open_interest GROUP BY exchange
 """
 # lab/crypto/reproduce.py: the newest finished reproduce run's counts.
 REPRO = ("SELECT (raw->>'checked')::int AS checked, (raw->>'mismatch')::int AS mismatch FROM runs "
@@ -119,13 +103,13 @@ class TraderCollector:
         try:
             with self.conn_factory() as c, c.cursor(row_factory=dict_row) as cur:
                 now = cur.execute("SELECT now() AS now").fetchone()["now"]
-                bots = cur.execute(BOTS).fetchall()
+                bots = cur.execute(METRIC_BOTS).fetchall()
                 watch = cur.execute(WATCH).fetchall()
                 bank = cur.execute("SELECT breached_at FROM bankroll").fetchall()
-                runs = cur.execute(RUNS, (list(RUN_KINDS),)).fetchall()
+                runs = cur.execute(METRIC_RUNS, (list(RUN_KINDS),)).fetchall()
                 repro = cur.execute(REPRO).fetchall()
                 candles = cur.execute(CANDLES).fetchall()
-                futures = cur.execute(FUTURES).fetchall()
+                futures = cur.execute(METRIC_FUTURES).fetchall()
                 sweeps = cur.execute(SWEEPS).fetchall()
                 last_sweep = cur.execute(LAST_SWEEP).fetchall()
                 links = cur.execute(LINKS).fetchall()
