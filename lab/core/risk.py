@@ -172,7 +172,7 @@ def vol_target(realistic_sr: float, negative_skew: bool = False, kelly: float = 
 
 
 def book_vol_target(risk_cfg: dict, negative_skew: bool = False) -> float:
-    """The one volatility target, from lab/crypto/suggest.toml [risk]: Table 25 at the achievable Sharpe until the
+    """The one volatility target, from lab/core/gates.toml [risk]: Table 25 at the achievable Sharpe until the
     system has its own realistic Sharpe."""
     return vol_target(risk_cfg["achievable_sr"], negative_skew, risk_cfg["kelly"], risk_cfg["vol_target_cap"])
 
