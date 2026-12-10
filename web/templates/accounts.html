@@ -49,17 +49,6 @@
 </tbody></table></div>
 {% else %}<p class="muted">No crypto league bots have been ingested yet.</p>{% endif %}
 
-<h2 class="sec" id="shadow">Replay accounts</h2>
-<p class="muted">Not a league: database rows with paper capital, no pod and no fills (<code>lab/crypto/shadow.py</code>). A strategy and venue that clears the walk-forward and backtest entry gates opens one, and each night adds the backtest's days after its promotion, replayed on candles, not filled on a book. It wins when it is up with the interval's low end above zero after its cohort's minimum days; it retires past the drawdown limit, below zero, or at the day limit (<code>lab/crypto/suggest.toml [shadow]</code>). Short: median trade under a day; long: a day or more.</p>
-<p>Active short {{ shadow.active.short }}, active long {{ shadow.active.long }}, winning {{ shadow.winning }}, retired {{ shadow.retired }}. <a href="/race">The race, day by day</a>.</p>
-{% if shadow.rows %}
-<div class="scroll"><table><thead><tr><th>Account</th><th>Hold</th><th>State</th><th class="n">Days</th><th class="n">Return</th><th class="n">Drawdown</th><th>Promoted</th><th>Retired</th></tr></thead><tbody>
-{% for a in shadow.rows %}
-<tr><td><a href="/strategies/{{ a.strategy | urlencode }}?exchange={{ a.exchange | urlencode }}">{{ a.account }}</a></td><td>{{ a.cohort }}</td><td>{% if a.state == "winning" %}<span class="pill ok">Winning</span>{% elif a.state == "retired" %}<span class="pill">Retired</span>{% else %}<span class="pill">Trial</span>{% endif %}</td><td class="n">{{ a.days or 0 }}</td><td class="n">{{ "%+.1f%%" | format((a.equity / a.capital - 1) * 100) }}</td><td class="n">{{ "%.1f%%" | format((1 - a.equity / a.peak) * 100) }}</td><td>{{ a.promoted_on }}</td><td>{% if a.retired_on %}{{ a.retired_on }}: {{ a.retired_why }}{% else %}-{% endif %}</td></tr>
-{% endfor %}
-</tbody></table></div>
-{% else %}<p class="muted">No replay account yet: the nightly analysis opens them once a strategy clears the entry gates on /confidence.</p>{% endif %}
-
 <h2 class="sec">Event-contract league accounts</h2>
 <p class="muted">The scorecard and fills are on <a href="/leagues#event-contracts">Leagues</a>.</p>
 {% if paper_accounts %}

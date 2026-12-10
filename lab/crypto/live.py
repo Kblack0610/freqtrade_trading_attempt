@@ -6,7 +6,7 @@ the docs that state the rule in the same PR. After that the merged config must s
 of lab/money/guard.py (stage caps, venue, ready, the bankroll kill switch) and this engine's own, a stop on the exchange
 and keys present among them.
 It also holds the operator rules of docs/operating-rules.md: no force entry, no Telegram, and no start over open trades after an edit.
-lab/crypto/league.py stays the entry point of every paper bot. See docs/live.md.
+lab/crypto/bot.py stays the entry point of every paper bot. See docs/live.md.
 """
 
 import hashlib

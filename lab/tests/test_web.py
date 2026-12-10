@@ -7,6 +7,8 @@ import urllib.parse
 import pytest
 from psycopg.types.json import Jsonb
 
+from lab.core import config as core_config
+
 NOW = dt.datetime.now(dt.timezone.utc)  # reset per test by fresh_now
 ENV = {"TRADER_WEB_BASE_URL": "http://testserver", "FORGEJO_URL": "https://git.example", "OAUTH_CLIENT_ID": "cid",
        "OAUTH_CLIENT_SECRET": "csecret", "SESSION_KEY": "k" * 32, "ALLOWED_USERS": "alice"}
@@ -95,7 +97,7 @@ def test_healthz_needs_no_sign_in(site):
     assert site[1].get("/healthz").text == "ok"
 
 
-@pytest.mark.parametrize("path", ["/", "/live", "/live/rows", "/bots/x", "/strategies", "/strategies/x", "/suggestions", "/confidence", "/book", "/coverage", "/guide", "/data", "/runs", "/runs/1", "/markets", "/links", "/markets/book", "/accounts", "/leagues", "/today", "/history", "/trades/paper/1"])
+@pytest.mark.parametrize("path", ["/", "/live", "/live/rows", "/bots/x", "/strategies", "/strategies/x", "/confidence", "/book", "/guide", "/data", "/runs", "/runs/1", "/markets", "/links", "/markets/book", "/accounts", "/leagues", "/today", "/history", "/trades/paper/1"])
 def test_signed_out_goes_to_login(site, path):
     r = site[1].get(path)
     assert r.status_code == 303 and r.headers["location"] == "/login"
@@ -195,7 +197,7 @@ def test_login_for_code_returns_the_forgejo_login():
 def test_every_page_renders_with_data(conn, signed_in):
     seed(conn)
     _, client = signed_in
-    pages = {"/": ["kraken-s001", "2.50%", "binanceus", "Best strategies", "/strategies/Strategy001?exchange=binanceus",
+    pages = {"/": ["binanceus", "Best strategies", "/strategies/Strategy001?exchange=binanceus",
                    "Crypto league", "of 1 bots reporting", "Research gates", "Money and guard", "Dry run"],
              "/bots/kraken-s001": ["Strategy001 on kraken", "<svg", "BTC/USD", "1.20%", "Dry run against backtest", "1.85%",
                                    "3 of 4 dry-run entries matched the backtest; the gap is -0.65%"],
@@ -206,11 +208,8 @@ def test_every_page_renders_with_data(conn, signed_in):
              "/strategies/Strategy001": ["binanceus", "<svg", "3.2%", "Strategy002: 0.83", "up", "ETH/USD",
                                          "exit 2: boom", "not checked", "clean", "31%", "1.45%", "0.25%", "20%", "12.3%",
                                          "-5.0%", "-27.1%", "4321", "At a glance on binanceus", "no out-of-sample months",
-                                         "not measured yet", "no climate scorecard", "not scored", "Payoff ratio",
+                                         "not measured yet", "not scored", "Payoff ratio",
                                          "Wins cut to 50%"],
-             "/coverage": ["Diversity archive", "cells filled: 1, from 1 strategy", "/strategies/Strategy001?exchange=binanceus",
-                           "Sharpe low 0.40", "By climate it earns in", "untested", "Residual clusters",
-                           "3 strategies, 2 clusters, residual effective count 2.4", "1 strategies sit alone"],
              "/data": ["BTC/USD", "700,000", "2019-09-01", "Open interest", "<td>okx</td>", "2026-08-03"],
              "/runs": ["2026-11-04 03:00:00", "ok", "60 min"],
              "/runs/1": ["exit 2: boom", "binanceus: no 1m candles: Scalp", "4 strategies", "Strategy001"]}
@@ -292,9 +291,8 @@ def test_kill_switch_lists_only_bots_the_watcher_still_reads(conn, signed_in):
     assert "live-bot" in page and "retired-bot" not in page
 
 
-def test_each_cohort_gets_a_row_and_profit_stays_inside_its_lane(conn, signed_in):
+def test_overview_keeps_each_lanes_profit_inside_its_lane(conn, signed_in):
     seed(conn)
-    conn.execute("INSERT INTO overlays (id, grp, params) VALUES ('ab12cd34', 'slots', '{\"max_open_trades\": 5}')")
     conn.execute("INSERT INTO bots (name, exchange, strategy, cohort, overlay) VALUES "
                  "('kraken-agg', 'kraken', 'Strategy001', 'aggressive', 'ab12cd34'), "
                  "('coinbase-agg', 'coinbase', 'Strategy001', 'aggressive', ''), ('new-agg', 'okx', 'S', 'aggressive', '')")
@@ -305,12 +303,6 @@ def test_each_cohort_gets_a_row_and_profit_stays_inside_its_lane(conn, signed_in
     assert "Total profit" not in top and "League profit" not in top
     crypto = top[top.index("Crypto league"):].split("</article>")[0]
     assert "55.00 USD" in crypto and "of 4 bots reporting" in crypto
-    assert top.index('href="/cohorts#league"') < top.index('href="/cohorts#aggressive"')
-    assert "2 of 3" in top and "1.50%" in top and "30.00" in top
-    page = client.get("/cohorts").text
-    assert '<h2 class="sec" id="aggressive">' in page and 'ab12cd34 <span class="muted">max_open_trades 5</span>' in page
-    assert page.rindex("kraken-agg") > page.index('<h2 class="sec" id="aggressive">') > page.rindex("kraken-s001")
-    assert ">Backtest match</th>" in page and "<td class=\"n\">3 of 4</td>" in page and "<td class=\"n\">66%</td>" in page  # moved off /
 
 
 def test_the_event_contract_league_is_not_a_cohort_and_scores_beside_the_crypto_league(conn, signed_in):
@@ -326,10 +318,7 @@ def test_the_event_contract_league_is_not_a_cohort_and_scores_beside_the_crypto_
                      "now() + make_interval(mins => %s), 1, %s)", (f"M{i}", i, profit))
     _, client = signed_in
     top = client.get("/").text
-    assert 'href="/cohorts#markets"' not in top and 'href="/cohorts#league"' in top
     assert "35.00 USD" not in top  # no total across lanes
-    cohorts = client.get("/cohorts").text
-    assert '<h2 class="sec" id="markets">' not in cohorts and "paper-longshot" not in cohorts
     page = client.get("/leagues").text
     crypto = page[page.index('<h2 class="sec" id="crypto">'):page.index('<h2 class="sec" id="event-contracts">')]
     events = page[page.index('<h2 class="sec" id="event-contracts">'):page.index('<h2 class="sec" id="stocks">')]
@@ -343,18 +332,6 @@ def test_the_event_contract_league_is_not_a_cohort_and_scores_beside_the_crypto_
     assert 'id="futures"' in page and "No accounts in this league yet" in page.split('<h2 class="sec" id="futures">')[1]
 
 
-def test_the_crypto_league_shows_each_rows_tier_and_its_last_move(conn, signed_in):
-    seed(conn)
-    conn.execute("INSERT INTO tier_moves (strategy, exchange, day, from_tier, to_tier, reason) VALUES "
-                 "('Strategy001', 'kraken', '2026-11-30', '', 'shadow', 'shadow-Strategy001-kraken opened 2026-11-30'), "
-                 "('Strategy001', 'kraken', '2026-12-01', 'shadow', 'roster', 'roster pod kraken-s001')")
-    page = signed_in[1].get("/leagues").text
-    crypto = page[page.index('<h2 class="sec" id="crypto">'):page.index('<h2 class="sec" id="event-contracts">')]
-    events = page[page.index('<h2 class="sec" id="event-contracts">'):page.index('<h2 class="sec" id="stocks">')]
-    assert "<td>league</td>" in crypto and 'title="roster pod kraken-s001">replay -> league, 2026-12-01<' in crypto
-    assert "Tier moves" in crypto and "new -> replay" in crypto and "Tier moves" not in events
-
-
 def test_overview_puts_a_kpi_row_before_the_lanes(conn, signed_in):
     seed(conn)
     page = signed_in[1].get("/").text
@@ -366,22 +343,9 @@ def test_overview_puts_a_kpi_row_before_the_lanes(conn, signed_in):
 
 
 def test_pages_render_on_an_empty_database(conn, signed_in):
-    assert signed_in[1].get("/").text.count('<span class="pill">No data</span>') == 10  # every lane but the guard
-    for path in ("/", "/cohorts", "/data", "/runs", "/strategies", "/suggestions", "/walkforward", "/coverage", "/markets", "/links", "/markets/book", "/accounts", "/calls", "/leagues", "/today", "/history"):
+    assert signed_in[1].get("/").text.count('<span class="pill">No data</span>') == 9  # every lane but the guard
+    for path in ("/", "/data", "/runs", "/strategies", "/walkforward", "/markets", "/links", "/markets/book", "/accounts", "/calls", "/leagues", "/today", "/history"):
         assert signed_in[1].get(path).status_code == 200, path
-
-
-def test_suggestions_show_each_kind_with_its_gates(conn, signed_in):
-    from lab.crypto import suggest
-
-    seed(conn)
-    assert suggest.run(conn)["suggestions"] == {"retire": 2, "fix": 1}
-    text = signed_in[1].get("/suggestions").text
-    for needle in ("Retire <span", "next_close", "Broken", "failed to import", "Fix <span", "startup_candle_count",
-                   "Gates: 0 of 1 pass", "Promote <span"):
-        assert needle in text, needle
-    assert "1 fix, 2 retire" in signed_in[1].get("/").text
-    assert "startup_candle_count" in signed_in[1].get("/strategies/Strategy001").text
 
 
 def test_calls_show_each_call_its_scores_and_the_record(conn, signed_in):
@@ -467,8 +431,8 @@ def test_until_scored_both_pages_show_how_far_the_population_is(conn, signed_in)
 
 def test_guide_lists_every_page_in_reading_order(conn, signed_in):
     body = signed_in[1].get("/guide").text
-    order = [body.index(f'<li><a href="{p}">') for p in ("/", "/cohorts", "/data", "/strategies", "/walkforward", "/suggestions",
-                                                          "/confidence", "/book", "/coverage", "/markets", "/accounts", "/runs")]
+    order = [body.index(f'<li><a href="{p}">') for p in ("/", "/data", "/strategies", "/walkforward",
+                                                          "/confidence", "/book", "/markets", "/accounts", "/runs")]
     assert order == sorted(order) and "needs 20 strategies with at least 30" in body and "trial register" in body
 
 
@@ -554,104 +518,55 @@ def test_walkforward_pools_the_months_with_intervals_and_efficiency(conn, signed
     assert "2 walk-forward months" in page
 
 
-def test_the_card_lists_climates_that_clear_zero_in_order_and_the_gates_missed():
+def test_the_card_lists_the_gates_missed():
     from web import app as app_mod
     w = {"win": "365d", "cagr": 0.2, "sharpe_lo": 0.1, "sharpe_hi": 1.0, "expectancy": 0.01, "expectancy_lo": 0.0,
          "expectancy_hi": 0.02, "winrate": 0.55, "trades": 120, "days": 365, "median_hold_hours": 5.0}
-    climates = [{"cell": "down/high", "lo": 0.2}, {"cell": "up/low", "lo": 0.1}, {"cell": "up/low", "lo": -0.1},
-                {"cell": "flat/mid", "lo": None}]
     gates = [{"gate": "bias", "pass": True}, {"gate": "costs", "pass": False}]
-    c = app_mod.card([w], [{"passed": 1, "ready": False, "gates": gates}], climates, [], 0.5)
-    assert c["climates"] == ["up/low", "down/high"]
+    c = app_mod.card([w], [{"passed": 1, "ready": False, "gates": gates}], [], 0.5)
     assert c["payoff"] is None and c["haircut"] is None  # a window from before avg_win and avg_loss were stored
     assert c["missed"] == ["costs"] and c["gates"] == 2
     assert round(c["per_month"], 1) == 10.0 and c["oos_months"] == 0
-    empty = app_mod.card([], [], [], [], 0.5)
-    assert empty["window"] is None and empty["gates"] is None and not empty["climates_tested"]
+    empty = app_mod.card([], [], [], 0.5)
+    assert empty["window"] is None and empty["gates"] is None
 
 
 def test_the_card_payoff_ratio_and_its_haircut_can_turn_a_winner_into_a_loser():
     from web import app as app_mod
     w = {"win": "365d", "cagr": 0.1, "sharpe_lo": 0.1, "sharpe_hi": 1.0, "expectancy": 0.006, "expectancy_lo": 0.0,
          "expectancy_hi": 0.01, "winrate": 0.4, "avg_win": 0.03, "avg_loss": 0.01, "trades": 100, "days": 365}
-    c = app_mod.card([w], [], [], [], 0.5)
+    c = app_mod.card([w], [], [], 0.5)
     assert round(c["payoff"], 6) == 3.0
     # 0.4 x 1.5% - 0.6 x 1% = 0: half-size wins leave nothing; full size makes 0.6% a trade.
     assert abs(c["haircut"]) < 1e-12 and round(0.4 * 0.03 - 0.6 * 0.01, 6) == 0.006
-    assert app_mod.card([{**w, "avg_win": 0.02}], [], [], [], 0.5)["haircut"] < 0
-    no_loss = app_mod.card([{**w, "winrate": 1.0, "avg_loss": None}], [], [], [], 0.5)
+    assert app_mod.card([{**w, "avg_win": 0.02}], [], [], 0.5)["haircut"] < 0
+    no_loss = app_mod.card([{**w, "winrate": 1.0, "avg_loss": None}], [], [], 0.5)
     assert no_loss["payoff"] is None and round(no_loss["haircut"], 6) == 0.015
+
+
+ISTRATEGY_CLASS = re.compile(r"^class (\w+)\((?:\w+, )*IStrategy\)", re.M)  # mixins first, e.g. (ExitHold, IStrategy)
+
+
+def strategy_classes(root: pathlib.Path) -> set[str]:
+    return {c for f in root.rglob("*.py") for c in ISTRATEGY_CLASS.findall(f.read_text(encoding="utf-8"))}
 
 
 def families():
     from web import app as app_mod
 
-    return app_mod.suggest.load_all(app_mod.FAMILIES)
+    return core_config.load_config(app_mod.FAMILIES)
 
 
 def test_every_strategy_class_has_a_family():
     from web import app as app_mod
 
-    toml, on_disk = families(), app_mod.strategy_classes()
+    toml = families()
+    on_disk = strategy_classes(app_mod.HERE.parent / "user_data" / "strategies")
     assert {"SystemD", "DevilStra", "wtc"} <= on_disk and "StrategyHelper" not in on_disk
-    research = {c for f in (app_mod.HERE.parent / "lab/futures/research").glob("*.py") for c in app_mod.STRATEGY_CLASS.findall(f.read_text())}
+    research = strategy_classes(app_mod.HERE.parent / "lab/futures/research")
     assert set(toml["strategies"]) == on_disk | set(research), "add the class to lab/crypto/families.toml, or drop a stale line"
     assert {t["family"] for t in toml["strategies"].values()} <= set(toml["families"])
     assert all(t["inputs"] for t in toml["strategies"].values())
-
-
-def coverage_pages(client, query: str = "") -> str:
-    """Every page of /coverage joined in order: the Strategies table is paged (COVERAGE_PAGE rows a page)."""
-    first = client.get(f"/coverage?{query}").text
-    pages = int(m.group(1)) if (m := re.search(r"Page 1 of (\d+)", first)) else 1
-    return first + "".join(client.get(f"/coverage?{query}{'&' if query else ''}page={n}").text for n in range(2, pages + 1))
-
-
-def test_coverage_joins_the_families_to_the_results(conn, signed_in):
-    seed(conn)
-    conn.execute("TRUNCATE trials")  # family totals must exclude migration seeds and earlier tests' trials
-    conn.execute("INSERT INTO strategies (name, file, file_hash, timeframe) VALUES ('Mystery', 'x.py', 'h4', '5m'), "
-                 "('SystemD', 'user_data/strategies/system/SystemD.py', 'h5', '1d')")
-    for name, exchange, trades in (("SystemD", "binanceus", 120), ("SystemD", "kraken", 30), ("Mystery", "binanceus", 7)):
-        conn.execute("INSERT INTO strategy_windows (strategy, exchange, win, days, trades) VALUES (%s, %s, 'all', 900, %s)",
-                     (name, exchange, trades))
-    for month, ok in ((8, False), (9, True), (10, True)):
-        start = dt.date(2026, month, 1)
-        conn.execute("INSERT INTO walkforward (strategy, exchange, fold_start, train_start, test_end, cache_key, ok) "
-                     "VALUES ('SystemD', 'binanceus', %s, %s, %s, 'k', %s)", (start, start - dt.timedelta(days=180), start, ok))
-    conn.execute("INSERT INTO trials (strategy, exchange, variant) VALUES ('SystemD', 'binanceus', 'as-is'), "
-                 "('SystemD', 'binanceus', 'p1'), ('SystemD', 'kraken', 'as-is'), ('Mystery', 'binanceus', 'as-is')")
-    gates = [{"gate": g, "pass": True} for g in "abcde"]
-    for exchange, passed, oos in (("binanceus", 3, 42), ("kraken", 4, 8)):
-        conn.execute("INSERT INTO readiness (market, strategy, venue, score, ready, passed, trades, gates) "
-                     "VALUES ('crypto', 'SystemD', %s, NULL, false, %s, %s, %s)", (exchange, passed, oos, Jsonb(gates)))
-    trend = sum(t["family"] == "trend" for t in families()["strategies"].values())
-    body = coverage_pages(signed_in[1])
-    for needle in (f'1 of {trend}<br><span class="muted">2 months, 2 trials</span>',  # binanceus: a failed fold is no month
-                   f'1 of {trend}<br><span class="muted">0 months, 1 trials</span>',  # kraken
-                   f'1 of {trend}<br><span class="muted">2 months, 3 trials</span>',  # all venues
-                   "binanceus, kraken", ">150<", ">50<", "4 of 5 on kraken",
-                   '<td title="In the results only, not on disk.">gone</td>'):
-        assert needle in body, needle
-    # Mystery has results but no file and no toml line: gone, not untagged, and listed after every family.
-    assert re.search(r"<td>Mystery</td>\s*<td>gone</td>", body) and ">untagged<" not in body
-    assert body.index("/strategies/SystemD") < body.index(">Mystery<")
-
-
-def test_coverage_on_an_empty_database_has_no_untagged_row(conn, signed_in):
-    body = coverage_pages(signed_in[1])
-    assert ">untagged<" not in body and ">SystemD</a>" in body and ">BustShort<" in body
-
-
-def test_a_strategy_class_missing_from_the_toml_shows_untagged(conn, signed_in, tmp_path, monkeypatch):
-    app_mod, client = signed_in
-    (tmp_path / "Strategy001.py").write_text("class Strategy001(IStrategy):\n    pass\n")
-    (tmp_path / "sub").mkdir()
-    (tmp_path / "sub" / "Ghost.py").write_text("class Ghost(IStrategy):\n    pass\n\n\nclass Helper:\n    pass\n")
-    monkeypatch.setattr(app_mod, "STRATEGY_DIR", tmp_path)
-    assert app_mod.strategy_classes() == {"Strategy001", "Ghost"}
-    body = coverage_pages(client)
-    assert '<td class="down">untagged</td>' in body and ">Ghost</a>" in body and ">Helper<" not in body
 
 
 def seed_markets(c):
@@ -735,30 +650,6 @@ def test_accounts_shows_every_balance_and_kill_switch_read_only(conn, signed_in)
     # ui.md rule 7: the setup form opens in the kit dialog from the head's button, never inline on the page
     assert '<template id="setup-fields">' in body and 'id="create-setup" class="btn primary"' in body
     assert 'id="setup-form"' not in body and "kbUi.dialogMount(\"setup\"" in (pathlib.Path(__file__).parents[2] / "web/static/account-setups.js").read_text()
-
-
-def test_book_lists_the_strategies_clearing_zero_in_each_climate(conn, signed_in):
-    body = signed_in[1].get("/book").text
-    assert "No climate table yet" in body
-    conn.execute("INSERT INTO climate_scorecard (kind, name, exchange, variant, cell, days, trades, annual, lo, hi, trials) VALUES "
-                 "('benchmark', 'hold BTC', '', '', 'up/low', 120, 0, 0.80, 0.30, 1.40, 94), "
-                 "('strategy', 'Alpha', 'binanceus', 'tuned', 'up/low', 90, 40, 0.50, 0.12, 0.90, 94), "
-                 "('strategy', 'Beta', 'binanceus', 'tuned', 'up/low', 90, 40, 0.10, -0.20, 0.40, 94), "
-                 "('strategy', 'Beta', 'binanceus', 'tuned', 'down/high', 10, 3, 0.10, NULL, NULL, 94)")
-    body = signed_in[1].get("/book").text
-    assert "By market climate" in body and "up/low" in body and "12%" in body and "94 trials" in body
-    table = body.split("By market climate")[1].split("Running bots")[0]
-    assert "Beta" not in table and "Alpha" in table and "<td>down/high</td>" in table
-
-
-def test_book_sets_each_strategy_against_holding(conn, signed_in):
-    assert "No strategy comparison yet" in signed_in[1].get("/book").text
-    conn.execute("INSERT INTO horizon_verdict (strategy, exchange, variant, plan, days, strat_annual, plan_annual, diff_lo, diff_hi, verdict) VALUES "
-                 "('Alpha', 'binanceus', 'tuned', 'hold', 200, 0.50, 0.20, 0.10, 0.50, 'beats'), "
-                 "('Alpha', 'binanceus', 'tuned', 'trend', 200, 0.50, 0.30, -0.10, 0.50, 'open')")
-    body = signed_in[1].get("/book").text
-    assert "Each strategy against holding" in body and "1 of 2 comparisons beat a passive plan" in body
-    assert "200-day filter" in body and ">beats<" in body
 
 
 def test_desk_shows_lot_size_and_weather_bets_and_links_best_of_day_to_history(conn, signed_in):
@@ -926,25 +817,6 @@ def test_account_evidence_distinguishes_recursive_instability(conn, signed_in):
     assert data['bias'] == 'clean' and data['stability'] == 'unstable'
 
 
-def test_accounts_ranks_shadow_accounts_and_says_how_many_each_cohort_holds(conn, signed_in):
-    client = signed_in[1]
-    assert "No replay account yet" in client.get("/accounts").text
-    conn.execute("INSERT INTO shadow_accounts (account, strategy, exchange, cohort, capital, promoted_on, entry, state, "
-                 "retired_on, retired_why) VALUES "
-                 "('shadow-A-binanceus', 'A', 'binanceus', 'short', 1000, '2026-10-01', '{}', 'trial', NULL, NULL), "
-                 "('shadow-W-kraken', 'W', 'kraken', 'long', 1000, '2026-08-01', '{}', 'winning', NULL, NULL), "
-                 "('shadow-R-binanceus', 'R', 'binanceus', 'short', 1000, '2026-09-01', '{}', 'retired', '2026-10-01', "
-                 "'drawdown 25.0% past 20%')")
-    conn.execute("INSERT INTO shadow_marks (account, day, ret, equity) VALUES "
-                 "('shadow-A-binanceus', '2026-10-02', 0.10, 1100), ('shadow-A-binanceus', '2026-10-03', -0.05, 1045), "
-                 "('shadow-W-kraken', '2026-08-02', 0.30, 1300)")
-    body = client.get("/accounts").text
-    assert "Active short 1, active long 1, winning 1, retired 1." in body
-    table = body.split('id="shadow"')[1].split("Event-contract league accounts")[0]
-    assert table.index("shadow-W-kraken") < table.index("shadow-A-binanceus") < table.index("shadow-R-binanceus")
-    assert "+30.0%" in table and "+4.5%" in table and "5.0%" in table and "drawdown 25.0% past 20%" in table
-
-
 def test_every_table_sits_in_a_scroll_box():
     """Cells never wrap (site.css), so a bare table widens the whole page past the viewport (tr-242: /accounts at 2325 px on a 1280 px window)."""
 
@@ -954,36 +826,6 @@ def test_every_table_sits_in_a_scroll_box():
         bare += [f"{p.name}:{s.count(chr(10), 0, m.start()) + 1}" for m in re.finditer(r"<table\b", s)
                  if not re.search(r'<div class="scroll">\s*$', s[:m.start()])]
     assert bare == []
-
-
-def test_signal_filter_keeps_coverage_categories_separate(conn, signed_in):
-    client = signed_in[1]
-    price = coverage_pages(client, "signal_source=price")
-    structural = coverage_pages(client, "signal_source=structural")
-    assert ">SystemD</a>" in price and ">SystemD</a>" not in structural
-    assert "Signal source" in structural  # no crypto family is structural since tr-575, so the table is empty
-    assert '<h2 class="sec">Residual clusters</h2>' not in structural
-    assert "Clear the signal source filter" in structural
-    for path in ("/coverage", "/markets/book"):
-        assert client.get(path + "?signal_source=unknown").status_code == 404
-
-
-def test_coverage_pages_the_strategies_table(conn, signed_in, monkeypatch):
-    app_mod, client = signed_in
-    monkeypatch.setattr(app_mod, "COVERAGE_PAGE", 3)
-    total = len(families()["strategies"])  # on an empty database, every row is a families.toml line
-    pages = -(-total // app_mod.COVERAGE_PAGE)
-    assert pages > 2
-    first = client.get("/coverage").text
-    rows = first[first.index('id="strategies"'):].count("<tr>") - 1
-    assert rows == app_mod.COVERAGE_PAGE and f"Page 1 of {pages}" in first
-    assert f'href="?page=2#strategies">Next</a>' in first and ">Previous</a>" not in first
-    last = client.get(f"/coverage?page={pages}").text
-    assert ">Next</a>" not in last and f'href="?page={pages - 1}#strategies">Previous</a>' in last
-    filtered = client.get("/coverage?signal_source=price").text
-    assert 'href="?signal_source=price&amp;page=2#strategies"' in filtered
-    for bad in (0, pages + 1):
-        assert client.get(f"/coverage?page={bad}").status_code == 404
 
 
 def test_avenues_page_uses_the_canonical_register(conn, signed_in):
@@ -1057,18 +899,15 @@ def test_a_fill_from_before_the_record_says_so(conn, signed_in):
     assert "Recorded before decisions were traced" in body and "Miami above 67.99?" in body
 
 
-def test_a_crypto_trade_shows_its_markouts_and_reconcile(conn, signed_in):
+def test_a_crypto_trade_shows_its_reconcile(conn, signed_in):
     seed(conn)
     opened = conn.execute("SELECT open_date FROM bot_trades WHERE bot = 'kraken-s001'").fetchone()[0]
-    conn.execute("INSERT INTO markouts (bot, trade_id, open_date, horizon_min, pair, exchange, side, fill_slip, ret, "
-                 "btc_ret, beta, net, null_net, null_draws) VALUES ('kraken-s001', 1, %s, 60, 'BTC/USD', 'kraken', 1, "
-                 "0.0004, 0.015, 0.01, 1.0, 0.0031, -0.0012, 200)", (opened,))
     conn.execute("INSERT INTO reconcile (bot, n, pair, kind, live_open, bt_open, delay_s, price_gap, fee_gap, profit_gap) "
                  "VALUES ('kraken-s001', 1, 'BTC/USD', 'matched', %s, %s, 42, 0.0002, 0, -0.0011)", (opened, opened))
     _, client = signed_in
     assert 'href="/trades/freqtrade/1?bot=kraken-s001"' in client.get("/bots/kraken-s001").text
     body = client.get("/trades/freqtrade/1?bot=kraken-s001").text
-    for needle in ("BTC/USD", "60 min", "0.31%", "200 draws", "matched", "42 s", "-0.11%",
+    for needle in ("BTC/USD", "matched", "42 s", "-0.11%",
                    "Recorded before decisions were traced"):
         assert needle in body, needle
     assert client.get("/trades/freqtrade/1").status_code == 404  # a trade id is per bot
@@ -1335,47 +1174,6 @@ def test_history_rejects_bad_ranges(conn, signed_in):
     assert dt.datetime.now(dt.timezone.utc).date().isoformat() in future and "Next period" not in future
 
 
-def test_coverage_shows_the_stage_gaps_red(conn, signed_in):
-    body = signed_in[1].get("/coverage").text
-    assert "Lifecycle stages" in body and '<td class="down">missing</td>' in body
-    assert "<code>lab.stocks.paper</code>" in body
-
-
-def test_coverage_shows_stocks_backtest_and_gate_present_only_when_rows_exist(conn, signed_in):
-    def stocks_row():
-        page = signed_in[1].get("/coverage").text
-        return page[page.index("<td>stocks</td>"):].split("</tr>")[0]
-
-    empty = stocks_row()
-    assert "<code>lab.stocks.backtest</code>" not in empty and "<code>lab.stocks.gate</code>" not in empty
-    assert empty.count('class="down"') == 3  # backtest, gate and live
-    conn.execute("INSERT INTO market_backtests (family, venue, variant, params, start_at, end_at, orders, fills, trades, "
-                 "open_fills, metrics, returns, events, daily, trials) VALUES ('trend', 'alpaca', 'v', '{}', now(), now(), "
-                 "0, 0, 0, 0, '{}', '{}', '{}', '{}', 0)")
-    conn.execute("INSERT INTO readiness (market, venue, strategy, ready, passed, trades, gates) "
-                 "VALUES ('stocks', 'alpaca', 'trend/v', false, 0, 0, '[]')")
-    full = stocks_row()
-    assert "<code>lab.stocks.backtest</code>" in full and "<code>lab.stocks.gate</code>" in full
-    assert full.count('class="down"') == 1  # live
-
-
-def test_coverage_shows_futures_gate_and_paper_present_only_when_rows_exist(conn, signed_in):
-    def futures_row():
-        page = signed_in[1].get("/coverage").text
-        return page[page.index("<td>futures</td>"):].split("</tr>")[0]
-
-    empty = futures_row()
-    assert "<code>lab.futures.gate</code>" not in empty and "<code>lab.futures.paper</code>" not in empty
-    assert empty.count('class="down"') == 3  # gate, paper and live
-    conn.execute("INSERT INTO readiness (market, venue, strategy, ready, passed, trades, gates) "
-                 "VALUES ('futures', 'okx', 'DonchianLongShort', false, 0, 0, '[]')")
-    conn.execute("INSERT INTO paper_accounts (account, family, variant, venue, params, capital, started_at) "
-                 "VALUES ('futures-funding-aaaa1111', 'funding', 'aaaa1111', 'futures', '{}', 10000, now())")
-    full = futures_row()
-    assert "<code>lab.futures.gate</code>" in full and "<code>lab.futures.paper</code>" in full
-    assert full.count('class="down"') == 1  # live
-
-
 @pytest.fixture
 def calendar_clock(monkeypatch):
     class Clock(dt.datetime):
@@ -1474,19 +1272,6 @@ def test_calendar_on_an_empty_database_says_why(conn, signed_in):
     assert "No calendar yet" in signed_in[1].get("/calendar").text
 
 
-def test_race_ranks_one_days_shadow_marks_by_equity_with_state_and_trades(conn, signed_in):
-    client = signed_in[1]
-    assert "No short account was marked" in client.get("/race").text
-    conn.execute("INSERT INTO shadow_accounts (account, strategy, exchange, cohort, capital, promoted_on, entry, state) VALUES "
-                 "('shadow-A-binanceus', 'A', 'binanceus', 'short', 1000, '2026-10-01', '{}', 'trial'), "
-                 "('shadow-B-kraken', 'B', 'kraken', 'short', 1000, '2026-10-01', '{}', 'winning')")
-    conn.execute("INSERT INTO shadow_marks (account, day, ret, equity) VALUES "
-                 "('shadow-A-binanceus', '2026-10-02', 0.10, 1100), ('shadow-B-kraken', '2026-10-02', 0.20, 1200), "
-                 "('shadow-A-binanceus', '2026-10-03', 0.01, 1111)")
-    conn.execute("INSERT INTO strategy_daily (strategy, exchange, day, ret, pnl, trades) VALUES ('A', 'binanceus', '2026-10-02', 0.1, 100, 7)")
-    body = client.get("/race?day=2026-10-02").text
-    assert body.index("shadow-B-kraken") < body.index("shadow-A-binanceus")
-    assert "Winning" in body and "Trial" in body and "winning 1" in body and "/strategies/A?exchange=binanceus" in body
-    assert ">7<" in body and "Next day" in body and "Previous day" not in body
-    newest = client.get("/race").text
-    assert "2026-10-03 (UTC)" in newest and "Previous day" in newest and "Next day" not in newest
+@pytest.mark.parametrize("path", ["/cohorts", "/suggestions", "/coverage", "/race"])
+def test_the_retired_promotion_pages_are_gone(conn, signed_in, path):
+    assert signed_in[1].get(path).status_code == 404

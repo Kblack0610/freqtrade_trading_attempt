@@ -44,7 +44,7 @@ def test_the_glossary_defines_every_scorecard_column():
     g = tomllib.loads(GLOSSARY.read_text())
     assert [c["name"].lower().replace(" ", "_") for c in g["column"]] == [
         {"ret": "return", "marked_at": "marked"}.get(c, c) for c in leagues.COLUMNS]
-    assert all(t["means"] for t in g["term"]) and {"Paper", "League", "Account", "Replay account", "Cohort"} <= {
+    assert all(t["means"] for t in g["term"]) and {"Paper", "League", "Account", "Cohort"} <= {
         t["name"] for t in g["term"]}
 
 

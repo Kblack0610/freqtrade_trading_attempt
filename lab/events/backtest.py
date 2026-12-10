@@ -21,13 +21,13 @@ The replay (replay, settle):
 The result (evaluate) is a trade table in the shape metrics.window_metrics reads, one row per fill: open_date the
 fill, close_date the settlement, open_rate the price, close_rate the payout per contract, profit_abs net of every
 fee, profit_ratio that over the cost with fees. Daily returns chain on `wallet` (metrics.daily_returns), and the
-interval on the per-trade return is confidence.interval resampled by event, with suggest.toml [confidence], so an
+interval on the per-trade return is confidence.interval resampled by event, with lab/core/gates.toml [confidence], so an
 event contract clears the same bar a strategy does.
 
 run() registers the trial before it reads any result, in the crypto lab's `trials` register (strategy = the
 family, exchange = the venue, variant = a hash of the params and the window's first day), and stores one
 market_backtests row per family, venue, variant and window (migrations 022, 049). The deflated Sharpe counts every
-trial on any markets venue (trial_count). Pooling windows into a verdict is lab/events/families.py gate().
+trial on any markets venue (risk.trial_count). Pooling windows into a verdict is lab/events/families.py gate().
 """
 
 import datetime as dt
@@ -259,11 +259,6 @@ def calibration(fills: pd.DataFrame, resolutions: dict) -> dict:
             "prob_mean": float(p_.mean()), "prob_hit": float(y_.mean())}
 
 
-def trial_count(conn, cfg: dict) -> int:
-    """Trials on every markets venue: the betting lane's own multiple-testing count."""
-    return conn.execute("SELECT count(*) FROM trials WHERE exchange = ANY(%s)", (list(cfg["venues"]),)).fetchone()[0]
-
-
 def evaluate(trades: pd.DataFrame, start: dt.datetime, end: dt.datetime, wallet: float, seed: int,
              ccfg: dict, trials: int, events=None, event: bool = True) -> dict:
     """window_metrics over the replay's days (to the last settlement, if later than end), the per-trade interval
@@ -331,7 +326,7 @@ def run(conn, strategy: Strategy, venue: str, book: pd.DataFrame, start: dt.date
     bcfg, variant = cfg["backtest"], variant_of(strategy.params)
     conn.execute("INSERT INTO trials (strategy, exchange, variant) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
                  (strategy.name, venue, f"{variant}:{pd.Timestamp(start).date()}"))
-    trials = trial_count(conn, cfg)
+    trials = risk.trial_count(conn, cfg["venues"])
     markets, res = known or load_markets(conn, venue, book["market_id"].unique().tolist())
     fee_cfg = bcfg.get("fees", {}).get(venue)
     fills, sent = replay(book, markets, res, strategy, bcfg, fee_cfg)

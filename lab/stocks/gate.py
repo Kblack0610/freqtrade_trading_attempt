@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The stock gate: each family variant's walk-forward windows (lab/stocks/backtest.py) pooled before the lockbox and judged
-by lab/events/families.py verdict() with the suggest.toml [confidence] thresholds, one readiness row per variant.
+by lab/events/families.py verdict() with the lab/core/gates.toml [confidence] thresholds, one readiness row per variant.
 
   python -m lab.stocks.gate     # read the newest backtest run, write the `stocks` rows of readiness
 

@@ -3,9 +3,10 @@ import datetime as dt
 import numpy as np
 import pandas as pd
 
-from lab.crypto import analyze, suggest, volatility
+from lab.core import config as core_config
+from lab.crypto import analyze, volatility
 
-CFG = suggest.load_all()
+CFG = core_config.load_config()
 LOCKBOX = CFG["lockbox"]["start"]
 
 

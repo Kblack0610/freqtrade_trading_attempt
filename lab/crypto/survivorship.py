@@ -2,7 +2,7 @@
 """Survivorship rerun: each tuned walk-forward fold's test month backtested again over the pairs its venue listed then.
 
 A venue's whitelist is today's liquid survivors (lab/crypto/universe.py), so a walk-forward fold never trades a pair that
-was later delisted. For each venue in suggest.toml [confidence] survivorship_venues, this takes every strategy's newest
+was later delisted. For each venue in lab/core/gates.toml [confidence] survivorship_venues, this takes every strategy's newest
 survivorship_folds tuned folds and, for each, the pairs pair_listings lists in its test month (lab/crypto/listings.py),
 delisted ones included. Coverage is the share of those pairs' candles, over the part of the month each was listed, found
 on disk at the strategy's timeframe. A fold under survivorship_min_coverage stores its coverage alone; the rest are
@@ -31,7 +31,8 @@ import numpy as np
 import pandas as pd
 from psycopg.types.json import Jsonb
 
-from lab.crypto import analyze, backfill, suggest
+from lab.core import config as core_config
+from lab.crypto import analyze, backfill
 
 # Change when an edit changes a stored rerun's result, so every fold reruns once.
 IMPLEMENTATION = "tr-600"  # tr-600: keeps each trade's pair (dated)
@@ -152,7 +153,7 @@ def plan(conn, c: dict) -> list[dict]:
     or of other candles."""
     cols = ["strategy", "exchange", "train_start", "fold_start", "test_end", "cache_key", "params", "survivorship",
             "file", "timeframe"]
-    rows = [dict(zip(cols, r)) for r in conn.execute(FOLDS, (c["survivorship_venues"], suggest.load_all()["lockbox"]["start"]))]
+    rows = [dict(zip(cols, r)) for r in conn.execute(FOLDS, (c["survivorship_venues"], core_config.load_config()["lockbox"]["start"]))]
     want = settings(c)
     out = []
     for r in newest(rows, c["survivorship_folds"]):
@@ -179,7 +180,7 @@ def record(task: dict, c: dict, res: dict | None) -> dict:
 
 
 def run(conn, runner: Runner, stop_at: float | None = None) -> dict:
-    c = suggest.load_all()["confidence"]
+    c = core_config.load_config()["confidence"]
     todo = plan(conn, c)
     print(f"survivorship: {len(todo)} folds to rerun on {' '.join(c['survivorship_venues'])}", flush=True)
     budget = analyze.Budget(analyze.MEMORY_GB)

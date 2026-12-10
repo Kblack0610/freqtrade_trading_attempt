@@ -1,26 +1,26 @@
 #!/usr/bin/env python3
-"""Whether a strategy on an exchange has earned real money. Advice for a human, like lab/crypto/suggest.py: nothing
-here touches a bot, and lab/crypto/league.py refuses real money whatever this says.
+"""Whether the system on an exchange has earned real money (tr-500). Advice for a human: nothing here touches a bot,
+and lab/crypto/bot.py refuses real money whatever this says. Only the system's strategies (lab/families/generate.py
+system_names) get a row; every walk-forward result still forms the population the score shrinks toward.
 
 The score is 100 x P(true net expectancy per trade > 0): each strategy's pooled walk-forward result, shrunk
 toward the population of everything walk-forward has tried (metrics.shrink). It is one number beside hard gates,
 not a blend of them, because no weighting of these gates has any evidence behind it. Ready means every gate in
-suggest.toml [confidence] passes, the score included. It means worth a small capped experiment, not safe.
+lab/core/gates.toml [confidence] passes, the score included. It means worth a small capped experiment, not safe.
 
 Out of sample means the tuned returns: months hyperopt never saw. So the score is about tuning on the months
 before and trading the next, and the walk-forward candidates were themselves chosen on a trailing year.
 
 Retiring is its own test, apart from lab/money/watcher.py's hard stop on capital: decay() runs a one-sided CUSUM (Page 1954;
 a sequential probability ratio test restarted at zero) over a bot's closed dry-run trades, against the low end of
-the strategy's out-of-sample interval. A crossing is the "not decayed" gate failing and a retire suggestion for each
-bot running it. One bad week cannot cross the bar; a sustained run of trades below the out-of-sample edge does.
+the strategy's out-of-sample interval. A crossing is the "not decayed" gate failing. One bad week cannot cross the bar; a sustained run of trades below the out-of-sample edge does.
 
 Every run first adds what was tried to the trial register, `trials`, which keeps a row when its strategy goes:
-each strategy x exchange as it stands, under each setup overlay (lab/crypto/variants.toml) and with each tuned parameter set.
-The effective trial count is the crypto lab's share of the register (trial_count) at the window's effective share
+each strategy x exchange as it stands and with each tuned parameter set. The effective trial count is the crypto
+lab's share of the register (risk.trial_count over every venue but other_lanes) at the window's effective share
 (metrics.effective_trials).
 
-Run alone with `python lab/crypto/confidence.py`; lab/crypto/analyze.py and lab/crypto/walkforward.py run it after suggest.
+Run alone with `python lab/crypto/confidence.py`; lab/crypto/analyze.py and lab/crypto/walkforward.py run it.
 """
 
 import datetime as dt
@@ -39,7 +39,8 @@ from lab.inputs import call_rules
 from lab import metrics
 from lab.core import risk
 from lab.core import readiness
-from lab.crypto import robustness, suggest
+from lab.crypto import robustness
+from lab.families import generate
 from lab.core.db import connect
 from lab.events import venues as market_venues
 from lab.core.config import gate
@@ -48,8 +49,6 @@ USER_DATA = Path(os.environ.get("FT_USER_DATA", Path(__file__).resolve().parents
 REGISTER = [
     "INSERT INTO trials (strategy, exchange, variant) SELECT DISTINCT strategy, exchange, 'as-is' "
     "FROM strategy_windows ON CONFLICT DO NOTHING",
-    "INSERT INTO trials (strategy, exchange, variant) SELECT DISTINCT strategy, exchange, 'overlay:' || overlay "
-    "FROM overlay_windows ON CONFLICT DO NOTHING",
     "INSERT INTO trials (strategy, exchange, variant) SELECT DISTINCT strategy, exchange, md5(params::text) "
     "FROM walkforward WHERE params IS NOT NULL ON CONFLICT DO NOTHING",
     "INSERT INTO trials (strategy, exchange, variant) SELECT w.strategy, w.exchange, "
@@ -74,7 +73,6 @@ SELECT strategy, venue, profit_ratio FROM fills
 WHERE source NOT IN ('drill', 'call', 'paper') AND NOT (venue = ANY(%s)) AND NOT is_open AND profit_ratio IS NOT NULL
 ORDER BY close_date, fill_id
 """
-ROSTER = "SELECT strategy, exchange, name FROM bots WHERE last_seen >= %s ORDER BY name"
 
 PAIRS = """
 SELECT t.strategy, t.exchange, count(*), sum(t.profit_ratio)
@@ -89,23 +87,62 @@ def venue_fee(exchange: str) -> float | None:
     return json.loads(path.read_text()).get("fee") if path.is_file() else None
 
 
-def trial_count(conn) -> int:
-    """The crypto lab's tries. lab/events/backtest.py registers event-contract variants in the same register under
-    their venue, and lab/inputs/call_rules.py its rules under 'calls', and each counts only its own; they are other lanes'
-    tries and do not raise this lane's bar."""
-    return conn.execute("SELECT count(*) FROM trials WHERE NOT (exchange = ANY(%s))",
-                        ([*market_venues(), call_rules.EXCHANGE],)).fetchone()[0]
+def other_lanes() -> list[str]:
+    """The venues whose trials are other lanes' tries: lab/events/backtest.py registers event-contract variants under
+    their venue and lab/inputs/call_rules.py its rules under 'calls'. The crypto lab's count is everything else."""
+    return [*market_venues(), call_rules.EXCHANGE]
 
 
 def register(conn) -> int:
     for sql in REGISTER:
         conn.execute(sql)
-    return trial_count(conn)
+    return risk.trial_count(conn, other_lanes(), others=True)
+
+
+def load_facts(conn, cfg: dict) -> dict:
+    """Each strategy's bias checks, its analysis windows, yearly returns and most correlated peer, its walk-forward folds
+    before the lockbox, and each venue's overfit probability."""
+    strategies = {}
+    for name, file, startup, err in conn.execute("SELECT name, file, startup_candle_count, load_error FROM strategies"):
+        strategies[name] = {"file": file, "startup": startup, "load_error": err, "lookahead": None,
+                            "lookahead_indicators": None, "recursive": None, "recursive_indicators": None}
+    for name, kind, has_bias, ind in conn.execute("SELECT strategy, kind, has_bias, biased_indicators FROM bias_checks"):
+        if name in strategies:
+            strategies[name][kind] = has_bias
+            strategies[name][f"{kind}_indicators"] = ind
+    series: dict = {}
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM strategy_windows")
+    cols = [c.name for c in cur.description]
+    for row in cur:
+        r = dict(zip(cols, row))
+        series.setdefault((r["strategy"], r["exchange"]), {"windows": {}, "years": [], "max_rho": None})
+        series[(r["strategy"], r["exchange"])]["windows"][r["win"]] = r
+    for s, e, year, days, ret in conn.execute(
+            "SELECT strategy, exchange, extract(year FROM day)::int, count(*), "
+            "exp(sum(ln(greatest(1 + ret, 1e-9)))) - 1 FROM strategy_daily GROUP BY 1, 2, 3 ORDER BY 1, 2, 3"):
+        if (s, e) in series:
+            series[(s, e)]["years"].append({"year": year, "days": days, "ret": ret})
+    for s, e, other, rho in conn.execute(
+            "SELECT DISTINCT ON (strategy, exchange) strategy, exchange, other, rho FROM correlations "
+            "ORDER BY strategy, exchange, abs(rho) DESC"):
+        if (s, e) in series:
+            series[(s, e)]["max_rho"] = (rho, other)
+    walkforward: dict = {}
+    cur.execute("SELECT * FROM walkforward WHERE ok AND test_end <= %s ORDER BY strategy, exchange, fold_start",
+                (cfg["lockbox"]["start"],))
+    cols = [c.name for c in cur.description]
+    for row in cur:
+        r = dict(zip(cols, row))
+        walkforward.setdefault((r["strategy"], r["exchange"]), []).append(r)
+    overfit = {(e, w): pbo for e, w, pbo in conn.execute("SELECT exchange, win, pbo FROM overfit")}
+    return {"strategies": strategies, "series": series, "walkforward": walkforward, "overfit": overfit,
+            "system": generate.system_names()}
 
 
 def load(conn, cfg: dict, now: dt.datetime | None = None) -> dict:
     now = now or dt.datetime.now(dt.timezone.utc)
-    facts = suggest.load_facts(conn, cfg, now)
+    facts = load_facts(conn, cfg)
     daily: dict = {}
     lockbox = cfg["lockbox"]["start"]
     for s, e, day, ret in conn.execute("SELECT strategy, exchange, day, ret FROM strategy_daily WHERE day < %s "
@@ -129,9 +166,6 @@ def load(conn, cfg: dict, now: dt.datetime | None = None) -> dict:
     facts["live_returns"] = {}
     for s, e, ret in conn.execute(LIVE_RETURNS, (market_venues(),)):
         facts["live_returns"].setdefault((s, e), []).append(ret)
-    facts["roster"] = {}
-    for s, e, name in conn.execute(ROSTER, (now - suggest.ROSTER_STALE,)):
-        facts["roster"].setdefault((s, e), []).append(name)
     facts["pairs"] = {}
     for s, e, n, total in conn.execute(PAIRS, (lockbox, lockbox)):
         facts["pairs"].setdefault((s, e), []).append((n, total))
@@ -502,34 +536,13 @@ def rows(facts: dict, trials: int, cfg: dict) -> list[dict]:
     ev = evidence(facts["walkforward"], cfg["confidence"])
     score = scores(ev, cfg["confidence"])
     out = []
-    for pair in sorted(set(facts["series"]) | set(ev)):
+    for pair in sorted(p for p in set(facts["series"]) | set(ev) if p[0] in facts["system"]):
         g = gates(pair, facts, ev.get(pair), score.get(pair), trials, cfg, venue_agreement(pair[0], ev, cfg["confidence"]))
         e = ev.get(pair) or {}
         low = low_turnover(pair, facts, {"trades": e.get("trades", 0)}, cfg["confidence"])
         out.append({"venue": pair[1], "strategy": pair[0], "score": low["score"] if low else score.get(pair), "ready": all(x["pass"] for x in g),
                     "passed": sum(x["pass"] for x in g), "trades": e.get("trades", 0), "expectancy": e.get("mean"),
                     "trials": trials, "gates": Jsonb(g)})
-    return out
-
-
-def retire_rows(facts: dict, cfg: dict) -> list[dict]:
-    """A retire suggestion for each roster bot whose strategy's live trades crossed the decay bar."""
-    c, out = cfg["confidence"], []
-    ev = evidence(facts["walkforward"], c)
-    for pair, bots in sorted(facts["roster"].items()):
-        d = decay(facts["live_returns"].get(pair, []), ev.get(pair) or {"returns": [], "lo": None}, c)
-        if not d or d["at"] is None:
-            continue
-        g = decay_gate(d, c)
-        for bot in bots:
-            out.append(dict(kind="retire", strategy=pair[0], exchange=pair[1], bot=bot, score=None,
-                            summary=f"Live trades have decayed: the CUSUM crossed its bar of {d['bar']:.1f} at trade {d['at']} "
-                                    f"of {d['trades']}, so they sit below the out-of-sample low end of "
-                                    f"{ev[pair]['lo']:+.2%} a trade for long enough that chance is unlikely.",
-                            action=f"Retire {bot} once it is flat: replace its row of roster.tsv in place with a promoted "
-                                   "candidate and delete that pod's state-freqtrade-league-<N> PVC. This is the decay test "
-                                   "of docs/operating-rules.md; a drawdown alone is not.",
-                            gates=[g]))
     return out
 
 
@@ -543,14 +556,13 @@ def cleared_pairs(conn, cfg: dict) -> set[tuple]:
 
 
 def run(conn, cfg: dict | None = None) -> dict:
-    cfg = cfg or suggest.load_all()
+    cfg = cfg or core_config.load_config()
     trials = register(conn)
     facts = load(conn, cfg)
     out = rows(facts, trials, cfg)
     readiness.store(conn, readiness.CRYPTO, out)
-    retired = suggest.store(conn, retire_rows(facts, cfg), suggest.DECAY)
     return {"confidence": len(out), "confidence_ready": sum(r["ready"] for r in out), "trial_register": trials,
-            "decayed": sum(retired["suggestions"].values())}
+            "decayed": sum(not g["pass"] for r in out for g in r["gates"].obj if g["gate"] == "not decayed")}
 
 
 if __name__ == "__main__":
