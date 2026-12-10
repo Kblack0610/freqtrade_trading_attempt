@@ -29,14 +29,13 @@ import sys
 from dataclasses import dataclass
 
 import pandas as pd
-from psycopg.types.json import Jsonb
 
 from lab.core import config as core_config
 from lab import metrics
 from lab.core.db import connect
 from lab.core.grid import variant_of
 from lab.crypto import confidence as conf
-from lab.events.backtest import Lookahead, evaluate
+from lab.events.backtest import Lookahead, evaluate, save
 from lab.inputs import calls
 from lab.market import bps_fee
 from lab.stocks import paper
@@ -146,20 +145,7 @@ def store(conn, family: str, params: dict, res: Result, start: dt.date, end: dt.
     out = evaluate(t, s, e, cfg["paper"]["capital"], metrics.seed_of(family, venue, variant, "confidence"), ccfg, trials,
                    event=False)
     ev, events = out["interval"], t["close_date"].dt.strftime("%Y-%m-%d").tolist()
-    conn.execute(
-        """INSERT INTO market_backtests (family, venue, variant, params, start_at, end_at, orders, fills, trades,
-               open_fills, metrics, returns, events, daily, expectancy, expectancy_lo, expectancy_hi, dsr, trials,
-               computed_at)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now())
-           ON CONFLICT (family, venue, variant, start_at) DO UPDATE SET params = EXCLUDED.params,
-               end_at = EXCLUDED.end_at, orders = EXCLUDED.orders, fills = EXCLUDED.fills, trades = EXCLUDED.trades,
-               open_fills = EXCLUDED.open_fills, metrics = EXCLUDED.metrics, returns = EXCLUDED.returns,
-               events = EXCLUDED.events, daily = EXCLUDED.daily, expectancy = EXCLUDED.expectancy,
-               expectancy_lo = EXCLUDED.expectancy_lo, expectancy_hi = EXCLUDED.expectancy_hi, dsr = EXCLUDED.dsr,
-               trials = EXCLUDED.trials, computed_at = now()""",
-        (family, venue, variant, Jsonb(params), s, e, res.orders, res.orders, len(t), res.open_fills,
-         Jsonb(out["metrics"]), ev["returns"].tolist(), events, out["daily"].tolist(), ev["mean"],
-         ev["lo"], ev["hi"], out["dsr"], trials))
+    save(conn, family, venue, variant, params, s, e, (res.orders, res.orders, len(t), res.open_fills), out, events, trials)
     return ({"orders": res.orders, "trades": len(t), "open": res.open_fills, "expectancy": ev["mean"]},
             {"variant": variant, "start_at": start, "end_at": end, "returns": ev["returns"].tolist(),
              "events": events})
