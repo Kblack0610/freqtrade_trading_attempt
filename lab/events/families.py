@@ -74,7 +74,6 @@ from psycopg.types.json import Jsonb
 from lab.core import config as core_config
 from lab.core.consts import UTC
 from lab.core import taxonomy
-from lab.crypto import confidence
 from lab import inputs, metrics
 from lab.core import risk
 from lab.core import readiness
@@ -894,7 +893,7 @@ def verdict(windows: list[dict], lockbox: list[dict] | None, pbo: float | None, 
     league (stocks, futures) passes None."""
     windows = sorted(windows, key=lambda r: r["start_at"])
     returns = [x for r in windows for x in r["returns"]]
-    ev = confidence.interval(returns, seed, c, [e for r in windows for e in r["events"]])
+    ev = metrics.expectancy_interval(returns, seed, c, [e for r in windows for e in r["events"]])
     daily = daily_of(windows)
     sr = risk.daily_sharpe(daily) if len(daily) > 2 else None
     dsr = risk.deflated_sharpe(daily, trials)

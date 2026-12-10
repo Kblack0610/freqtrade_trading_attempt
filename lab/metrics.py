@@ -150,6 +150,16 @@ def cluster_mean_ci(x: np.ndarray, groups: np.ndarray, seed: int, samples: int =
     return float(lo), float(hi)
 
 
+def expectancy_interval(returns, seed: int, cfg: dict, groups=None) -> dict:
+    """Per-trade net returns in time order with the mean's block-bootstrap interval: what confidence.scores reads. Its callers
+    are walk-forward folds and the event and stock backtests. With `groups` (each trade's
+    event) the bootstrap resamples whole events instead of blocks, since contracts on one event move together."""
+    x = np.asarray(returns, dtype=float)
+    lo, hi = (block_mean_ci(x, seed, level=cfg["expectancy_level"]) if groups is None else
+              cluster_mean_ci(x, groups, seed, level=cfg["expectancy_level"]))
+    return {"returns": x, "trades": len(x), "mean": float(x.mean()) if len(x) else None, "lo": lo, "hi": hi}
+
+
 def diff_ci(a: np.ndarray, b: np.ndarray, seed: int, samples: int = 1000, level: float = 0.90):
     """Bootstrap interval of mean(a) - mean(b) for two independent samples of trades."""
     a, b = np.asarray(a, dtype=float), np.asarray(b, dtype=float)

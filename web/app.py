@@ -34,7 +34,7 @@ from lab.money import guard as guard_lab
 from lab import inputs as inputs_lab
 from lab.inputs import call_rules
 from lab.inputs import calls as calls_lab
-from lab.core import db, readiness
+from lab.core import db, readiness, risk
 from lab.core import taxonomy
 from lab.crypto import diversity, universe, variations
 from lab import metrics
@@ -857,8 +857,8 @@ def strategy(request: Request, name: str, exchange: str = ""):
     daily = rows("SELECT day, ret FROM strategy_daily WHERE strategy = %s AND exchange = %s ORDER BY day", key)
     regimes = rows(REGIME_SPLIT, key)
     for r in regimes:
-        r["sharpe"] = r["mean"] / r["sd"] * math.sqrt(365) if r["sd"] else None
-        r["annual"] = (1 + r["mean"]) ** 365 - 1 if r["mean"] is not None and r["mean"] > -1 else None
+        r["sharpe"] = r["mean"] / r["sd"] * math.sqrt(risk.YEAR) if r["sd"] else None
+        r["annual"] = (1 + r["mean"]) ** risk.YEAR - 1 if r["mean"] is not None and r["mean"] > -1 else None
     return page(
         request, "strategy.html", s=found[0], exchange=exchange, exchanges=exchanges, method=strategy_method(name),
         max_cost_sr=core_config.load_config()["risk"]["max_cost_sr"],

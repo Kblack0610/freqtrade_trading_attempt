@@ -34,7 +34,6 @@ from lab.core import config as core_config
 from lab import metrics
 from lab.core.db import connect
 from lab.core.grid import variant_of
-from lab.crypto import confidence as conf
 from lab.events.backtest import Lookahead, evaluate, store_row
 from lab.inputs import calls
 from lab.market import bps_fee
@@ -123,7 +122,7 @@ def fit_variant(rows: list[dict], start: dt.date, family: str, ccfg: dict) -> st
     lows: dict[str, float] = {}
     for v in dict.fromkeys(r["variant"] for r in rows):
         mine = [r for r in seen(rows, start) if r["variant"] == v]
-        lo = conf.interval([x for r in mine for x in r["returns"]], metrics.seed_of(family, paper.VENUE, v, "fit"), ccfg,
+        lo = metrics.expectancy_interval([x for r in mine for x in r["returns"]], metrics.seed_of(family, paper.VENUE, v, "fit"), ccfg,
                            [e for r in mine for e in r["events"]])["lo"]
         if lo is not None:
             lows[v] = lo
