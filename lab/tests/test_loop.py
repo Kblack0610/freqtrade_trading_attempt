@@ -116,6 +116,18 @@ def test_sync_reports_retunes_and_only_acks_after_board_success(monkeypatch, dry
         assert calls == [("pending",)]
 
 
+@pytest.mark.parametrize("code, filed", [(0, True), (3, True), (4, True), (1, False), (6, False)])
+def test_board_reads_an_inboxed_row_as_filed(monkeypatch, code, filed):
+    # 4 is notes' EXIT_INBOXED: a runner's row waits in the outbox for inbox-triage (FAILED 2026-12-10, ar-7524).
+    monkeypatch.setattr(research_sync.subprocess, "run",
+                        lambda cmd, **kw: research_sync.subprocess.CompletedProcess(cmd, code))
+    if filed:
+        research_sync.board("check(trader): row", ["detail"])
+    else:
+        with pytest.raises(SystemExit, match=f"notes ptask add exited {code}"):
+            research_sync.board("check(trader): row", ["detail"])
+
+
 def test_sync_reads_on_the_site_and_acks_with_the_writer_role(monkeypatch):
     cmds = []
 

@@ -77,7 +77,9 @@ def kubectl_research(*args: str) -> str:
 def board(text: str, details: list[str]) -> None:
     cmd = ["notes", "ptask", "trader", "--agent", "add", text] + [a for d in details for a in ("--detail", d)]
     code = subprocess.run(cmd).returncode
-    if code not in (0, 3):  # 3: the same open row is already there
+    # 3: the same open row is already there. 4: the line went to the outbox, where inbox-triage files it;
+    # a caller reads 4 as filed (dotfiles QUEUE.md, "Board contract").
+    if code not in (0, 3, 4):
         raise SystemExit(f"notes ptask add exited {code}")
 
 
