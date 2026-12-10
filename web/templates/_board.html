@@ -3,6 +3,8 @@
   <thead><tr><th>Strategy</th><th>Exchange</th><th>Timeframe</th><th class="n">Trades</th><th class="n">Return</th><th class="n">CAGR</th>
     <th class="n" title="Annualized Sharpe and its 90% bootstrap interval">Sharpe (90% CI)</th>
     <th class="n" title="Probability the Sharpe beats the best one luck gives among all strategies tested">Deflated Sharpe</th>
+    <th title="How the Sharpe was fitted: in sample (a plain backtest) or out of sample (tuned walk-forward folds); it sets the realistic Sharpe's haircut (Ch3 Table 14)">Fit</th>
+    <th class="n" title="Chance the true Sharpe is above zero given the window's length (Lo 2002), graded high, medium or low">Confidence</th>
     <th class="n">Max drawdown</th><th class="n">Profit factor</th><th class="n" title="Mean profit per trade after fees and its 90% interval">Per trade</th>
     <th class="n" title="Mean price move per trade before fees and its 90% interval. A venue whose round-trip fee is below the low end keeps the edge.">Before fees</th><th class="n" title="Wins-losses, win rate vs the breakeven win rate">W-L, win% vs breakeven%</th>
     <th class="n" title="90-day Monte Carlo, p10 / p50 / p90">90-day estimate</th><th class="n" title="Chance the next 90 days lose money">Chance of loss</th><th class="n" title="Trades still needed before the low end of the per-trade interval can clear zero, if the mean and spread hold">Trades needed</th><th>Note</th></tr></thead>
@@ -16,6 +18,8 @@
     <td class="n {{ w.cagr | tone }}">{{ w.cagr | pct }}</td>
     <td class="n">{{ w.sharpe | num(2) }} <span class="muted">({{ w.sharpe_lo | num(2) }}, {{ w.sharpe_hi | num(2) }})</span></td>
     <td class="n">{{ w.dsr | pct(0) }}</td>
+    <td>{{ w.fit_rating or "-" }}</td>
+    <td class="n">{{ w.confidence_p | pct(0) }}{% if w.confidence_grade %} <span class="muted">{{ w.confidence_grade }}</span>{% endif %}</td>
     <td class="n">{{ w.max_drawdown | pct }}</td>
     <td class="n">{{ w.profit_factor | num(2) }}</td>
     <td class="n">{{ w.expectancy | pct(2) }} <span class="muted">({{ w.expectancy_lo | pct(2) }}, {{ w.expectancy_hi | pct(2) }})</span></td>

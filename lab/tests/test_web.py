@@ -243,6 +243,20 @@ def test_each_strategy_displays_its_sharpe(conn, signed_in):
         assert f'<td class="n">{value} <span class="muted">(' in detail.text
 
 
+def test_each_strategy_shows_its_fit_and_confidence_rating(conn, signed_in):
+    seed(conn)
+    conn.execute("UPDATE strategy_windows SET fit_rating = 'in sample', confidence_p = 0.977, confidence_grade = 'high' "
+                 "WHERE strategy = 'Strategy001'")
+    _, client = signed_in
+    board = client.get("/strategies").text
+    assert ">Fit</th>" in board and ">Confidence</th>" in board
+    row = next(r for r in re.findall(r"<tr[^>]*>(.*?)</tr>", board, re.S) if "/strategies/Strategy001?" in r)
+    assert "<td>in sample</td>" in row and '98% <span class="muted">high</span>' in row
+    detail = client.get("/strategies/Strategy001?exchange=binanceus").text
+    assert ">Fit</th>" in detail and ">Confidence</th>" in detail
+    assert "<td>in sample</td>" in detail and '98% <span class="muted">high</span>' in detail
+
+
 def test_a_biased_strategy_ranks_last_however_good_it_looks(conn, signed_in):
     seed(conn)
     text = signed_in[1].get("/strategies").text
