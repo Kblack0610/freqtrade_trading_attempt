@@ -136,6 +136,10 @@ def test_full_history_in_yearly_chunks_then_cached(lab):
     # the confidence gate reads the "all" window
     assert one(lab, "SELECT count(*) FROM overfit WHERE exchange = 'binanceus' AND win = 'all' AND pbo BETWEEN 0 AND 1") == 1
     assert one(lab, "SELECT bool_and(dsr BETWEEN 0 AND 1) FROM strategy_windows WHERE dsr IS NOT NULL")
+    # every window is a plain backtest, so in sample, and its confidence grade follows its probability
+    assert one(lab, "SELECT bool_and(fit_rating = 'in sample') FROM strategy_windows")
+    assert one(lab, "SELECT bool_and(confidence_p BETWEEN 0 AND 1 AND confidence_grade IN ('high', 'medium', 'low')) "
+                    "FROM strategy_windows WHERE sharpe IS NOT NULL")
     # every trade stakes 300 of a 1000 wallet for 8 hours in 48, so 5% of capital is in the market
     assert one(lab, "SELECT bool_and(abs(capital_exposure - 0.05) < 0.002) FROM strategy_windows WHERE win = '365d'")
     assert one(lab, "SELECT bool_and(hold_excess_lo < hold_excess AND hold_excess < hold_excess_hi) FROM strategy_windows")

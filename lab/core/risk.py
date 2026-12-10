@@ -110,10 +110,37 @@ def annual_vol(returns) -> float | None:
     return None if sd == 0 or not np.isfinite(sd) else float(sd * math.sqrt(YEAR))
 
 
-def realistic_sharpe(sharpe: float | None, fit_factor: float, ceiling: float) -> float | None:
-    """Ch2 and Ch3 Table 14: the back-test Sharpe times the haircut for how it was fitted (0.75 out-of-sample
-    bootstrap, 0.60 to 0.70 in sample), capped at the Sharpe achievable in one asset class (about 0.40)."""
-    return None if sharpe is None else float(min(sharpe * fit_factor, ceiling))
+# How a window's Sharpe was fitted: "in sample" from a plain backtest of the strategy as written, "out of sample" from
+# tuned walk-forward folds on months the tuner never saw.
+IN_SAMPLE, OUT_OF_SAMPLE = "in sample", "out of sample"
+
+
+def fit_factor(rating: str, risk_cfg: dict) -> float:
+    """Ch3 Table 14: the Sharpe haircut a fitting rating implies, from lab/core/gates.toml [risk] (0.65 in sample,
+    0.75 out-of-sample bootstrap)."""
+    return {IN_SAMPLE: risk_cfg["fit_in_sample"], OUT_OF_SAMPLE: risk_cfg["fit_out_of_sample"]}[rating]
+
+
+def realistic_sharpe(sharpe: float | None, factor: float, ceiling: float) -> float | None:
+    """Ch2 and Ch3 Table 14: the back-test Sharpe times the haircut for how it was fitted (fit_factor), capped
+    at the Sharpe achievable in one asset class (about 0.40)."""
+    return None if sharpe is None else float(min(sharpe * factor, ceiling))
+
+
+def sharpe_confidence(sharpe: float | None, days: int | None) -> float | None:
+    """P(true Sharpe > 0) of an annual Sharpe measured over `days`: Phi(SR sqrt(years) / sqrt(1 + SR^2 / 2)), the
+    Lo (2002) standard error of a Sharpe under normal returns. A per-window statistic, apart from confidence.py's
+    gate score. None without a Sharpe or a day."""
+    if sharpe is None or not days or days <= 0 or not math.isfinite(sharpe):
+        return None
+    return float(norm.cdf(sharpe * math.sqrt(days / YEAR) / math.sqrt(1 + sharpe ** 2 / 2)))
+
+
+def confidence_grade(p: float | None, high: float, medium: float) -> str | None:
+    """"high" at or above `high`, "medium" at or above `medium`, else "low"; None without a probability."""
+    if p is None:
+        return None
+    return "high" if p >= high else "medium" if p >= medium else "low"
 
 
 def speed_limit_ok(cost_sr: float | None, limit: float) -> bool:

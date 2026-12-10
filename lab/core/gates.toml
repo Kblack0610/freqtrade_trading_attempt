@@ -2,12 +2,18 @@
 # lab/core/config.py reads this file. Crypto-only suggestion and research settings stay in lab/crypto/suggest.toml.
 
 [risk]
-# The realistic Sharpe is the back-test Sharpe times fit_factor (Ch3 Table 14: 0.75 out-of-sample bootstrap, 0.60 to
-# 0.70 in sample; the nightly windows are in sample), capped at achievable_sr (Ch2: about 0.40 for one asset class).
-fit_factor = 0.65
+# The realistic Sharpe is the back-test Sharpe times the haircut its fitting rating implies (Ch3 Table 14: 0.60 to
+# 0.70 in sample, 0.75 out-of-sample bootstrap; the nightly windows are in sample), capped at achievable_sr (Ch2:
+# about 0.40 for one asset class).
+fit_in_sample = 0.65
+fit_out_of_sample = 0.75
 achievable_sr = 0.40
 # Returns whose skew is below this carry the negative_skew flag (Ch2).
 skew_floor = 0.0
+# A window's confidence grade from P(true Sharpe > 0) (lab/core/risk.py sharpe_confidence): high at or above
+# confidence_high, medium at or above confidence_medium, else low.
+confidence_high = 0.95
+confidence_medium = 0.75
 # The one volatility target (Ch9 Table 25), as a fraction of current capital: kelly of the full Kelly target (the
 # realistic Sharpe, achievable_sr until the system has its own), capped, halved when the system's returns are
 # negatively skewed. lab/core/risk.py book_vol_target: 20% at 0.40. Every sleeve and the system size to it.

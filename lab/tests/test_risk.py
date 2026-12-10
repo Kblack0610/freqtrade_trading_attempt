@@ -90,6 +90,31 @@ def test_realistic_sharpe_haircuts_then_caps():
     assert risk.realistic_sharpe(None, 0.65, 0.40) is None
 
 
+def test_fit_rating_sets_the_haircut_of_the_realistic_sharpe():
+    rk = core_config.load_config()["risk"]
+    in_sample = risk.realistic_sharpe(0.40, risk.fit_factor(risk.IN_SAMPLE, rk), 1.0)
+    out_of_sample = risk.realistic_sharpe(0.40, risk.fit_factor(risk.OUT_OF_SAMPLE, rk), 1.0)
+    assert math.isclose(in_sample, 0.26) and math.isclose(out_of_sample, 0.30)
+    with pytest.raises(KeyError):
+        risk.fit_factor("tuned", rk)
+
+
+def test_confidence_rating_of_a_planted_sharpe_and_length():
+    rk = core_config.load_config()["risk"]
+    grade = lambda p: risk.confidence_grade(p, rk["confidence_high"], rk["confidence_medium"])  # noqa: E731
+    # SR 2 over 3 years: z = 2 sqrt(3) / sqrt(3) = 2, Phi(2) = 0.97725.
+    p = risk.sharpe_confidence(2.0, 3 * 365)
+    assert math.isclose(p, 0.97725, abs_tol=1e-5) and grade(p) == "high"
+    # SR 1 over 1 year: z = 1 / sqrt(1.5) = 0.8165, Phi = 0.7929.
+    p = risk.sharpe_confidence(1.0, 365)
+    assert math.isclose(p, 0.7929, abs_tol=1e-4) and grade(p) == "medium"
+    p = risk.sharpe_confidence(0.5, 90)
+    assert p < 0.75 and grade(p) == "low"
+    assert risk.sharpe_confidence(-1.0, 365) < 0.5
+    assert risk.sharpe_confidence(None, 365) is None and risk.sharpe_confidence(1.0, 0) is None
+    assert grade(None) is None
+
+
 def test_negative_skew_flags_below_the_floor_only():
     assert risk.negative_skew(-0.3) is True and risk.negative_skew(0.3) is False
     assert risk.negative_skew(None) is None

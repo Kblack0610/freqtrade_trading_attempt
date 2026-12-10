@@ -801,13 +801,13 @@ def series_windows(key: tuple, daily: pd.DataFrame, trades: pd.DataFrame) -> lis
         t = trades[trades["close_date"] >= lo]
         m = metrics.window_metrics(d.reset_index(drop=True), t, metrics.seed_of(s, e, win, *o))
         rows.append({"strategy": s, "exchange": e, **({"overlay": o[0]} if o else {}), "win": win, **m,
-                     "_ret": pd.Series(d["ret"].to_numpy(dtype=float), index=d["day"])})
+                     "fit_rating": risk.IN_SAMPLE, "_ret": pd.Series(d["ret"].to_numpy(dtype=float), index=d["day"])})
     return rows
 
 
 def deflate(rows: list[dict], cfg: dict) -> None:
     """The deflated Sharpe of every row against every series tried in its window, as-is and overlays alike, then its
-    realistic Sharpe and negative-skew flag from [risk] in suggest.toml."""
+    realistic Sharpe (haircut by its fit_rating), confidence rating and negative-skew flag from [risk] in gates.toml."""
     rk = cfg["risk"]
     for win in WINDOWS:
         trial = [r for r in rows if r["win"] == win]
@@ -817,7 +817,11 @@ def deflate(rows: list[dict], cfg: dict) -> None:
         for r in trial:
             r["dsr"] = risk.deflated_sharpe(r["_ret"], trials)
             r["trials"], r["trials_raw"] = trials, len(trial)
-            r["realistic_sr"] = risk.realistic_sharpe(r["sharpe"], rk["fit_factor"], rk["achievable_sr"])
+            r["realistic_sr"] = risk.realistic_sharpe(r["sharpe"], risk.fit_factor(r["fit_rating"], rk),
+                                                      rk["achievable_sr"])
+            r["confidence_p"] = risk.sharpe_confidence(r["sharpe"], r["days"])
+            r["confidence_grade"] = risk.confidence_grade(r["confidence_p"], rk["confidence_high"],
+                                                          rk["confidence_medium"])
             r["negative_skew"] = risk.negative_skew(r["skew"], rk["skew_floor"])
 
 
@@ -996,7 +1000,8 @@ WINDOW_COLS = ["strategy", "exchange", "win", "days", "start_day", "end_day", "t
                "expectancy_lo", "expectancy_hi", "gross_expectancy", "gross_expectancy_lo", "gross_expectancy_hi",
                "fee_per_trade", "winrate", "exposure", "worst_open", "capital_exposure", "hold_excess", "hold_excess_lo", "hold_excess_hi",
                "months_profitable", "dsr", "trials", "trials_raw", "trades_needed", "median_hold_hours", "avg_win", "avg_loss",
-               "wins", "losses", "breakeven_winrate", "skew", "kurtosis", "turnover", "cost_sr", "realistic_sr", "negative_skew"]
+               "wins", "losses", "breakeven_winrate", "skew", "kurtosis", "turnover", "cost_sr", "realistic_sr", "negative_skew",
+               "fit_rating", "confidence_p", "confidence_grade"]
 ESTIMATE_COLS = ["strategy", "exchange", "horizon_days", "p10", "p50", "p90", "prob_loss", "exp_max_drawdown", "paths",
                  "seed", "basis_days"]
 
