@@ -69,3 +69,65 @@ def test_a_run_stores_one_row_per_variant_and_window(conn):
                        {"expectancy_level": 0.9})
     n = conn.execute("SELECT count(*) FROM market_backtests WHERE venue = 'alpaca'").fetchone()[0]
     assert len(out) == n == 3 * 2
+
+
+WINS = backtest.windows(D(2026, 11, 25), 3, 120)
+FIT_CCFG = {"expectancy_level": 0.9}
+
+
+def fit_rows():
+    """Two variants on three windows, 25 trades closing on 25 sessions each; `a` wins the first window, `b` the rest,
+    and every return is unique, so a read names its (variant, window)."""
+    rows = []
+    for i, (start, end) in enumerate(WINS):
+        for v, edge in (("a", 0.02 if i == 0 else -0.02), ("b", -0.01 if i == 0 else 0.03)):
+            rows.append({"variant": v, "start_at": start, "end_at": end,
+                         "returns": [edge + (i * 100 + k + (v == "b") * 50) * 1e-6 for k in range(25)],
+                         "events": [str(start + dt.timedelta(days=k)) for k in range(25)]})
+    return rows
+
+
+def leaks(monkeypatch, rows):
+    """The windows each pick read that end after its test window's start."""
+    owner = {x: r for r in rows for x in r["returns"]}
+    read, real = [], backtest.conf.interval
+
+    def spy(returns, seed, c, groups=None):
+        read.append([owner[x] for x in returns])
+        return real(returns, seed, c, groups)
+
+    monkeypatch.setattr(backtest.conf, "interval", spy)
+    out = []
+    for start, _ in WINS:
+        read.clear()
+        backtest.fit_variant(rows, start, "trend", FIT_CCFG)
+        out += [(start, r["variant"], r["start_at"]) for seen in read for r in seen if r["end_at"] > start]
+    return out
+
+
+def test_every_pick_reads_only_windows_ending_by_its_test_window_start(monkeypatch):
+    rows = fit_rows()
+    assert leaks(monkeypatch, rows) == []
+    # the negative control: a pick that reads the windows starting by its own start sees its own window
+    monkeypatch.setattr(backtest, "seen", lambda rows, start: [r for r in rows if r["start_at"] <= start])
+    assert {(s, w) for s, _, w in leaks(monkeypatch, rows)} == {(s, s) for s, _ in WINS}
+
+
+def test_the_first_window_has_no_pick_and_a_later_one_picks_on_the_windows_before_it():
+    rows = fit_rows()
+    picks = [backtest.fit_variant(rows, start, "trend", FIT_CCFG) for start, _ in WINS]
+    assert picks == [None, "a", "b"]   # b wins window 2 itself, but window 2's pick sees only window 1, where a won
+
+
+def test_a_fitted_row_stores_the_picks_result_on_its_window_and_adds_no_trial(conn, monkeypatch):
+    c = cfg(trend={"sma": [2, 3]})
+    c["backtest"] = {"windows": 2, "window_days": 4, "warmup_days": 10}
+    first = backtest.windows(D(2026, 11, 11), 2, 4)[0][0]
+    monkeypatch.setattr(backtest, "fit_variant", lambda rows, start, family, ccfg: None if start == first else backtest.variant_of({"sma": 3}))
+    backtest.run(conn, Data(), c, D(2026, 11, 11), {"settle_hours": SETTLE, "cost_bps": BPS}, {"expectancy_level": 0.9})
+    q = "SELECT variant, params, start_at, trades, orders FROM market_backtests WHERE venue = 'alpaca' AND variant = %s"
+    fitted = conn.execute(q, (backtest.FITTED,)).fetchall()
+    picked = [r for r in conn.execute(q, (backtest.variant_of({"sma": 3}),)).fetchall() if r[2] == fitted[0][2]]
+    assert len(fitted) == 1 and fitted[0][1] == {"sma": 3} and fitted[0][2:] == picked[0][2:]
+    assert conn.execute("SELECT count(*) FROM trials WHERE exchange = 'alpaca' AND variant LIKE %s",
+                        (backtest.FITTED + "%",)).fetchone()[0] == 0

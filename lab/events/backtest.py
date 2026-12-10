@@ -302,6 +302,26 @@ def by_category(trades: pd.DataFrame, markets: dict, categories: dict, seed: int
     return out
 
 
+def store_row(conn, family: str, venue: str, variant: str, params: dict, start, end, counts: tuple[int, int, int, int],
+         e: dict, events: list, trials: int) -> None:
+    """Upsert one market_backtests row from evaluate's output `e`; counts are (orders, fills, trades, open_fills).
+    The one writer of the table: the event-contract and stock backtests both store through it."""
+    ev = e["interval"]
+    conn.execute(
+        """INSERT INTO market_backtests (family, venue, variant, params, start_at, end_at, orders, fills, trades,
+               open_fills, metrics, returns, events, daily, expectancy, expectancy_lo, expectancy_hi, dsr, trials,
+               computed_at)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now())
+           ON CONFLICT (family, venue, variant, start_at) DO UPDATE SET params = EXCLUDED.params,
+               end_at = EXCLUDED.end_at, orders = EXCLUDED.orders, fills = EXCLUDED.fills, trades = EXCLUDED.trades,
+               open_fills = EXCLUDED.open_fills, metrics = EXCLUDED.metrics, returns = EXCLUDED.returns,
+               events = EXCLUDED.events, daily = EXCLUDED.daily, expectancy = EXCLUDED.expectancy,
+               expectancy_lo = EXCLUDED.expectancy_lo, expectancy_hi = EXCLUDED.expectancy_hi, dsr = EXCLUDED.dsr,
+               trials = EXCLUDED.trials, computed_at = now()""",
+        (family, venue, variant, Jsonb(params), start, end, *counts, Jsonb(e["metrics"]), ev["returns"].tolist(), events,
+         e["daily"].tolist(), ev["mean"], ev["lo"], ev["hi"], e["dsr"], trials))
+
+
 def run(conn, strategy: Strategy, venue: str, book: pd.DataFrame, start: dt.datetime, end: dt.datetime,
         cfg: dict | None = None, ccfg: dict | None = None, known: tuple[dict, dict] | None = None) -> dict:
     """Register the trial, replay, settle, evaluate and store. start and end bound the window's days. `known` is
@@ -322,20 +342,8 @@ def run(conn, strategy: Strategy, venue: str, book: pd.DataFrame, start: dt.date
     ev = e["interval"]
     e["metrics"]["clv"] = finite(clv(fills, book, markets, res))
     e["metrics"].update({k: finite(v) for k, v in calibration(fills, res).items()})
-    conn.execute(
-        """INSERT INTO market_backtests (family, venue, variant, params, start_at, end_at, orders, fills, trades,
-               open_fills, metrics, returns, events, daily, expectancy, expectancy_lo, expectancy_hi, dsr, trials,
-               computed_at)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now())
-           ON CONFLICT (family, venue, variant, start_at) DO UPDATE SET params = EXCLUDED.params,
-               end_at = EXCLUDED.end_at, orders = EXCLUDED.orders, fills = EXCLUDED.fills, trades = EXCLUDED.trades,
-               open_fills = EXCLUDED.open_fills, metrics = EXCLUDED.metrics, returns = EXCLUDED.returns,
-               events = EXCLUDED.events, daily = EXCLUDED.daily, expectancy = EXCLUDED.expectancy,
-               expectancy_lo = EXCLUDED.expectancy_lo, expectancy_hi = EXCLUDED.expectancy_hi, dsr = EXCLUDED.dsr,
-               trials = EXCLUDED.trials, computed_at = now()""",
-        (strategy.name, venue, variant, Jsonb(strategy.params), start, end, sent, len(fills), len(trades),
-         len(fills) - len(trades), Jsonb(e["metrics"]), ev["returns"].tolist(), events, e["daily"].tolist(),
-         ev["mean"], ev["lo"], ev["hi"], e["dsr"], trials))
+    store_row(conn, strategy.name, venue, variant, strategy.params, start, end,
+         (sent, len(fills), len(trades), len(fills) - len(trades)), e, events, trials)
     conn.execute("DELETE FROM market_category_results WHERE family = %s AND venue = %s AND variant = %s AND start_at = %s",
                  (strategy.name, venue, variant, start))
     with conn.cursor() as cur:

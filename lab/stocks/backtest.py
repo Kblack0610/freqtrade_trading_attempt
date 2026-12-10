@@ -14,6 +14,13 @@ that is later than the decision's time raises Lookahead (Tape.read). Results go 
 evaluate, the statistics the event-contract backtests use, and the trial register: each (variant, window) is a trial
 of exchange alpaca. A trade's event is its close session: trades closing together move together, and
 the gate (lab/stocks/gate.py) resamples whole sessions, since the 10-ticker universe is under the 20 clusters an interval needs.
+
+Each family is also fitted walk forward: for every window after the first, fit_variant() takes the grid variant with the
+highest expectancy interval low, by event (confidence.interval over its returns and close sessions pooled), the statistic
+the gate's expectancy check reads (lab/events/families.py verdict), over the family's windows ending on or before that
+window's start. The pick's result on the window is stored again as the family's out-of-sample row, variant `fitted` with
+the pick's params, apart from the per-variant rows the gate judges; it adds no trial, since it reruns none. A window with
+no earlier window, or none where a variant has an interval, has no pick and no fitted row.
 """
 
 import argparse
@@ -22,18 +29,20 @@ import sys
 from dataclasses import dataclass
 
 import pandas as pd
-from psycopg.types.json import Jsonb
 
 from lab.core import config as core_config
 from lab import metrics
 from lab.core.db import connect
 from lab.core.grid import variant_of
-from lab.events.backtest import Lookahead, evaluate
+from lab.crypto import confidence as conf
+from lab.events.backtest import Lookahead, evaluate, store_row
 from lab.inputs import calls
 from lab.market import bps_fee
 from lab.stocks import paper
 
-__all__ = ["Lookahead", "Tape", "walk", "run", "main"]
+__all__ = ["Lookahead", "Tape", "walk", "fit_variant", "run", "main"]
+
+FITTED = "fitted"  # the variant name of a family's walk-forward out-of-sample row
 
 
 class Tape:
@@ -103,36 +112,48 @@ def windows(today: dt.date, n: int, days: int) -> list[tuple[dt.date, dt.date]]:
     return [(today - dt.timedelta(days=days * (i + 1)), today - dt.timedelta(days=days * i)) for i in reversed(range(n))]
 
 
-def store(conn, family: str, params: dict, res: Result, start: dt.date, end: dt.date, cfg: dict, ccfg: dict) -> dict:
-    variant, venue = variant_of(params), paper.VENUE
+def seen(rows: list[dict], start: dt.date) -> list[dict]:
+    """The windows a pick for the window starting `start` may read: those ending on or before it."""
+    return [r for r in rows if r["end_at"] <= start]
+
+
+def fit_variant(rows: list[dict], start: dt.date, family: str, ccfg: dict) -> str | None:
+    """The variant with the highest expectancy interval low, by event, pooled over its windows in seen(); None when no
+    variant has an interval there. Ties go to the first variant in `rows`."""
+    lows: dict[str, float] = {}
+    for v in dict.fromkeys(r["variant"] for r in rows):
+        mine = [r for r in seen(rows, start) if r["variant"] == v]
+        lo = conf.interval([x for r in mine for x in r["returns"]], metrics.seed_of(family, paper.VENUE, v, "fit"), ccfg,
+                           [e for r in mine for e in r["events"]])["lo"]
+        if lo is not None:
+            lows[v] = lo
+    return max(lows, key=lows.__getitem__) if lows else None
+
+
+def store(conn, family: str, params: dict, res: Result, start: dt.date, end: dt.date, cfg: dict, ccfg: dict,
+          variant: str | None = None) -> tuple[dict, dict]:
+    """One (variant, window) row; `variant` names a fitted row, which is no new trial. Returns (summary, window)."""
+    trial, venue = variant is None, paper.VENUE
+    variant = variant or variant_of(params)
     s, e = (dt.datetime.combine(d, dt.time(), dt.timezone.utc) for d in (start, end))
-    conn.execute("INSERT INTO trials (strategy, exchange, variant) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
-                 (family, venue, f"{variant}:{start}"))
+    if trial:
+        conn.execute("INSERT INTO trials (strategy, exchange, variant) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
+                     (family, venue, f"{variant}:{start}"))
     trials = conn.execute("SELECT count(*) FROM trials WHERE exchange = %s", (venue,)).fetchone()[0]
     t = res.trades.assign(open_date=pd.to_datetime(res.trades["open_date"], utc=True),
                           close_date=pd.to_datetime(res.trades["close_date"], utc=True))
     out = evaluate(t, s, e, cfg["paper"]["capital"], metrics.seed_of(family, venue, variant, "confidence"), ccfg, trials,
                    event=False)
-    ev = out["interval"]
-    conn.execute(
-        """INSERT INTO market_backtests (family, venue, variant, params, start_at, end_at, orders, fills, trades,
-               open_fills, metrics, returns, events, daily, expectancy, expectancy_lo, expectancy_hi, dsr, trials,
-               computed_at)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now())
-           ON CONFLICT (family, venue, variant, start_at) DO UPDATE SET params = EXCLUDED.params,
-               end_at = EXCLUDED.end_at, orders = EXCLUDED.orders, fills = EXCLUDED.fills, trades = EXCLUDED.trades,
-               open_fills = EXCLUDED.open_fills, metrics = EXCLUDED.metrics, returns = EXCLUDED.returns,
-               events = EXCLUDED.events, daily = EXCLUDED.daily, expectancy = EXCLUDED.expectancy,
-               expectancy_lo = EXCLUDED.expectancy_lo, expectancy_hi = EXCLUDED.expectancy_hi, dsr = EXCLUDED.dsr,
-               trials = EXCLUDED.trials, computed_at = now()""",
-        (family, venue, variant, Jsonb(params), s, e, res.orders, res.orders, len(t), res.open_fills,
-         Jsonb(out["metrics"]), ev["returns"].tolist(), t["close_date"].dt.strftime("%Y-%m-%d").tolist(), out["daily"].tolist(), ev["mean"],
-         ev["lo"], ev["hi"], out["dsr"], trials))
-    return {"orders": res.orders, "trades": len(t), "open": res.open_fills, "expectancy": ev["mean"]}
+    ev, events = out["interval"], t["close_date"].dt.strftime("%Y-%m-%d").tolist()
+    store_row(conn, family, venue, variant, params, s, e, (res.orders, res.orders, len(t), res.open_fills), out, events, trials)
+    return ({"orders": res.orders, "trades": len(t), "open": res.open_fills, "expectancy": ev["mean"]},
+            {"variant": variant, "start_at": start, "end_at": end, "returns": ev["returns"].tolist(),
+             "events": events})
 
 
 def run(conn, data, cfg: dict, today: dt.date, ccfg: dict | None = None, confidence: dict | None = None) -> dict:
-    """Every variant on every window; `data` is an AlpacaData (closes). Returns {(account, window start): summary}."""
+    """Every variant on every window, then each family's fitted row per window; `data` is an AlpacaData (closes).
+    Returns {(account, window start): summary}, the fitted rows under account `<family>/fitted`."""
     ccfg = ccfg or calls.load_config()
     confidence = confidence or core_config.load_config()["confidence"]
     bt = cfg["backtest"]
@@ -140,11 +161,19 @@ def run(conn, data, cfg: dict, today: dt.date, ccfg: dict | None = None, confide
     closes = data.closes(list(cfg["universe"]), wins[0][0] - dt.timedelta(days=bt["warmup_days"]),
                          dt.datetime.combine(today, dt.time(), dt.timezone.utc))
     tape = Tape(closes, ccfg["settle_hours"])
-    out = {}
+    out, done = {}, {}
     for account, family, params in paper.league_of(cfg):
         for start, end in wins:
             res = walk(paper.FAMILIES[family](params), tape, cfg, ccfg["cost_bps"], start, end)
-            out[(account, start)] = store(conn, family, params, res, start, end, cfg, confidence)
+            out[(account, start)], row = store(conn, family, params, res, start, end, cfg, confidence)
+            done.setdefault(family, []).append({**row, "params": params, "result": res})
+    for family, rows in done.items():
+        for start, end in wins:
+            v = fit_variant(rows, start, family, confidence)
+            if v is not None:
+                r = next(r for r in rows if r["variant"] == v and r["start_at"] == start)
+                out[(f"{family}/{FITTED}", start)], _ = store(conn, family, r["params"], r["result"], start, end, cfg,
+                                                              confidence, FITTED)
     return out
 
 
