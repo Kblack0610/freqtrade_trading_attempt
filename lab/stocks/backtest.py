@@ -16,7 +16,7 @@ of exchange alpaca. A trade's event is its close session: trades closing togethe
 the gate (lab/stocks/gate.py) resamples whole sessions, since the 10-ticker universe is under the 20 clusters an interval needs.
 
 Each family is also fitted walk forward: for every window after the first, fit_variant() takes the grid variant with the
-highest expectancy interval low, by event (confidence.interval over its returns and close sessions pooled), the statistic
+highest expectancy interval low, by event (metrics.expectancy_interval over its returns and close sessions pooled), the statistic
 the gate's expectancy check reads (lab/events/families.py verdict), over the family's windows ending on or before that
 window's start. The pick's result on the window is stored again as the family's out-of-sample row, variant `fitted` with
 the pick's params, apart from the per-variant rows the gate judges; it adds no trial, since it reruns none. A window with
