@@ -6,6 +6,8 @@ Notable changes to the trader strategy repo, newest first. The image is built on
 
 ### Added
 
+- Analysis: the nightly writes the system's diagnostics to `system_diagnostics` (migration `080`, `lab/crypto/diagnostics.py`): realised against target vol, mean absolute forecast near 10, turnover against the speed limit, cost in SR and the minimum position check, banded by `lab/core/gates.toml` `[diagnostics]` (tr-606).
+
 - Strategies: each strategy and overlay window carries a fitting rating (`fit_rating`, in sample for a plain backtest, out of sample for tuned walk-forward folds) whose Ch3 Table 14 haircut, `fit_in_sample` 0.65 or `fit_out_of_sample` 0.75 in `lab/core/gates.toml` `[risk]`, now sets its realistic Sharpe in place of the one `fit_factor`, and a confidence rating (`confidence_p`, P(true Sharpe > 0) by the Lo (2002) standard error, graded high, medium or low by `confidence_high` and `confidence_medium`). Migration `079`; both show on /strategies and each strategy page (tr-623).
 - Stocks: each family in `lab/stocks/stocks.toml` is fitted walk forward. For every backtest window after the first, `lab/stocks/backtest.py` picks the grid variant with the highest expectancy interval low on the windows ending by that window's start and stores the pick's result there as the family's `fitted` row, apart from the per-variant rows the gate judges (tr-624).
 - Confidence: `lab/crypto/survivorship_bands.py` splits a strategy's survivorship gap by each pair's median daily volume and spread estimate, and survivorship reruns now keep each trade's pair (`dated`; `IMPLEMENTATION` tr-600, so stored reruns run once more). The first read: the binanceus passes' +0.005 to +0.045 gain comes from pairs under 10k USDT a day (`docs/survivorship-bands.md`, tr-600).
@@ -14,6 +16,10 @@ Notable changes to the trader strategy repo, newest first. The image is built on
 - Markets: an OddsPapi table tennis totals adapter (`lab/sports/oddspapi.py`, venue `oddspapi`) in the odds_api totals shape tt_totals reads, resolving a match to its total points from the per-game scores; no job sweeps it until its key is in SOPS. Event backtests now score calibration beside CLV: each order carries the rule's probability, and `market_backtests.metrics` gains `brier`, `brier_book`, `prob_mean`, `prob_hit` and `prob_n` (tr-272).
 - `/desk` page: lot-size notes, the best dry run of each recent day and the weather bets on one page (ar-3306).
 - Beta stage documents: this changelog, privacy and terms (`docs/legal/`), a PRD and TSD (`docs/scope/trader/`), and a `.githooks/pre-push` that runs Ruff.
+
+### Removed
+
+- One promotion path (tr-606): suggest, cohorts, shadow, tiers, loop, horizon, scorecard, variants, markouts, calibration and flow_matrix are gone, with the /suggestions, /cohorts, /coverage and /race pages, the overlays, the `calibration` job and the research-sync runner. `lab/crypto/bot.py` takes in the league runner (job name `league` kept), the trial counts collapse to `risk.trial_count`, and confidence gates the system alone. No table is dropped yet.
 
 ### Fixed
 
