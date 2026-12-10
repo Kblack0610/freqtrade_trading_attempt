@@ -16,6 +16,26 @@ Results go to the `trader` database in the cluster's shared Postgres, which the 
 
 `lab/` is one core and one adapter per market. The core never imports a market package (`lab/tests/test_layout.py`).
 
+The root, which `test_layout.py` checks entry by entry (a top-level path or a `lab/` package missing here fails it):
+
+```
+freqtrade_trading_attempt/
+  README.md CLAUDE.md CHANGELOG.md Dockerfile pyproject.toml package.json
+  ci/                     bump_home_config.py lock_requirements.sh ruff.sh
+  docs/                   the ledger (systematic-trading.md), architecture.md, pipeline.md and the lane docs
+  lab/
+    core/                 what every market shares, and risk.py, the one volatility, deflated Sharpe and sizing module
+    crypto/               crypto spot, the freqtrade adapter: data, the nightly analysis, walk-forward, confidence, live
+    families/             the generator: the `system` kind only
+    events/ sports/ stocks/ futures/    one adapter per other market
+    money/ inputs/ stages/              the live guard and broker, exogenous feeds, one driver per stage
+    migrations/ tests/
+  user_data/
+    strategies/           system/ (SystemD) and lookahead_bias/ (the controls)
+    exchanges/
+  web/                    the site
+```
+
 | Package | What it holds |
 |---|---|
 | `lab/core/` | What every market shares: `db.py`, `util.py`, `decisions.py` (the decision record), `readiness.py` (the one gate table and writer), `grid.py`, and `api.py` with `budget.py`, the one paced HTTP client |

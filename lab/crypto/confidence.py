@@ -173,19 +173,9 @@ def load(conn, cfg: dict, now: dt.datetime | None = None) -> dict:
     return facts
 
 
-def interval(returns, seed: int, cfg: dict, groups=None) -> dict:
-    """Per-trade net returns in time order with the mean's block-bootstrap interval: what scores() reads. Its callers
-    are walk-forward folds here and event-contract backtests (lab/events/backtest.py). With `groups` (each trade's
-    event) the bootstrap resamples whole events instead of blocks, since contracts on one event move together."""
-    x = np.asarray(returns, dtype=float)
-    lo, hi = (metrics.block_mean_ci(x, seed, level=cfg["expectancy_level"]) if groups is None else
-              metrics.cluster_mean_ci(x, groups, seed, level=cfg["expectancy_level"]))
-    return {"returns": x, "trades": len(x), "mean": float(x.mean()) if len(x) else None, "lo": lo, "hi": hi}
-
-
 def evidence(walkforward: dict, cfg: dict) -> dict:
     """Each pair's pooled tuned returns, in fold order, with their interval and each month's expectancy."""
-    return {(s, e): {**interval(np.concatenate([np.asarray(f["tuned_returns"] or [], dtype=float) for f in folds]),
+    return {(s, e): {**metrics.expectancy_interval(np.concatenate([np.asarray(f["tuned_returns"] or [], dtype=float) for f in folds]),
                                 metrics.seed_of(s, e, "confidence"), cfg),
                      "months": [f["tuned_expectancy"] for f in folds if f["tuned_trades"]]}
             for (s, e), folds in walkforward.items()}
@@ -393,7 +383,7 @@ def survivorship_gate(pair: tuple, folds: list[dict], c: dict) -> dict:
         return gate("survivorship", f"{head}; {len(failed)} reruns failed: {failed[0]}"[:300], need, False)
     if cov < c["survivorship_min_coverage"]:
         return gate("survivorship", f"{head}: under the coverage bar", need, False)
-    ev = interval(np.concatenate([[], *(np.asarray(f["survivorship"]["returns"], dtype=float) for f in ran)]),
+    ev = metrics.expectancy_interval(np.concatenate([[], *(np.asarray(f["survivorship"]["returns"], dtype=float) for f in ran)]),
                   metrics.seed_of(strategy, exchange, "survivorship"), c)
     whitelist = np.concatenate([[], *(np.asarray(f["tuned_returns"] or [], dtype=float) for f in ran)])
     base = float(whitelist.mean()) if len(whitelist) else None
@@ -451,7 +441,7 @@ def robustness_gates(folds: list[dict], pair: tuple, c: dict, others: list[dict]
         for name, values in pooled.items():
             if robustness.kind(name) != kind:
                 continue
-            ev = interval(values, metrics.seed_of(*pair, name), c)
+            ev = metrics.expectancy_interval(values, metrics.seed_of(*pair, name), c)
             passed = ev["trades"] >= c["min_member_trades"] and ev["lo"] is not None and ev["lo"] > 0
             ok = ok and passed
             tested.append(f"{name}: {ev['trades']} trades, low {ev['lo']}")

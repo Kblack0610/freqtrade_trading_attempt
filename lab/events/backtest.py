@@ -21,7 +21,7 @@ The replay (replay, settle):
 The result (evaluate) is a trade table in the shape metrics.window_metrics reads, one row per fill: open_date the
 fill, close_date the settlement, open_rate the price, close_rate the payout per contract, profit_abs net of every
 fee, profit_ratio that over the cost with fees. Daily returns chain on `wallet` (metrics.daily_returns), and the
-interval on the per-trade return is confidence.interval resampled by event, with lab/core/gates.toml [confidence], so an
+interval on the per-trade return is metrics.expectancy_interval resampled by event, with lab/core/gates.toml [confidence], so an
 event contract clears the same bar a strategy does.
 
 run() registers the trial before it reads any result, in the crypto lab's `trials` register (strategy = the
@@ -41,7 +41,6 @@ from psycopg.types.json import Jsonb
 from pyarrow import fs as pafs
 
 from lab.core import config as core_config
-from lab.crypto import confidence
 from lab import metrics
 from lab.core import risk
 from lab.core.grid import variant_of
@@ -267,7 +266,7 @@ def evaluate(trades: pd.DataFrame, start: dt.datetime, end: dt.datetime, wallet:
     until = max(pd.Timestamp(end), trades["close_date"].max() + pd.Timedelta(days=1)) if len(trades) else end
     daily = metrics.daily_returns(trades, start, until, wallet)
     w = metrics.window_metrics(daily, trades, seed, event=event)
-    ev = confidence.interval(trades["profit_ratio"], seed, ccfg, events)
+    ev = metrics.expectancy_interval(trades["profit_ratio"], seed, ccfg, events)
     dsr = risk.deflated_sharpe(daily["ret"], trials)
     m = {k: v.isoformat() if isinstance(v, dt.date) else finite(v)
          for k, v in w.items() if not k.startswith("_")}
@@ -292,7 +291,7 @@ def by_category(trades: pd.DataFrame, markets: dict, categories: dict, seed: int
     cat = trades["market_id"].map(lambda m: category_of(markets[m].series_id if m in markets else None, categories))
     out = []
     for c in sorted(cat.unique()):
-        e = confidence.interval(trades.loc[cat == c, "profit_ratio"], metrics.seed_of(seed, c), ccfg)
+        e = metrics.expectancy_interval(trades.loc[cat == c, "profit_ratio"], metrics.seed_of(seed, c), ccfg)
         out.append((c, e["trades"], e["mean"], e["lo"], e["hi"]))
     return out
 

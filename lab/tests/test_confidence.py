@@ -263,7 +263,7 @@ def test_a_dry_run_needs_a_real_btc_fall():
 
 
 def edge(n=300, mean=0.02, sd=0.03, seed=5):
-    return confidence.interval(np.random.default_rng(seed).normal(mean, sd, n), 1, C)
+    return metrics.expectancy_interval(np.random.default_rng(seed).normal(mean, sd, n), 1, C)
 
 
 def test_live_trades_at_the_true_edge_do_not_decay_and_at_the_low_end_rarely_do():
@@ -406,7 +406,7 @@ def test_nothing_inside_the_lockbox_reaches_the_score(conn):
 
 
 def test_evidence_and_scores_are_unchanged_by_the_returns_input():
-    # Golden values from master before confidence.interval was split out of evidence (P5 of the markets plan).
+    # Golden values from master before metrics.expectancy_interval was split out of evidence (P5 of the markets plan).
     rng = np.random.default_rng(42)
     wf = {(f"S{i}", "okx"): [
         {"tuned_returns": list(rng.normal(0.002 * (i - 10), 0.03, 40)), "tuned_expectancy": 0.001, "tuned_trades": 40},

@@ -90,13 +90,13 @@ def fit_rows():
 def leaks(monkeypatch, rows):
     """The windows each pick read that end after its test window's start."""
     owner = {x: r for r in rows for x in r["returns"]}
-    read, real = [], backtest.conf.interval
+    read, real = [], backtest.metrics.expectancy_interval
 
     def spy(returns, seed, c, groups=None):
         read.append([owner[x] for x in returns])
         return real(returns, seed, c, groups)
 
-    monkeypatch.setattr(backtest.conf, "interval", spy)
+    monkeypatch.setattr(backtest.metrics, "expectancy_interval", spy)
     out = []
     for start, _ in WINS:
         read.clear()
