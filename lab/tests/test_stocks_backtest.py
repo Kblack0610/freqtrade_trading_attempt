@@ -100,7 +100,7 @@ def leaks(monkeypatch, rows):
     out = []
     for start, _ in WINS:
         read.clear()
-        backtest.pick(rows, start, "trend", FIT_CCFG)
+        backtest.fit_variant(rows, start, "trend", FIT_CCFG)
         out += [(start, r["variant"], r["start_at"]) for seen in read for r in seen if r["end_at"] > start]
     return out
 
@@ -115,7 +115,7 @@ def test_every_pick_reads_only_windows_ending_by_its_test_window_start(monkeypat
 
 def test_the_first_window_has_no_pick_and_a_later_one_picks_on_the_windows_before_it():
     rows = fit_rows()
-    picks = [backtest.pick(rows, start, "trend", FIT_CCFG) for start, _ in WINS]
+    picks = [backtest.fit_variant(rows, start, "trend", FIT_CCFG) for start, _ in WINS]
     assert picks == [None, "a", "b"]   # b wins window 2 itself, but window 2's pick sees only window 1, where a won
 
 
@@ -123,7 +123,7 @@ def test_a_fitted_row_stores_the_picks_result_on_its_window_and_adds_no_trial(co
     c = cfg(trend={"sma": [2, 3]})
     c["backtest"] = {"windows": 2, "window_days": 4, "warmup_days": 10}
     first = backtest.windows(D(2026, 11, 11), 2, 4)[0][0]
-    monkeypatch.setattr(backtest, "pick", lambda rows, start, family, ccfg: None if start == first else backtest.variant_of({"sma": 3}))
+    monkeypatch.setattr(backtest, "fit_variant", lambda rows, start, family, ccfg: None if start == first else backtest.variant_of({"sma": 3}))
     backtest.run(conn, Data(), c, D(2026, 11, 11), {"settle_hours": SETTLE, "cost_bps": BPS}, {"expectancy_level": 0.9})
     q = "SELECT variant, params, start_at, trades, orders FROM market_backtests WHERE venue = 'alpaca' AND variant = %s"
     fitted = conn.execute(q, (backtest.FITTED,)).fetchall()

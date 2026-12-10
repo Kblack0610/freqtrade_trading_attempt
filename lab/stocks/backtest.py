@@ -15,7 +15,7 @@ evaluate, the statistics the event-contract backtests use, and the trial registe
 of exchange alpaca. A trade's event is its close session: trades closing together move together, and
 the gate (lab/stocks/gate.py) resamples whole sessions, since the 10-ticker universe is under the 20 clusters an interval needs.
 
-Each family is also fitted walk forward: for every window after the first, pick() takes the grid variant with the
+Each family is also fitted walk forward: for every window after the first, fit_variant() takes the grid variant with the
 highest expectancy interval low, by event (confidence.interval over its returns and close sessions pooled), the statistic
 the gate's expectancy check reads (lab/events/families.py verdict), over the family's windows ending on or before that
 window's start. The pick's result on the window is stored again as the family's out-of-sample row, variant `fitted` with
@@ -41,7 +41,7 @@ from lab.inputs import calls
 from lab.market import bps_fee
 from lab.stocks import paper
 
-__all__ = ["Lookahead", "Tape", "walk", "pick", "run", "main"]
+__all__ = ["Lookahead", "Tape", "walk", "fit_variant", "run", "main"]
 
 FITTED = "fitted"  # the variant name of a family's walk-forward out-of-sample row
 
@@ -118,7 +118,7 @@ def seen(rows: list[dict], start: dt.date) -> list[dict]:
     return [r for r in rows if r["end_at"] <= start]
 
 
-def pick(rows: list[dict], start: dt.date, family: str, ccfg: dict) -> str | None:
+def fit_variant(rows: list[dict], start: dt.date, family: str, ccfg: dict) -> str | None:
     """The variant with the highest expectancy interval low, by event, pooled over its windows in seen(); None when no
     variant has an interval there. Ties go to the first variant in `rows`."""
     lows: dict[str, float] = {}
@@ -183,7 +183,7 @@ def run(conn, data, cfg: dict, today: dt.date, ccfg: dict | None = None, confide
             done.setdefault(family, []).append({**row, "params": params, "result": res})
     for family, rows in done.items():
         for start, end in wins:
-            v = pick(rows, start, family, confidence)
+            v = fit_variant(rows, start, family, confidence)
             if v is not None:
                 r = next(r for r in rows if r["variant"] == v and r["start_at"] == start)
                 out[(f"{family}/{FITTED}", start)], _ = store(conn, family, r["params"], r["result"], start, end, cfg,
