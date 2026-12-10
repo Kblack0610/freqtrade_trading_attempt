@@ -170,6 +170,19 @@ def test_a_position_is_forecast_over_ten_of_the_volatility_scaled_capital():
     assert risk.position_value(10_000, 0.2, float("nan"), 0.8) == 0.0
 
 
+def test_position_sizing_gives_equal_risk_to_assets_of_different_volatility():
+    capital = 10_000
+    target = risk.book_vol_target(core_config.load_config()["risk"])
+    daily_returns = _days([0.01, -0.02, 0.015, -0.005, 0.025])
+    measured_vols = [risk.annual_vol(daily_returns * scale) for scale in (1, 3)]
+    assert measured_vols[1] == pytest.approx(3 * measured_vols[0])
+    for low_vol, high_vol in [(0.4, 1.2), measured_vols]:
+        low_risk = risk.position_value(capital, target, 10, low_vol) * low_vol
+        high_risk = risk.position_value(capital, target, 10, high_vol) * high_vol
+        assert low_risk == pytest.approx(high_risk)
+        assert low_risk == pytest.approx(capital * target)
+
+
 def test_position_inertia_trades_only_outside_ten_percent_of_the_target():
     assert not risk.inertia(105, 100) and not risk.inertia(91, 100)
     assert risk.inertia(111, 100) and risk.inertia(89, 100)
