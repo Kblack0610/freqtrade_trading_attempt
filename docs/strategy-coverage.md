@@ -74,7 +74,7 @@ Status is `scanned` (in `user_data/strategies/`, backtested nightly, a counted t
 The 30 strategies of Carver's *Advanced Futures Trading Strategies* map onto these families, with what each needs before we can use it, in [carver-afts.md](carver-afts.md).
 
 
-Verified on home-k3s (2026-11-15 UTC): `MLLightGBMBaseline` has five `strategy_windows` and one `as-is` trial on each of binanceus, coinbase, okx and kucoin, with 12 successful chunks each. Kraken has no ML chunks: FreqAI needs OHLCV history its API lacks. The deployed `/strategies` route renders the four ML entries and the Kraken skip. Analysis run 38 (2026-11-14) finished with `ok=true` in 54m02s, using 16,489 cached chunks and running 1,009. A soft analysis budget to leave time for derived tables before the 18h guard is queued as `trader-analysis-soft-budget`.
+`MLLightGBMBaseline`, the one FreqAI strategy, was retired with the zoo in tr-575 (#361, merged 2026-12-09 06:38 UTC). Its last nightly, analysis run 214 (2026-12-09 02:47 to 08:56 UTC, job freqtrade-analysis-29946405 Complete), ran 9,401 chunks over 209 strategies with 0 failed and `chunks_left` 0, skipped it only on Kraken (FreqAI needs OHLCV history that API lacks), and logged no FreqAI "removing model folder" line on binanceus, coinbase, kucoin or okx (tr-593). The 2026-12-10 run pruned its `backtest_chunks` rows, so only its four `as-is` rows in `trials` remain.
 
 
 ## Diversity: what "different" means here
