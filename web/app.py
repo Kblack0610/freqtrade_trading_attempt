@@ -44,6 +44,7 @@ from lab.stocks import paper as stocks_lab
 from lab.events import paper as paper_lab, paper_venues, sweep_ages as market_sweep_ages
 from web import auth, charts, exporter, glossary, history, lanes, nav
 from web import venues as venue_roster
+from web.queries import BOT_LIST, BOT_DETAIL, OPEN_BOT_TRADES, FUTURES_COVERAGE, ANALYSIS_RUNS
 
 HERE = Path(__file__).resolve().parent
 TZ = ZoneInfo(os.environ.get("TRADER_WEB_TZ", "UTC"))
@@ -56,26 +57,6 @@ CACHE_MAX = 512  # entries; the oldest goes first
 TF_ORDER = ["1m", "5m", "15m", "30m", "1h", "4h", "1d"]
 FAMILIES = HERE.parent / "lab" / "crypto" / "families.toml"
 MARKETS = HERE.parent / "lab" / "events" / "markets.toml"
-BOTS = """
-SELECT b.name, b.exchange, b.strategy, b.cohort, b.overlay, s.ts, s.dry_run,
-       s.closed_trades, s.open_trades, s.profit_closed_abs, s.profit_all_pct, s.profit_all_abs, s.winrate_pct, s.max_drawdown_pct,
-       s.balance_total, s.raw->'balance'->>'stake' AS balance_currency, s.error, d.matched, d.live_entries, d.bt_entries
-FROM bots b
-LEFT JOIN LATERAL (SELECT * FROM bot_snapshots WHERE bot = b.name ORDER BY ts DESC LIMIT 1) s ON true
-LEFT JOIN drift d ON d.bot = b.name
-"""
-BOT = BOTS + "WHERE b.name = %s"
-BOTS += "ORDER BY s.profit_all_pct DESC NULLS LAST, b.name"
-# Every bot's newest snapshot with its open trades, one row per trade (or one empty row for a bot with none).
-LIVE = """
-SELECT b.name, b.exchange, b.strategy, s.ts, s.error, s.raw->>'timeframe' AS timeframe, s.raw->'candles' AS candles,
-       t.trade_id, t.pair, t.open_date, t.open_rate, t.stake_amount, t.profit_ratio, t.profit_abs,
-       (t.raw->>'current_rate')::double precision AS last_price
-FROM bots b
-LEFT JOIN LATERAL (SELECT * FROM bot_snapshots WHERE bot = b.name ORDER BY ts DESC LIMIT 1) s ON true
-LEFT JOIN bot_trades t ON t.bot = b.name AND t.is_open
-ORDER BY b.name, t.open_date
-"""
 LIVE_POLL = "30s"  # the table re-fetches this often; ingest writes the numbers, so this only bounds how late they show
 TF_SECONDS = {"m": 60, "h": 3600, "d": 86400, "w": 604800}
 # The last snapshot of each hour, so the chart's points stay one per hour however often ingest runs.
@@ -95,18 +76,7 @@ SELECT exchange, count(*) AS series, count(*) FILTER (WHERE oldest_reached) AS a
        min(first_ts) AS first_ts, max(last_ts) AS last_ts
 FROM data_coverage GROUP BY exchange ORDER BY exchange
 """
-FUTURES = """
-SELECT 'Funding rate' AS kind, exchange, count(DISTINCT pair) AS pairs, count(*) AS n, min(ts) AS first_ts, max(ts) AS last_ts
-FROM funding_rates GROUP BY exchange
-UNION ALL
-SELECT 'Open interest', exchange, count(DISTINCT pair), count(*), min(ts), max(ts) FROM open_interest GROUP BY exchange
-ORDER BY 1, 2
-"""
 COVERAGE = "SELECT * FROM data_coverage ORDER BY exchange, array_position(%s, timeframe), pair"
-RUNS = """
-SELECT id, name, started_at, finished_at, ok, raw, finished_at - started_at AS took
-FROM runs WHERE kind = 'analysis' ORDER BY started_at DESC NULLS LAST, id DESC
-"""
 UNIVERSE = "SELECT raw->'universe' AS universe FROM runs WHERE kind = 'analysis' AND raw ? 'universe' ORDER BY started_at DESC NULLS LAST, id DESC LIMIT 1"
 WINDOWS = ["30d", "90d", "180d", "365d", "all"]
 CONFIDENCE = f"SELECT * FROM ({readiness.CRYPTO_ROWS}) c ORDER BY ready DESC, score DESC NULLS LAST, passed DESC, strategy, exchange"
@@ -448,7 +418,7 @@ def logout():
 @app.get("/", response_class=HTMLResponse)
 def overview(request: Request):
     user_of(request)
-    bots = rows(BOTS)
+    bots = rows(BOT_LIST)
     snaps = [b for b in bots if b["ts"]]
     paper = paper_accounts()
     read = lane_reads(bots, paper)
@@ -468,7 +438,7 @@ def lane_reads(bots: list[dict], paper: list[dict]) -> dict:
             "calls": rows(CALLS), "calls_cfg": calls_lab.load_config(), "venues": venue_roster.rows(rows),
             "recorder": rows(MARKET_VENUES), "recorder_ages": sweep_ages(),
             "inputs": {r["input"]: r["newest"] for r in rows(inputs_lab.NEWEST)},
-            "coverage": rows(COVERAGE_BY_EXCHANGE), "runs": rows(RUNS + " LIMIT 50"),
+            "coverage": rows(COVERAGE_BY_EXCHANGE), "runs": rows(ANALYSIS_RUNS + " LIMIT 50"),
             "confidence": rows(ready, (readiness.CRYPTO,))[0], "readiness": rows(ready, (readiness.EVENTS,))[0],
             "bankroll": next(iter(rows("SELECT * FROM bankroll")), None), "watch": rows(KILL_SWITCH),
             "guard_lifted": guard_lab.GUARD_LIFTED}
@@ -485,7 +455,7 @@ def live_view() -> dict:
     """Each bot with its open positions, and the totals over them. A candle is late when the bot's newest one was
     more than two timeframes old at snapshot time: its prices had stopped moving, whatever the snapshot age says."""
     bots: dict[str, dict] = {}
-    for r in rows(LIVE):
+    for r in rows(OPEN_BOT_TRADES):
         b = bots.setdefault(r["name"], {k: r[k] for k in ("name", "exchange", "strategy", "ts", "error", "timeframe")}
                             | {"positions": []})
         if r["trade_id"] is None:
@@ -686,7 +656,7 @@ def leagues(request: Request):
     methods = core_config.load_config(FAMILIES)
     watching = {w["bot"]: w for w in rows(KILL_SWITCH)}
     profits = {r["account"]: r["profits"] for r in rows(PAPER_PROFITS)}
-    crypto = league_rows.crypto_rows(rows(BOTS), watching, lambda s: f"{s}: {strategy_method(s, methods)['description']}")
+    crypto = league_rows.crypto_rows(rows(BOT_LIST), watching, lambda s: f"{s}: {strategy_method(s, methods)['description']}")
     accounts = paper_accounts()
     events = league_rows.event_rows(accounts, profits, paper_lab.rule_of)
     stocks = league_rows.event_rows(rows(PAPER_ACCOUNTS, ([stocks_lab.VENUE],)), profits,
@@ -724,7 +694,7 @@ def live_rows(request: Request):
 @app.get("/bots/{name}", response_class=HTMLResponse)
 def bot(request: Request, name: str):
     user_of(request)
-    found = rows(BOT, (name,))
+    found = rows(BOT_DETAIL, (name,))
     if not found:
         raise HTTPException(404, f"No bot named {name}")
     series = rows(BOT_SERIES, (name,))
@@ -817,7 +787,7 @@ def trade(request: Request, source: str, fill_id: int, bot: str = ""):
 def data(request: Request):
     user_of(request)
     return page(request, "data.html", by_exchange=rows(COVERAGE_BY_EXCHANGE), series=rows(COVERAGE, (TF_ORDER,)),
-                futures=rows(FUTURES))
+                futures=rows(FUTURES_COVERAGE))
 
 
 @app.get("/strategies", response_class=HTMLResponse)
@@ -825,7 +795,7 @@ def strategies(request: Request, win: str = "365d"):
     user_of(request)
     if win not in WINDOWS:
         raise HTTPException(404, f"No window {win}")
-    last = (rows(RUNS) or [None])[0]
+    last = (rows(ANALYSIS_RUNS) or [None])[0]
     return page(request, "strategies.html", win=win, windows=WINDOWS, board=rows(LEADERBOARD, (win,)),
                 venues=rows(VENUES, (win,)),
                 broken=rows("SELECT name, file, load_error FROM strategies WHERE load_error IS NOT NULL ORDER BY name"),
@@ -997,13 +967,13 @@ def book(request: Request):
 @app.get("/runs", response_class=HTMLResponse)
 def runs(request: Request):
     user_of(request)
-    return page(request, "runs.html", runs=rows(RUNS))
+    return page(request, "runs.html", runs=rows(ANALYSIS_RUNS))
 
 
 @app.get("/runs/{run_id}", response_class=HTMLResponse)
 def run(request: Request, run_id: int):
     user_of(request)
-    found = [r for r in rows(RUNS) if r["id"] == run_id]
+    found = [r for r in rows(ANALYSIS_RUNS) if r["id"] == run_id]
     if not found:
         raise HTTPException(404, f"No run {run_id}")
     failed = rows("SELECT strategy, exchange, overlay, chunk_start, attempts, error FROM backtest_chunks "
@@ -1068,7 +1038,7 @@ def calls(request: Request):
 def accounts(request: Request):
     """Every account we hold or paper-trade, read only: the newest read of each, and the watcher's kill-switch state."""
     user = user_of(request)
-    brokers, wallets, bots, paper = rows(BROKERS), rows(WALLETS), rows(BOTS), paper_accounts()
+    brokers, wallets, bots, paper = rows(BROKERS), rows(WALLETS), rows(BOT_LIST), paper_accounts()
     refs = [{"id": f"broker:{b['broker']}", "label": f"Broker: {b['broker']}"} for b in brokers]
     refs += [{"id": f"wallet:{w['coin']}:{w['account']}", "label": f"Wallet: {w['account']} ({w['coin']})"} for w in wallets]
     refs += [{"id": f"bot:{b['name']}", "label": f"Bot: {b['name']}"} for b in bots]
