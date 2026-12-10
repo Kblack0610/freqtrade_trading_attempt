@@ -123,18 +123,8 @@ def pod() -> None:
     api_cfg = STATE / "api.json"
     runtime_config = {
         "bot_name": name,
-        "api_server": {
-            "enabled": True,
-            "listen_ip_address": "0.0.0.0",
-            "listen_port": API_PORT,
-            "verbosity": "error",
-            "enable_openapi": False,
-            "CORS_origins": [],
-            "username": os.environ.get("FT_API_USERNAME", "freqtrader"),
-            "password": secrets["FT_API_PASSWORD"],
-            "jwt_secret_key": secrets["FT_API_JWT_SECRET"],
-            "ws_token": secrets["FT_API_WS_TOKEN"],
-        },
+        "api_server": api_server(username=os.environ.get("FT_API_USERNAME", "freqtrader"), password=secrets["FT_API_PASSWORD"],
+                                 jwt_secret_key=secrets["FT_API_JWT_SECRET"], ws_token=secrets["FT_API_WS_TOKEN"]),
     }
     if ws_off:
         runtime_config["exchange"] = {"enable_ws": False}
@@ -166,6 +156,12 @@ def strategy_configs(user_data, strategy: str) -> list[Path]:
             if (p.parent / "config.json").is_file()]
 
 
+def api_server(**auth: str) -> dict:
+    """Freqtrade's REST API block for a bot pod (the exporter and the site read it), with its credentials."""
+    return {"enabled": True, "listen_ip_address": "0.0.0.0", "listen_port": API_PORT, "verbosity": "error",
+            "enable_openapi": False, "CORS_origins": [], **auth}
+
+
 def trade_db(state) -> Path:
     """The bot's sqlite trade history, on its own PVC."""
     return Path(state) / "tradesv3.sqlite"
@@ -180,7 +176,7 @@ def command(user_data, strategy: str, state, configs) -> list[str]:
     return args
 
 
-def trade() -> None:
+def run_freqtrade() -> None:
     import freqtrade.main as ft
 
     if not callable(getattr(ft, "gc_set_threshold", None)):
@@ -191,7 +187,7 @@ def trade() -> None:
 
 def main() -> None:
     """No arguments: run this pod's roster row. Any arguments: they are freqtrade's own (`trade ...`)."""
-    trade() if sys.argv[1:] else pod()
+    run_freqtrade() if sys.argv[1:] else pod()
 
 
 if __name__ == "__main__":
