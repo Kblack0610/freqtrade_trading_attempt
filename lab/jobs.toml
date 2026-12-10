@@ -9,7 +9,7 @@
 [jobs]
 migrate = ["lab.migrate"]
 watcher = ["lab.money.watcher"]
-league = ["lab.crypto.league"]
+league = ["lab.crypto.bot"]
 # Listings after the backfill: its data_coverage prune drops the delisted series, which the second step records again.
 backfill = ["lab.crypto.backfill", "lab.crypto.listings"]
 # Hours of archive reads (two files per id): run by hand or on its own schedule, never inside the backfill.
@@ -24,7 +24,6 @@ walkforward = { steps = ["lab.crypto.snapshot fetch $WF_EXCHANGES", "lab.crypto.
 snapshot-publish = ["lab.crypto.snapshot publish"]
 # Funding first, then the paper pass that trades on it: the pass runs even when the funding fetch failed.
 futures = ["lab.futures.funding", "lab.futures.paper"]
-calibration = ["lab.crypto.calibration"]
 call-rules = ["lab.inputs.call_rules"]
 wallet = ["lab.money.wallet"]
 nws = ["lab.inputs.nws"]

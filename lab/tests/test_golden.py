@@ -10,7 +10,7 @@ pytest.importorskip("freqtrade")
 
 from lab.crypto import analyze, reproduce, walkforward  # noqa: E402
 from lab.tests.test_analyze import REPO  # noqa: E402
-from lab.crypto.flow_matrix import synthetic_candles  # noqa: E402
+from lab.tests.candles import synthetic_candles  # noqa: E402
 
 EX = "binanceus"
 START, END = dt.date(2026, 1, 10), dt.date(2026, 2, 25)
@@ -113,18 +113,6 @@ def test_reproduce_reports_the_changed_candle_as_a_mismatch(golden, conn):
     assert reproduce.check_chunk(conn, Runner(), chunk) == {"diff": []}
     nudge_first_entry(feather, strategies)
     assert reproduce.check_chunk(conn, Runner(), chunk)["diff"][0].startswith("trades:")
-
-
-def test_an_overlay_reaches_freqtrade_and_changes_the_backtest(golden):
-    _, strategies = golden
-    base = backtest(strategies)
-    tight = analyze.overlay_config(EX, {"minimal_roi": {"0": 0.004}, "stoploss": -0.006, "pairs": 1})
-    assert tight["exchange"]["pair_whitelist"] == ["BTC/USD"]
-    res = analyze.Cli().backtest("GoldenCross", EX, START, END, tight, strategy_path=strategies)
-    assert res["ok"], res["error"]
-    assert len(res["trades"]) and as_bytes(res) != as_bytes(base)
-    # the overlay's roi and stop, not the strategy's 2% and 3%, close every trade
-    assert res["trades"]["profit_ratio"].between(-0.02, 0.01).all()
 
 
 def test_a_walkforward_fold_runs_real_hyperopt_with_its_sampler_and_times_each_step(golden, monkeypatch):

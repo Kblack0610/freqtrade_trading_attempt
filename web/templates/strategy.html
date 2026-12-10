@@ -24,16 +24,10 @@
   <dt>Trades a month</dt><dd>{{ card.per_month | num(1) }}</dd>
   <dt>Median hold</dt><dd>{% if card.median_hold_hours is none %}<span class="muted">not measured yet: the next nightly analysis fills it</span>{% elif card.median_hold_hours < 48 %}{{ card.median_hold_hours | num(1) }} h{% else %}{{ (card.median_hold_hours / 24) | num(1) }} days{% endif %}</dd>
   <dt>Timeframe</dt><dd>{{ s.timeframe or "-" }}</dd>
-  <dt>Earns in</dt><dd>{% if card.climates %}{{ card.climates | join(", ") }}{% elif card.climates_tested %}<span class="muted">no climate where the out-of-sample low end is above 0</span>{% else %}<span class="muted">no climate scorecard: it needs walk-forward</span>{% endif %}</dd>
   <dt>Out of sample</dt><dd>{% if card.oos_months %}{{ card.oos_months }} walk-forward months{% else %}<span class="muted">no out-of-sample months</span>{% endif %}</dd>
   <dt>Gates</dt><dd>{% if card.gates %}{{ card.passed }} of {{ card.gates }}{% if card.ready %} <span class="up">ready</span>{% else %}, misses <span class="down">{{ card.missed | join(", ") }}</span>{% endif %}{% else %}<span class="muted">not scored: it needs walk-forward</span>{% endif %}</dd>
 </dl>
 {% else %}<p class="muted">No recent-year result on this venue yet.</p>{% endif %}
-
-{% if suggestions %}
-<h2 class="sec">Suggestions</h2>
-{% for sg in suggestions %}{% include "_suggestion.html" %}{% endfor %}
-{% endif %}
 
 <h2 class="sec">Bias checks</h2>
 {% if bias %}
@@ -107,7 +101,7 @@
 <p>Tuned parameters on {{ r.exchange }} beat as is in {{ r.beat }} of {{ r.tuned_folds }} months: {{ r.tuned_mean | pct(2) }} per trade tuned ({{ r.tuned_lo | pct(2) }} to {{ r.tuned_hi | pct(2) }}) against {{ r.base_mean | pct(2) }} as is ({{ r.base_lo | pct(2) }} to {{ r.base_hi | pct(2) }}) over {{ r.tuned_trades }} trades, walk-forward efficiency {{ r.wfe | num(2) }}.</p>
 {% include "_wf_folds.html" %}
 {% endfor %}
-{% else %}<p class="muted">Not a walk-forward candidate yet: the weekly run takes the league's strategies and the promote and watch suggestions.</p>{% endif %}
+{% else %}<p class="muted">Not a walk-forward candidate yet: the weekly run takes the league's strategies.</p>{% endif %}
 
 <h2 class="sec">By market regime</h2>
 {% if regimes %}

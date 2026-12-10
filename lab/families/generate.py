@@ -194,6 +194,13 @@ def families() -> list[Path]:
     return sorted(p.parent for root in ROOTS for p in root.glob("*/family.toml"))
 
 
+
+def system_names() -> set[str]:
+    """The class names of every family's strategies: the system, which alone faces the confidence gate (tr-500)."""
+    return {name for fam in families()
+            for name, *_ in rungs(tomllib.loads((fam / "family.toml").read_text(encoding="utf-8")))}
+
+
 def orphans(family: Path, want: dict[str, str]) -> list[Path]:
     """Generated files render no longer writes."""
     return [p for p in family.glob("*.py") if p.name not in want and p.read_text(encoding="utf-8").startswith(HEADER)]

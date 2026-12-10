@@ -6,7 +6,7 @@ the docs that state the rule in the same PR. After that the merged config must s
 of lab/money/guard.py (stage caps, venue, ready, the bankroll kill switch) and this engine's own, a stop on the exchange
 and keys present among them.
 It also holds the operator rules of docs/operating-rules.md: no force entry, no Telegram, and no start over open trades after an edit.
-lab/crypto/league.py stays the entry point of every paper bot. See docs/live.md.
+lab/crypto/bot.py stays the entry point of every paper bot. See docs/live.md.
 """
 
 import hashlib
@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 from lab.core import config as core_config
-from lab.core.consts import API_PORT, USER_DATA
+from lab.core.consts import USER_DATA
 from lab.money import guard
 from lab.core import readiness
 from lab.crypto import bot
@@ -45,15 +45,7 @@ def overlay(live: dict, stage: dict, name: str, api: dict) -> dict:
         "initial_state": "stopped",
         "order_types": live["order_types"],
         "exchange": {"pair_whitelist": live["pairs"]},
-        "api_server": {
-            "enabled": True,
-            "listen_ip_address": "0.0.0.0",
-            "listen_port": API_PORT,
-            "verbosity": "error",
-            "enable_openapi": False,
-            "CORS_origins": [],
-            **api,
-        },
+        "api_server": bot.api_server(**api),
     }
 
 

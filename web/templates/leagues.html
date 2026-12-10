@@ -11,7 +11,7 @@
 {% if t.rows %}
 <div class="scroll">
 <table>
-  <thead><tr><th>Account</th><th>Rule</th><th class="n">Capital</th><th class="n">Equity</th><th class="n">Return</th><th class="n">Realized</th><th class="n">Open</th><th class="n">Fills</th><th class="n">Closed</th><th class="n">Max drawdown</th><th>Watch</th><th>Tier</th><th>Last move</th><th>Marked</th></tr></thead>
+  <thead><tr><th>Account</th><th>Rule</th><th class="n">Capital</th><th class="n">Equity</th><th class="n">Return</th><th class="n">Realized</th><th class="n">Open</th><th class="n">Fills</th><th class="n">Closed</th><th class="n">Max drawdown</th><th>Watch</th><th>Marked</th></tr></thead>
   <tbody>
   {% for a in t.rows %}
   <tr><td>{% if a.href %}<a href="{{ a.href }}">{{ a.account }}</a>{% else %}{{ a.account }}{% endif %}</td><td>{{ a.rule }}</td>
@@ -19,27 +19,11 @@
     <td class="n {{ a.realized | tone }}">{{ a.realized | num(2) }}</td><td class="n">{{ a.open if a.open is not none else "-" }}</td>
     <td class="n">{{ a.fills if a.fills is not none else "-" }}</td><td class="n">{{ a.closed if a.closed is not none else "-" }}</td><td class="n">{{ a.max_drawdown | pct(1) }}</td>
     <td>{% if a.watch in ("stopped", "day limit hit") %}<span class="down">{{ a.watch }}</span>{% elif a.watch == "retired" %}<span class="muted">retired</span>{% else %}{{ a.watch }}{% endif %}</td>
-    <td>{{ tier_label[a.tier] if a.tier else "-" }}</td>
-    <td>{% if a.last_move %}<span title="{{ a.last_move.reason }}">{{ tier_label[a.last_move.from_tier] }} -> {{ tier_label[a.last_move.tier] }}, {{ a.last_move.day }}</span>{% else %}-{% endif %}</td>
     <td class="{{ 'down' if stale(a.marked_at, 3600) }}">{{ a.marked_at | ago }}</td></tr>
   {% endfor %}
   </tbody>
 </table>
 </div>
-{% if t.moves %}
-<h3>Tier moves</h3>
-<p class="muted">The newest moves of any strategy and venue between paper tiers (<code>lab/crypto/tiers.py</code>, nightly after the replay accounts): replay, candidate, league, retired. Promotion past candidate is a roster PR a person merges.</p>
-<div class="scroll">
-<table>
-  <thead><tr><th>Day</th><th>Strategy</th><th>Venue</th><th>Move</th><th>Why</th></tr></thead>
-  <tbody>
-  {% for m in t.moves %}
-  <tr><td>{{ m.day }}</td><td>{{ m.strategy }}</td><td>{{ m.exchange }}</td><td>{{ tier_label[m.from_tier] }} -> {{ tier_label[m.to_tier] }}</td><td>{{ m.reason }}</td></tr>
-  {% endfor %}
-  </tbody>
-</table>
-</div>
-{% endif %}
 {% if t.forward %}
 <h3>Paper against backtest</h3>
 <p class="muted">Settled paper return per trade minus the backtest's, with its 90% interval; red when the interval excludes zero (a drifted account is filed on the agent board).</p>

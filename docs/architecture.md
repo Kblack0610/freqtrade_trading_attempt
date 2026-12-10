@@ -18,7 +18,7 @@ This reference maps the code and data boundaries. The [README layout](../README.
 | `lab/tests/` | pytest, the package `lab.tests` |
 | `web/` | The read-only site: app, templates, glossary and venue data |
 | `user_data/` | Freqtrade configs, exchange overlays and strategies |
-| `ci/` | Scripts the workflow runs: roster, research sync and digest bump |
+| `ci/` | Scripts the workflow runs: lock and lint helpers and the digest bump |
 | `docs/` | These references; the index is [README](README.md) |
 | `Dockerfile` | The one image every pod runs |
 | `package.json` | The `typecheck`, `lint` and `test` command manifest CI and contributors share |
@@ -35,9 +35,9 @@ This reference maps the code and data boundaries. The [README layout](../README.
 
 The [Dockerfile](../Dockerfile) layers this repo and `lab/requirements.lock` (hash-pinned, from `lab/requirements.txt` by `ci/lock_requirements.sh`) onto a digest-pinned Freqtrade image at `/repo`. It retains Freqtrade's entry point; callers override it for Python jobs or the web server. CI also builds a FreqAI variant for ML research.
 
-1. `lab/crypto/league.py` selects a roster row by ordinal, combines base, exchange and overlay configuration, applies its dry-run guard and starts Freqtrade. Strategies live in `user_data/strategies/`, the generated families among them (`lab/families/generate.py`). Bot state and candle files are runtime volume data.
+1. `lab/crypto/bot.py` selects a roster row by ordinal, combines base and exchange configuration, applies its dry-run guard and starts Freqtrade. Strategies live in `user_data/strategies/`, the generated families among them (`lab/families/generate.py`). Bot state and candle files are runtime volume data.
 2. `lab/crypto/ingest.py` reads bot APIs into Postgres. `lab/crypto/backfill.py` collects candles and records coverage. Analysis and walk-forward jobs read those candles, run Freqtrade and store results through `lab/core/db.py`.
-3. Confidence, book, mixture and research-loop modules derive decisions from stored trials and results. `ci/research_sync.py` files promotion, retune and betting events as agent-board rows and acks climate changes with no row; it opens no roster PR (a pod is a person's pick through `ci/cohort_roster.py`).
+3. Confidence, book, mixture and diagnostics modules derive decisions and checks from stored trials and results. Nothing files board rows or opens roster PRs: a pod is a person's roster edit.
 4. `lab/stages/recorder.py` records venue data through each market's adapter (`lab/events/`, `lab/sports/`); `lab/events/` backfills history, links contracts and scores paper trades in separate market tables. Wallet and broker modules maintain their own balance and paper-execution records. Event-contract, stock and futures paper trading share one pass and one ledger: `lab/stages/paper.py` runs the pass, `lab/events/paper.py`, `lab/stocks/paper.py` and `lab/futures/paper.py` are its adapters, and `paper_accounts` with `paper_orders` hold both.
 5. `web/app.py` reads Postgres using a SELECT-only deployment role. FastAPI renders Jinja templates, HTMX refreshes fragments, and `web/auth.py` handles Forgejo OAuth and signed cookies. The site exposes no trade controls. Accounts keeps editable research preferences in browser storage; [the site guide](../README.md#the-site) describes their scope and usage.
 

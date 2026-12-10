@@ -15,7 +15,7 @@ class Row(NamedTuple):
     exchange: str
     strategy: str
     cohort: str = "league"
-    overlay: str = ""  # a lab/crypto/variants.toml overlay id, '' for none
+    overlay: str = ""  # '' or 'base'; lab/crypto/bot.py refuses any other since overlays retired (tr-606)
     ws_off: bool = False
 
 

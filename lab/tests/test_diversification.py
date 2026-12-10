@@ -118,7 +118,7 @@ def test_nonfinite_correlation_is_unavailable(monkeypatch):
 def test_nightly_refresh_persists_values_reasons_and_replaces_stale_rows(conn, monkeypatch):
     series = {("A", "venue"): daily(X), ("B", "venue"): daily(-X), ("A", "elsewhere"): daily(X)}
     conn.execute("INSERT INTO bots (name, strategy, exchange) VALUES ('peer', 'B', 'venue')")
-    monkeypatch.setattr(analyze, "measured", lambda conn, close, overlays=False: ({}, []) if overlays else (series, []))
+    monkeypatch.setattr(analyze, "measured", lambda conn, close: (series, []))
     monkeypatch.setattr(analyze, "daily_close", lambda coin: pd.Series(dtype=float))
     assert analyze.derive(conn)["strategy_diversification"] == 3
     row = conn.execute("SELECT multiplier, rho, days, peers, as_of, unavailable_reason "

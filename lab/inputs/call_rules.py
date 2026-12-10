@@ -69,11 +69,7 @@ def variant(rule: dict) -> str:
 def register(conn, cfg: dict) -> int:
     conn.cursor().executemany("INSERT INTO trials (strategy, exchange, variant) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
                               [(f"rule:{r['name']}", EXCHANGE, variant(r)) for r in cfg["rules"]])
-    return trial_count(conn)
-
-
-def trial_count(conn) -> int:
-    return conn.execute("SELECT count(*) FROM trials WHERE exchange = %s", (EXCHANGE,)).fetchone()[0]
+    return risk.trial_count(conn, [EXCHANGE])
 
 
 def matches(rule: dict, item: dict) -> str | None:

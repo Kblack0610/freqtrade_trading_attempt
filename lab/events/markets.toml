@@ -217,7 +217,7 @@ candidates = 15
 stopwords = ["will", "the", "win", "wins", "winner", "at", "vs", "and", "or", "of", "in", "on", "to", "a", "by", "be", "game", "match", "yes", "no", "2026", "2027"]
 
 [backtest]
-# lab/events/backtest.py. Results are scored with suggest.toml [confidence], the crypto lab's own bar.
+# lab/events/backtest.py. Results are scored with lab/core/gates.toml [confidence], the crypto lab's own bar.
 # Daily returns chain on this wallet, as the crypto backtests' 1000 USD.
 wallet = 1000
 # An order meets the book as it stood this long after the row that prompted it. The recorder sweeps every 5 min
@@ -270,7 +270,7 @@ economics = ["KXFED", "KXCPI", "KXGDP", "KXPAYROLL", "KXJOBS", "KXUNRATE", "KXIN
 # Walk-forward (lab/events/families.py docstring): every whole backfilled month is a test window and a trial. The
 # newest this-many of them are the lockbox, read only by a variant that passes every other gate.
 lockbox_months = 1
-# PBO splits the family's daily returns into this many blocks, as the mixtures do (suggest.toml [mixtures]).
+# PBO splits the family's daily returns into this many blocks, as the mixtures do (lab/core/gates.toml [mixtures]).
 pbo_blocks = 8
 # A run starts no window after this long; the next run resumes. The CronJob's deadline leaves room for the window
 # in hand and the gate. A run over several venues splits it as [history] does: each venue gets an equal share of what

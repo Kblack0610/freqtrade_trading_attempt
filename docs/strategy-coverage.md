@@ -22,7 +22,7 @@ Freqtrade runs one strategy per process, so many strategies per bot means one pr
 
 ### What every strategy on one venue costs
 
-This sizing is from before tr-575 retired the zoo; today the only tradable class is SystemD. Then, 61 strategy classes were on disk. Leaving out templates, exit examples, the lookahead-biased controls and the futures research (the `skip_families` of `[strategies]` in `lab/crypto/cohorts.toml`), 52 could trade: 23 on 5m, 12 on 1h, 6 on 1m, 5 on 4h, 3 on 15m, 3 on 1d.
+This sizing is from before tr-575 retired the zoo; today the only tradable class is SystemD. Then, 61 strategy classes were on disk. Leaving out templates, exit examples, the lookahead-biased controls and the futures research (the retired `skip_families` list), 52 could trade: 23 on 5m, 12 on 1h, 6 on 1m, 5 on 4h, 3 on 15m, 3 on 1d.
 
 | Venue | Calls a minute for 52 bots | Venue public limit | Fits |
 |---|---|---|---|
@@ -40,8 +40,7 @@ Dry run adds no trial: a strategy file in the repo is a trial whether or not a b
 
 Run every tradable strategy on binanceus only, one bot each, under its own settings: the `strategies` cohort.
 
-- `python -m lab.crypto.cohorts pick strategies` prints the rows: every loadable, lookahead-clean strategy from the newest discovery outside the skipped families, overlay `base`, refused when the venue's candle calls pass its budget.
-- `ci/cohort_roster.py strategies` opens the home-config PR that appends them. It now skips a row that would run a strategy, exchange and overlay a bot already runs, so the league's Bandtastic, Strategy001 and Supertrend on binanceus are not doubled: 49 new bots.
+- The `cohorts.py pick` and `ci/cohort_roster.py` tools that built these rows were retired in tr-606.
 - Seeding waits for the image with this change to deploy; a person merges the roster PR, as with every cohort.
 
 ## Strategy families
@@ -65,7 +64,7 @@ Status is `scanned` (in `user_data/strategies/`, backtested nightly, a counted t
 | Volume flow | retired | `user_data/strategies/flow/` a volume surge on an up close and on-balance volume at a new high before the close, on 4 timeframes |
 | FreqAI ML | retired | `user_data/strategies/ml/` LightGBM, over the last `ML_DAYS` on the trader-ml image (a load failure on the plain one); a bounded lookahead check, no recursive check or walk-forward yet (README, Generated families and Bias) |
 
-| Pairs, market neutral | blocked | the short leg needs margin or futures; `lab/crypto/league.py` runs spot only |
+| Pairs, market neutral | blocked | the short leg needs margin or futures; `lab/crypto/bot.py` runs spot only |
 | Funding carry and basis | paper, one leg | the futures league (`lab/futures/paper.py`, daily) shorts a perpetual whose funding is high, with funding charged; the long spot leg is not paired. Measured offline in [carry.md](carry.md): it paid in 2024 and not since |
 | Shorts on a trend or a bust | gate by hand | futures: `lab/futures/gate.py` judges BustShort-family research (DonchianLongShort, CarverLongShort64 and 16, docs/short-bust.md) net of funding; the paper league trades funding only, not these yet |
 | Cross-venue spread | blocked | needs inventory on two exchanges and two legs at once; a freqtrade bot trades one exchange. The event-contract version is `lab/events/` cross-venue gaps |
@@ -85,20 +84,20 @@ The catalogue above says which mechanisms exist. A strategy's label does not pro
 |---|---|---|
 | Mechanism | the family in `lab/crypto/families.toml` | the family tag, checked against returns (below) |
 | Holding period | median trade under 1 h, 1 h to 1 day, 1 to 7 days, over 7 days | trade durations |
-| Climate it earns in | each BTC trend bucket (up, down, flat) by volatility tercile where the interval's low end is above 0 | `lab/crypto/scorecard.py`, /book "By market climate" |
+| Climate it earns in | each BTC trend bucket (up, down, flat) by volatility tercile where the interval's low end is above 0 | retired in tr-606 |
 | Venue | binanceus, coinbase, kraken, okx, kucoin | the backtest's exchange |
 | Trade frequency | trades a month, in terciles across the scanned strategies | trade counts |
 
-- **A cell's elite** is the strategy x venue with the highest low end of the 365-day Sharpe interval among those in the cell, the same score `aggressive` ranks by. `lab/crypto/diversity.py` builds the cells from `[diversity]` in `lab/crypto/suggest.toml`; /coverage shows them folded onto family x holding period and family x climate, a dash for each gap.
+- **A cell's elite** is the strategy x venue with the highest low end of the 365-day Sharpe interval among those in the cell, the same score `aggressive` ranks by. `lab/crypto/diversity.py` builds the cells from `[diversity]` in `lab/core/gates.toml`.
 - **Two strategies are one** when their daily returns correlate at |rho| over 0.5 (the correlation matrix behind the `max_rho` promote gate), whatever cells they sit in. A family tag that disagrees with that, such as a "trend" strategy at rho 0.9 with a mean-reversion one, is fixed in `lab/crypto/families.toml`.
-- **A diverse pick** is greedy: the best elite first, then each next elite whose edge before fees is above 0 on its own venue and on okx or kucoin, and whose BTC-residual daily returns have |rho| 0.5 or under to every one already picked (`kind = "archive"` in `lab/crypto/cohorts.toml`, `lab/crypto/cohorts.py` `pick_archive`). BTC is taken out first because it is the one source most strategies share: on 2026-11-09 the first principal component of the binanceus 365-day matrix was 28% of the variance at rho 0.84 with BTC, and the effective count was 10.9 raw, 27.6 with BTC removed (tr-211). The pick prints the picks' residual effective count beside that of the same number of best elites with no cut; it is a report, not a gate.
-- **Residual clusters** are the bets the returns say there are, shown on /coverage beside the family labels, which are weak (within-family rho 0.28, across families 0.19, tr-211). The nightly analysis (`lab/crypto/analyze.py` `cluster_rows`, `lab/crypto/diversity.py` `clusters`) takes BTC out of each series' last 365 days per venue, then clusters on 1 - |rho| with average linkage cut at the same 0.5, into `residual_clusters`; `residual_venues` keeps each venue's cluster count and residual effective count. A cluster holding several families is one bet under several names.
+- **A diverse pick** is greedy: the best elite first, then each next elite whose edge before fees is above 0 on its own venue and on okx or kucoin, and whose BTC-residual daily returns have |rho| 0.5 or under to every one already picked (the picker was retired in tr-606). BTC is taken out first because it is the one source most strategies share: on 2026-11-09 the first principal component of the binanceus 365-day matrix was 28% of the variance at rho 0.84 with BTC, and the effective count was 10.9 raw, 27.6 with BTC removed (tr-211). The pick prints the picks' residual effective count beside that of the same number of best elites with no cut; it is a report, not a gate.
+- **Residual clusters** are the bets the returns say there are, beside the family labels, which are weak (within-family rho 0.28, across families 0.19, tr-211). The nightly analysis (`lab/crypto/analyze.py` `cluster_rows`, `lab/crypto/diversity.py` `clusters`) takes BTC out of each series' last 365 days per venue, then clusters on 1 - |rho| with average linkage cut at the same 0.5, into `residual_clusters`; `residual_venues` keeps each venue's cluster count and residual effective count. A cluster holding several families is one bet under several names.
 
 ### Search wide, forward-test few
 
 New variants go into the backtest, where they are counted trials. Bots are the scarce part: one roster row each, about 320 MiB, a PVC, and a share of the venue's candle budget. So "more of everything" means more strategies, timeframes and venues backtested to fill empty cells, and "more cohorts" means a few cohorts, each answering one question.
 
-Every cohort in `lab/crypto/cohorts.toml` states its question, pick rule, bot count and candle budget:
+Every cohort stated its question, pick rule, bot count and candle budget:
 
 | Cohort | Question it answers | Pick rule | Bots |
 |---|---|---|---|
@@ -107,7 +106,7 @@ Every cohort in `lab/crypto/cohorts.toml` states its question, pick rule, bot co
 | `strategies` | what does every strategy leave out of its backtest (fills, fees, live candles) | every tradable strategy on binanceus | 49 |
 | `diverse` | does each different way of making money hold up live | `kind = "archive"`: one diverse pick per filled cell on binanceus, 1 h or slower, at most 16 | up to 16 |
 
-Each cohort's roster names start with its first three letters, so `lab/crypto/cohorts.py` refuses two cohorts that share them.
+Cohort tooling (`cohorts.py`, `ci/cohort_roster.py`) was retired in tr-606; roster rows are edited by hand.
 
 ### The strategy card
 

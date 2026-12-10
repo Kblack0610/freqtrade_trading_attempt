@@ -14,16 +14,13 @@ TABS = (
         ("Leagues", "/leagues", ()),
         ("Book", "/book", ()),
         ("Accounts", "/accounts", ()),
-        ("Suggestions", "/suggestions", ()),
     )),
     ("Evidence", (
         ("Strategies", "/strategies", ()),
-        ("Cohorts", "/cohorts", ()),
         ("Walk-forward", "/walkforward", ()),
         ("Backtested returns", "/calendar", ()),
         ("Confidence", "/confidence", ()),
         ("Calls", "/calls", ()),
-        ("Coverage", "/coverage", ()),
         ("Avenues", "/avenues", ()),
     )),
     ("Pipeline", (

@@ -20,14 +20,12 @@ def user_data(monkeypatch):
 
 def keys():
     return (analyze.chunk_key("h", "kucoin", START, END, "v", "candles"),
-            analyze.chunk_key("h", "kucoin", START, END, "v", "candles", {"stoploss": -0.1}),
             wf.fold_key("h", "kucoin", FOLD, "v", "candles", TUNE))
 
 
 def test_a_venue_listing_every_pair_keeps_the_keys_stored_before_this_part():
     parts = ["h", analyze.config_digest("kucoin"), "v", "kucoin", str(START), str(END), "candles"]
     assert keys()[0] == analyze.sha256(analyze.json.dumps(parts, sort_keys=True).encode())
-    assert keys()[1] == analyze.sha256(analyze.json.dumps(parts + [{"stoploss": -0.1}], sort_keys=True).encode())
 
 
 def test_a_delisted_pair_changes_every_key_on_its_venue_only(monkeypatch):

@@ -4,7 +4,7 @@ This guide walks through what happens between "a strategy file exists" and "the 
 
 ## The question the pipeline answers
 
-Every step serves one question: is there a strategy whose edge is real, survives fees, was not found by luck among everything tried, and behaves in a paper bot the way its backtest says? The answer is one of three things for each strategy and exchange: not enough evidence yet, evidence against, or ready for a small capped experiment. Nothing in the pipeline trades money; `lab/crypto/league.py` and `lab/crypto/live.py` refuse it ([the guard](../README.md#the-no-real-money-guard)).
+Every step serves one question: is there a strategy whose edge is real, survives fees, was not found by luck among everything tried, and behaves in a paper bot the way its backtest says? The answer is one of three things for each strategy and exchange: not enough evidence yet, evidence against, or ready for a small capped experiment. Nothing in the pipeline trades money; `lab/crypto/bot.py` and `lab/crypto/live.py` refuse it ([the guard](../README.md#the-no-real-money-guard)).
 
 The stop rule set before the 2026-11-07 run said: if no strategy is ready after that run, the recommendation is to hold BTC and end the live-money work. That was read on 2026-11-09 with no strategy ready, so the pipeline now runs as paper research.
 
@@ -13,7 +13,7 @@ The stop rule set before the 2026-11-07 run said: if no strategy is ready after 
 ```
 exchanges --backfill--> candle files --analysis--> backtest chunks --> windows and statistics
                                     \--walk-forward--> tuned months (out of sample) --> stress scenarios
-windows + tuned months --> suggestions, confidence, book, mixtures --> research loop --> board rows
+windows + tuned months --> confidence, book, mixtures, diagnostics
 roster --> paper bots (the league) --ingest--> Postgres --> drift, watcher, decay test --> back into confidence
 ```
 
@@ -35,8 +35,6 @@ All times UTC. Backfill and analysis run on razer-laptop, because the candle fil
 | 01:00 | `freqtrade-walkforward` | Tunes and tests strategies month by month | 5.2 h to 6.1 h (2026-11-10 and 11); a run the 8 h limit ended, or with failed fold pods, shows Failed (2026-11-07, 09 and 12) |
 | 02:45 | `freqtrade-analysis` | Backtests everything, then scores everything | 1.6 h on 2026-11-10; 7.1 h on 2026-11-09 and 7.7 h on 2026-11-11 after big changes. Not "under an hour" |
 | 05:35 | `freqtrade-futures` | Funding rates and open interest | under a minute (0.01 h) |
-| Saturday 10:00 | `freqtrade-calibration` | Gate calibration: null and planted-edge strategies through the whole pipeline on synthetic candles, resumed week to week | 6 h 38 min to 6 h 56 min over the two runs since 2026-11-28 (2026-12-06 read) |
-| 10:00 | `trader-research-sync` (fleet machine) | Turns the night's changes into board rows (no roster PR) | minutes |
 | Sunday 02:50 | `freqtrade-lab-backup` | Tars the lab volume to the NAS | 0.11 h (2026-11-08) |
 
 Schedules are read from home-config `apps/freqtrade`; the markets jobs are described in [markets.md](markets.md). Lengths are start to completion of the Jobs `kubectl -n freqtrade get jobs` still holds (about 6 days, 2026-11-06 to 12); a Job past its deadline has no completion time and the column says so.
@@ -64,7 +62,6 @@ A backtest replays a strategy over past candles as if it had traded, with the ex
 - **Shards.** `ANALYZE_SHARDS` above 1 splits the backtests and bias checks over the pods of an Indexed Job by strategy and exchange, the way walk-forward does (`analyze.shard_of`, one hash for both). Each pod records an `analysis_shard` row named `ANALYZE_JOB#index`; the last to finish runs the derived tables and every later step once and writes the night's `analysis` row, its chunk counts summed. One pod (the default) behaves as before. A full rerun is about 194k chunk-seconds (measured 2026-11-13): 13.5 h at 4 workers, under 4 h from about 14 workers. The pods read the candle store, which today sits on one node's volume (`freqtrade-lab` PVC, razer-laptop): the manifest that spreads them lives in home-config and waits on a shared candle store, so until then the Job runs one pod.
 - **Budget and carry-over.** After `ANALYZE_BUDGET_S` (0: no limit), counted from the Job's first shard start, a run starts no new backtest, bias check or drift backtest, keeps every chunk it stored, records `chunks_left`, and still runs the derived tables and every later step, so a backlog longer than the 18 h deadline ends in a recorded night instead of a DeadlineExceeded with no `analysis` row (2026-11-13). The next night carries on by cache key. Keep it under the deadline by `CHUNK_TIMEOUT` (1 h, the longest a chunk in flight runs on) plus the derive, post and reproduce steps: 64800 less 3600 less 2 h is 54000.
 - **Windows.** The chunks are joined into one daily return series and measured over the last 30, 90, 180 and 365 days and the whole history.
-- **Setup overlays.** The same strategy is also backtested with different account settings from `lab/crypto/variants.toml` (open-trade slots, stake, stoploss, fewer pairs). Overlays run only for a strategy and exchange that walk-forward has scored, at most `[sweep] max_chunks` overlay chunks a night; the rest wait, and the run's `overlay_chunks_waiting` counts them. The grid is also what shadow accounts spawn from: an overlay series that clears the shadow gates gets its own account, and its chunks then rerun every night outside the cap. Every overlay is a counted trial (see Step 5).
 
 What the numbers mean:
 
@@ -107,7 +104,7 @@ Reference: [The analysis](../README.md#the-analysis).
 A backtest of a strategy as written says nothing about tuning it, and hyperopt (freqtrade's parameter tuner) always looks great on the data it tuned on. Walk-forward measures how much of that gain survives on data the tuner never saw.
 
 - **A fold.** Take one whole month. Tune the strategy on the 180 days before it, stopping 7 days short so no trade spans the gap (the embargo). Then backtest the month as written and with the tuned settings. The tuned result on that month is out of sample: the tuner never saw it.
-- **How many.** Up to `WF_LIMIT` candidate strategies whose file is in the job's image (the `strategies` table can still list a deleted one until the 02:45 analysis prunes it), on each walk-forward exchange (binanceus, okx, kucoin), for every whole month before the lockbox back to the first `WF_TRAIN_DAYS` (180) days of that venue's candles, about 60 to 80 test months a strategy where the candles start in 2019. The newest months run first, so a backlog fills backwards over nights. More test months add data and no new candidates, so the trial register count stays the same, and the climate scorecard (`lab/crypto/scorecard.py`) still reports the test days per BTC regime, so an older bull or bear market shows apart instead of blending into one number. Coinbase is left out because its fees leave nothing to tune.
+- **How many.** Up to `WF_LIMIT` candidate strategies whose file is in the job's image (the `strategies` table can still list a deleted one until the 02:45 analysis prunes it), on each walk-forward exchange (binanceus, okx, kucoin), for every whole month before the lockbox back to the first `WF_TRAIN_DAYS` (180) days of that venue's candles, about 60 to 80 test months a strategy where the candles start in 2019. The newest months run first, so a backlog fills backwards over nights. More test months add data and no new candidates, so the trial register count stays the same. Coinbase is left out because its fees leave nothing to tune.
 - **Shards.** The night's folds are split over several pods by strategy and exchange; the last pod to finish runs the scoring steps once and writes the night's run row.
 - **Budget and carry-over.** After `WF_BUDGET_S` (4.5 h), counted from the Job's first shard start so a shard rescheduled after a preemption stops in time, a run starts no new fold, records the run with `folds_left`, and the next night picks up where it stopped. A change that touches every fold's fingerprint (a new freqtrade version, new stress scenarios) puts every fold back in the queue, which takes several nights to drain.
 - **How the tuner runs.** A strategy that declares its own parameters gets `WF_EPOCHS` (150) tries; one that declares none only has ROI and stoploss to tune, so it gets `WF_EPOCHS_ROI` (60). Hyperopt stops after `WF_EARLY_STOP` (40) tries with no better result. Each fold row keeps its hyperopt and backtest seconds apart (`hyperopt_s`, `backtest_s`), so the expensive step is measured.
@@ -126,14 +123,13 @@ The cache is only safe if the same inputs give the same outputs. Each night `lab
 
 At the end of the analysis the derived tables are rebuilt from everything stored.
 
-- **Suggestions** (`lab/crypto/suggest.py`): promote to the paper league, watch, demote, retire, fix or retune, each showing every gate it was held to. Promote decides who enters the paper league; it is the looser bar.
 - **Confidence** (`lab/crypto/confidence.py`): a score from 0 to 100, the chance that the true profit per trade after fees is above zero, from the tuned out-of-sample trades, pulled toward the average of every strategy tried. No score exists until at least 20 strategies have 30 out-of-sample trades each.
 - **Ready** means the score is at least 90 and every gate passes. It earns a small capped experiment and nothing more. The whole bar, with its longevity, paper and caps lines, is [The real-money bar](#the-real-money-bar).
-- **The trial register.** `trials` counts every strategy, exchange, overlay, tuned setting, stress scenario, volatility-target variant and mixture ever tried, plus each strategy that failed to load, and never forgets one (`REGISTER` in `lab/crypto/confidence.py`, `lab/crypto/mixtures.py`, `lab/crypto/vol_target.py`). The more things are tried, the higher the bar for all of them, because more tries make a lucky winner more likely. The deflated-Sharpe formula has one home, `risk.deflated_sharpe` in `lab/core/risk.py`; the count it is given is the caller's: the nightly windows pass the effective number of independent series tried in the window (`metrics.effective_trials`), the confidence gate rescales that by the register's size (`confidence.deflated`), and the event, call and mixture gates pass the register's raw count.
+- **The trial register.** `trials` counts every strategy, exchange, tuned setting, stress scenario, volatility-target variant and mixture ever tried, plus each strategy that failed to load, and never forgets one (`REGISTER` in `lab/crypto/confidence.py`, `lab/crypto/mixtures.py`, `lab/crypto/vol_target.py`). The more things are tried, the higher the bar for all of them, because more tries make a lucky winner more likely. The deflated-Sharpe formula has one home, `risk.deflated_sharpe` in `lab/core/risk.py`; the count it is given is the caller's: the nightly windows pass the effective number of independent series tried in the window (`metrics.effective_trials`), the confidence gate rescales that by the register's size (`confidence.deflated`), and the event, call and mixture gates pass the register's raw count.
 - **The lockbox.** Months from `[lockbox] start` (2026-05-01) on are kept out of tuning and scoring. When a strategy clears everything else, a PR moves the date and it gets one look at those months.
 - **Book and mixtures** (`lab/crypto/book.py`, `lab/crypto/mixtures.py`): what a scored strategy might return over 1 and 5 years next to holding BTC, the share of its 12-month paths that reach each stage's hard stop (`book_stops`), and portfolios of several strategies fitted on earlier months and tested on the next.
 
-The confidence gates and what each one waits on. The thresholds live in `lab/crypto/suggest.toml` `[confidence]` and nowhere else; every confidence row shows the value each gate was held to.
+The confidence gates and what each one waits on. The thresholds live in `lab/core/gates.toml` `[confidence]` and nowhere else; every confidence row shows the value each gate was held to.
 
 | Gate | Tests | Waits on |
 |---|---|---|
@@ -159,11 +155,11 @@ The confidence gates and what each one waits on. The thresholds live in `lab/cry
 | not decayed | the decay test has not fired on paper or live trades | time |
 | score | the confidence score clears the ready bar | the above |
 
-Reference: [Suggestions](../README.md#suggestions), [Confidence](../README.md#confidence), [Book](../README.md#book).
+Reference: [Confidence](../README.md#confidence), [Book](../README.md#book).
 
 ## The real-money bar
 
-The human set this on 2026-11-30 (tr-8, epic tr-500), with the steer "longevity on cleanest trades". It is the one answer to "what counts as confident enough to put real money in". The numbers live in `lab/crypto/suggest.toml` (`[confidence]`, `[[book.stages]]`, `[live]`, `[bankroll]`) and `lab/events/markets.toml` (`[paper]`); this section is the prose, and nothing else restates it. The plan is `tr-8-decide-what-temporal-perlis`; its phases build the code behind each line, and a line the code does not enforce yet says so.
+The human set this on 2026-11-30 (tr-8, epic tr-500), with the steer "longevity on cleanest trades". It is the one answer to "what counts as confident enough to put real money in". The numbers live in `lab/core/gates.toml` (`[confidence]`, `[[book.stages]]`, `[live]`, `[bankroll]`) and `lab/events/markets.toml` (`[paper]`); this section is the prose, and nothing else restates it. The plan is `tr-8-decide-what-temporal-perlis`; its phases build the code behind each line, and a line the code does not enforce yet says so.
 
 **Ready for Stage 1** means all of the following.
 
@@ -174,7 +170,7 @@ The human set this on 2026-11-30 (tr-8, epic tr-500), with the steer "longevity 
 
 **Stage 2** needs a score of at least 95, a quarter-Kelly ceiling on the lower bound of the edge (`kelly_fraction`, `docs/risk.md` in the lab project, section 4), and 90 days and 100 live trades at Stage 1. Its ask is separate.
 
-**The first trade** has no candidate today: `BtcTrend200`, the pre-registered 200-day trend rule on Kraken BTC/USD (tr-8 P3), retired with the zoo in tr-575, and its trials stay in the register. The system (`SystemD`, `suggest.toml` `[preregistered]`) is the one strategy walking toward the bar. `[live]` allows `kraken` and `BTC/USD` only.
+**The first trade** has no candidate today: `BtcTrend200`, the pre-registered 200-day trend rule on Kraken BTC/USD (tr-8 P3), retired with the zoo in tr-575, and its trials stay in the register. The system (`SystemD`, `lab/core/gates.toml` `[preregistered]`) is the one strategy walking toward the bar. `[live]` allows `kraken` and `BTC/USD` only.
 
 **Caps** (`[[book.stages]]` Stage 1 and `[bankroll]`): $500 total at risk across crypto and event contracts together, $25 a bet or stake with 3 open at most, and a $100 day loss that stops entries. The stake and slots are enforced at the door (`guard.refusals`). `lab/money/watcher.py` sums every money account across lanes against `[bankroll] ceiling`, and the day stop, the ceiling, the hard stop or a blind money account stops entries and cancels resting entry orders until a human clears it ([One bankroll](../README.md#watcher)).
 
@@ -184,20 +180,19 @@ The human set this on 2026-11-30 (tr-8, epic tr-500), with the steer "longevity 
 
 **What the bar does not do.** It lifts nothing: `GUARD_LIFTED` stays `False`, and lifting it, funding an account, the CPA check (tr-169) and a roster PR that adds a bot are the human's, one PR each (`docs/live.md`). It supersedes the proposal in `tr-495-real-money-confidence-bar.md`.
 
-## Step 6: the research loop and sync
+## Step 6: the nightly diagnostics
 
-`lab/crypto/loop.py`, the last step of the analysis, compares tonight's climate scorecard cells whose low end is above zero, promote suggestions, retune fits, ready betting variants and drifted paper accounts with last night's and writes what changed as `research_events`. At 10:00 UTC `ci/research_sync.py` on the fleet machine files one board row a night for each betting set's changes and a row for each promotion; it acks the climate changes with no row (they show on /book). `lab/crypto/shadow.py`, just before the loop, opens shadow paper accounts (database rows, no pod) for walk-forward-qualified, uncorrelated strategies, marks them forward from their promotion day and retires them by rule (the anytime-valid confidence sequence on the mean daily return, read every night: [Shadow judge](anytime-gates.md#shadow-judge)), toward 50 winners; `/accounts` ranks them. `python -m lab.crypto.shadow funnel` prints the funnel from the first ok night (series, each entry gate, eligible, admitted, retired early, winning) and which step holds the most candidates; the nightly `analysis` row carries tonight's gate counts as `shadow_funnel`. A pod is still a person's merge: the same 10:00 UTC runner runs `ci/cohort_roster.py winners`, which opens the `winners` roster PR and never merges it. Reference: [Nightly research loop](../README.md#nightly-research-loop).
+`lab/crypto/diagnostics.py`, the last step of the analysis, runs five checks per system strategy and venue and writes them to `system_diagnostics` (migration 080): realised annual vol over the book vol target (band 0.5 to 1.5), mean absolute combined forecast (band 7.5 to 12.5, near 10), turnover against the turnover where cost reaches the speed limit, a year's cost in SR against `[risk] max_cost_sr`, and the smallest forecast-20 position on the paper wallet against `min_lots` x the minimum order. Bands are `[diagnostics]` in `lab/core/gates.toml`. They report only: nothing refits, files a board row or opens a roster PR from them. A bot reaches a pod only as a person's roster edit.
 
 ## Step 7: the crypto league
 
-Each row of home-config `apps/freqtrade/roster.tsv` is one paper bot: a strategy on an exchange with an optional overlay, grouped into cohorts (`strategies`, `aggressive`, `diverse`, `winners`); the event-contract league is a separate league, not a cohort. Both are scored on `/leagues`. The league is where the time-based gates fill up.
+Each row of home-config `apps/freqtrade/roster.tsv` is one paper bot: a strategy on an exchange, in the cohort the row names (overlay `base` only); the event-contract league is a separate league, not a cohort. Both are scored on `/leagues`. The league is where the time-based gates fill up.
 
 - `freqtrade-ingest` copies every bot's trades into Postgres every 5 minutes.
 - Drift compares each bot's trades with a backtest of the same days. A low match rate means the backtest does not model what the bot does; a steady negative gap means fills or fees the backtest leaves out.
 - Reconciliation (`reconcile`) keeps that match per trade and splits the gap into entry delay, price, fee and missed fills.
-- Markouts (`markouts`) mark every entry at +5m, +1h and +4h, BTC hedged and net of fees, against random entries on the same pair and side. A random entry averages minus the round-trip fee, so an entry that beats the null shows skill long before profit can. They are a diagnostic only.
 - `lab/money/watcher.py` marks a bot breached when its equity falls past the day-loss limit. This is Stage 0, so one bot's day-loss breach only raises an alert; a drill, or the one cross-lane bankroll passing its ceiling, its $100 day stop or its hard stop, or reading a money account blind, is what stops entries.
-- The decay test (a CUSUM over closed trades) says when trades stop looking like what walk-forward measured, and suggests retiring the strategy.
+- The decay test (a CUSUM over closed trades) says when trades stop looking like what walk-forward measured, and fails the "not decayed" gate.
 
 Reference: [Cohorts](../README.md#cohorts), [Watcher](../README.md#watcher).
 
@@ -217,7 +212,7 @@ Writing the strategy is minutes; reaching a verdict is mostly waiting for months
 
 Two kinds of time limit the pipeline, and they need different fixes.
 
-- **Compute time** is machine hours: walk-forward folds, overlay chunks, backfill. More or faster machines and less redundant work shorten it.
+- **Compute time** is machine hours: walk-forward folds, backfill. More or faster machines and less redundant work shorten it.
 - **Calendar time** is evidence that only arrives as days pass: new out-of-sample months, paper trades, a BTC fall during the dry run. More machines do not shorten it; only a design that asks for less of it, or finds the same evidence in history, does.
 
 To see the compute backlog, read the newest run of each kind:
@@ -228,7 +223,7 @@ import os, psycopg
 c = psycopg.connect(os.environ['DATABASE_URL'])
 for kind in ('analysis', 'walkforward'):
     r = c.execute('select started_at, finished_at, raw from runs where kind=%s and raw <> %s::jsonb order by id desc limit 1', (kind, '{}')).fetchone()
-    keys = ('chunks_run', 'chunks_cached', 'overlay_chunks_run', 'overlay_chunks_waiting', 'folds_run', 'folds_left', 'trial_register', 'confidence_ready')
+    keys = ('chunks_run', 'chunks_cached', 'folds_run', 'folds_left', 'trial_register', 'confidence_ready')
     print(kind, r[1] - r[0], {k: r[2][k] for k in keys if k in r[2]}, 'skipped', len(r[2].get('skipped', [])))
 "
 ```
@@ -236,7 +231,6 @@ for kind in ('analysis', 'walkforward'):
 | Field | Read it as |
 |---|---|
 | `chunks_run`, `chunks_cached` | Backtests done tonight against those reused. Many runs on a quiet night mean something changed every fingerprint |
-| `overlay_chunks_waiting` | Overlay backlog. Divide by `[sweep] max_chunks` for the nights it takes to drain |
 | `stage_s` | Wall seconds per analysis step (plan, backtests, derive, then each step after it), so a slow night shows which step took the time |
 | `chunks_left` | Backtests the analysis budget left for the next night. It should fall night over night |
 | `folds_run`, `folds_left` | Walk-forward done and still queued. `folds_left` should fall night over night |
@@ -252,22 +246,12 @@ Inside a night, freqtrade itself is nearly all of the compute (measured 2026-11-
 
 The tests check that each stage gives the right answer on inputs whose answer is known:
 
-- **Engine.** `test_engine.py` backtests hand-built candles whose trades are known first: each signal fills at the next open, ROI exits at its price on the pair's tick, a stop fills at its trigger or at the open of a candle that gaps through it, a trailing stop rises on the high before the low is tested, 1m detail decides whether ROI or the stop came first inside an hour, and a flat round trip loses exactly the venue's fee on both sides (a changed fee is the control). On random fat-tailed candles every fill lies inside its candle, no trade enters before its signal, each profit is the fee-net round trip, and the end balance is the start plus every trade. `test_golden.py` checks the same backtest twice gives the same trades byte for byte, one changed candle changes its digest and the trades, an overlay reaches freqtrade, and a walk-forward fold runs real hyperopt with its sampler; hyperopt with the same seed twice tunes the same parameters and another seed does not.
+- **Engine.** `test_engine.py` backtests hand-built candles whose trades are known first: each signal fills at the next open, ROI exits at its price on the pair's tick, a stop fills at its trigger or at the open of a candle that gaps through it, a trailing stop rises on the high before the low is tested, 1m detail decides whether ROI or the stop came first inside an hour, and a flat round trip loses exactly the venue's fee on both sides (a changed fee is the control). On random fat-tailed candles every fill lies inside its candle, no trade enters before its signal, each profit is the fee-net round trip, and the end balance is the start plus every trade. `test_golden.py` checks the same backtest twice gives the same trades byte for byte, one changed candle changes its digest and the trades, and a walk-forward fold runs real hyperopt with its sampler; hyperopt with the same seed twice tunes the same parameters and another seed does not.
 - **Walk-forward.** `test_walkforward.py` runs every fold back to 2019 through the real fold code and checks hyperopt and the in-sample backtest stop the embargo before the test month; a training span one day into the test month is the control.
 - **Bias.** Every strategy gets lookahead-analysis and recursive-analysis each night, and the bias gate fails one that is not clean. `test_families.py` runs the nightly lookahead check on synthetic candles over SystemD, with the planted `PlantedLookahead` fixture as the control it must flag.
 - **Cache.** The nightly reproduce check reruns cached chunks and a fold; `test_reproduce.py` checks a changed result counts as a mismatch and a failed rerun fails the run.
 - **Scoring.** `test_confidence.py` has the known answers: pure noise clears the score and the interval under 5% of the time, a market lifting every strategy does not lift the score, and an edge planted among noise strategies scores ready. Each trial-register statement adds exactly its count on a fixture.
-- **Paper.** The drift and dry run gates are anytime-valid sequences ([design](anytime-gates.md)), so reading them every night does not inflate their error rate. `test_metrics.py` checks each reconciliation split on hand-built trades. `test_markouts.py` checks BTC hedged on itself leaves exactly minus the fee, random entries sit on the null and the null near minus the fee, and a planted jump after each entry clears the null.
-- **Every strategy, every avenue.** `lab/crypto/flow_matrix.py` runs the book (every class the analysis discovers, plus every `lab/crypto/families.toml` class outside the futures research in `lab/futures/research/`) through the real stage code on seeded synthetic candles in a scratch schema, and records one cell per strategy, avenue and exchange, ok, skip or fail with a reason, in its `runs` row (kind `flow_matrix`, `raw.cells`, totals in `raw.summary`). Nothing else reaches the production tables. The avenues:
-  - backtest: last year's chunk on each analysis venue runs; a class with no `families.toml` line fails here.
-  - bias: lookahead and recursive checks on `BIAS_EXCHANGE`; a check with nothing to judge (too few signals, no `startup_candle_count`) is a skip.
-  - walkforward: one tiny fold (last December, a 30-day training span, 6 epochs) on each walk-forward venue, for every candidate.
-  - reproduce: one cached chunk and the fold rerun through `lab/crypto/reproduce.py`'s checks, identical or fail.
-  - confidence: the readiness row, and whether `lab/crypto/book.py` took it.
-  - paper: the league's guard and a strategy load under the bot's config files, on the `strategies` cohort's venues.
-  `test_flow_matrix.py` checks every cell is there, with three negative controls (the planted lookahead strategy fails bias, a class dropped from `families.toml` fails backtest, a strategy that raises in `populate_indicators` fails backtest) and the isolation check (no production table row and no new file under the real `user_data`). A failing cell is the strategy's finding, reported as xfail with its reason; the test fails only when a cell is missing, a control passes, an avenue reaches no verdict for any strategy (ok, a bias found, or one bias check clean), or the run touches a production table. CI's test-flow job runs one strategy per family in four parallel shards, `FLOW_SHARD` 0 to 3: `FLOW_MATRIX=gate FLOW_SHARD=0 FLOW_SHARDS=4 pytest -m flow_gate lab/tests/test_flow_matrix.py`. The whole book: `FLOW_MATRIX=full pytest lab/tests/test_flow_matrix.py`, or `python -m lab.crypto.flow_matrix [--sample] [NAME ...]` to record the run alone (the sample, or only the names).
-
-- **The whole stack.** `lab/crypto/calibration.py` runs weekly: null strategies (random entries) and strategies with a planted edge go through the real analysis, walk-forward and confidence code on seeded synthetic candles, and `calibration` holds each gate's false pass rate (edge 0) and power (edge above 0) at 12 and 60 test months. `test_calibration.py` checks the candles carry the configured volatility, fat tails and signal and nothing from the hour itself, each strategy reads the signal at its edge, one small universe runs end to end without touching the production tables, and SPA and StepM find one real edge among noise and none in noise alone. Measured 2026-12-06 from the `runs` rows of kind `calibration` since 2026-11-28, one universe (`0001-2026-W46`) carried over through both because `folds_left` stayed above 0 under `WF_BUDGET_S`: 2026-11-28 ran 1200 folds of 20 candidates in 6 h 56 min and left 856; 2026-12-05 ran 856 folds (344 cached, 0 failed) in 6 h 38 min and left 437. The scratch schema `calibration_scratch` holds 122 MB. The pass rates wait on a recorded universe: none has finished, so `calibration` has no rate yet. Reference: [Calibration](../README.md#calibration).
+- **Paper.** The drift and dry run gates are anytime-valid sequences ([design](anytime-gates.md)), so reading them every night does not inflate their error rate. `test_metrics.py` checks each reconciliation split on hand-built trades.
 
 ## Troubleshooting
 

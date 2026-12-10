@@ -14,7 +14,7 @@ So the carry avenue stays blocked, and for two reasons now. The first is the mis
 
 ## The test
 
-Funding is kucoin's recorded series (`funding_rates`, collected by `lab/futures/funding.py`), summed by UTC day, for the 18 coins on the kucoin whitelist; it starts 2024-01-01 (KCS 2025-01-26). okx's series starts 2026-08-03, inside the lockbox, so it is not used. Spot prices are kucoin's daily closes. The window ends at the lockbox start in `lab/crypto/suggest.toml` (2026-05-01), so those months stay unseen.
+Funding is kucoin's recorded series (`funding_rates`, collected by `lab/futures/funding.py`), summed by UTC day, for the 18 coins on the kucoin whitelist; it starts 2024-01-01 (KCS 2025-01-26). okx's series starts 2026-08-03, inside the lockbox, so it is not used. Spot prices are kucoin's daily closes. The window ends at the lockbox start in `lab/core/gates.toml` (2026-05-01), so those months stay unseen.
 
 Each coin gets one equal slot of the sleeve, filled when the rule holds it and in cash when it does not, so one coin joining or leaving does not resize the others. Every position held on a day is decided from funding and closes through the day before. A harvest is long spot and short perpetual at equal notional and receives the rate when it is positive. Its capital is twice the notional, the spot plus the same again as 1x perpetual margin, so returns are on that. Fees are 0.1% per leg per side, kucoin's spot taker, which leaves room for slippage on the cheaper perpetual leg.
 
@@ -78,7 +78,7 @@ The report also prints the forward return by quintile.
 
 ### Does open interest forecast spot?
 
-Not testable yet, so there is no GO or NO-GO. Checked on 2026-12-08 against the recorded `open_interest` table: kucoin holds 130 days (2026-08-01 to 2026-12-08, 18 coins, 2340 rows) and okx 213 days (from 2026-05-10, 22 coins). Every day of both is on or after the lockbox start, 2026-05-01 (`lab/crypto/suggest.toml`), and the funding test above stopped at that date to keep those months unseen. Running the open interest test would spend the lockbox look on a feature that is not a strategy, and the 130 days are one regime, too short for a coin-against-its-own-history signal that needs a 60-day warm-up and a 30-day horizon. Neither exchange serves more than about 100 days of daily history, so nothing earlier can be backfilled.
+Not testable yet, so there is no GO or NO-GO. Checked on 2026-12-08 against the recorded `open_interest` table: kucoin holds 130 days (2026-08-01 to 2026-12-08, 18 coins, 2340 rows) and okx 213 days (from 2026-05-10, 22 coins). Every day of both is on or after the lockbox start, 2026-05-01 (`lab/core/gates.toml`), and the funding test above stopped at that date to keep those months unseen. Running the open interest test would spend the lockbox look on a feature that is not a strategy, and the 130 days are one regime, too short for a coin-against-its-own-history signal that needs a 60-day warm-up and a 30-day horizon. Neither exchange serves more than about 100 days of daily history, so nothing earlier can be backfilled.
 
 The test, when it runs, is the funding one with the signal swapped: open interest per coin (kucoin contracts, okx USD value) against its own mean so far, lowest fifth minus highest fifth, forward 7 and 30 day spot log return, 95% interval in blocks of the horizon, KCS and ZEC excluded. It is one more row in the trial register. It runs once the lockbox start moves by PR for a real lockbox look, or once pre-lockbox history exists.
 

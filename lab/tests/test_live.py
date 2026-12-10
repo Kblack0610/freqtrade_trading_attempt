@@ -10,7 +10,7 @@ from freqtrade.configuration.config_validation import validate_config_consistenc
 
 from lab.core import config as core_config
 from lab.money import guard
-from lab.crypto import league, live
+from lab.crypto import bot, live
 
 USER_DATA = Path(__file__).resolve().parents[2] / "user_data"
 API = {"username": "u", "password": "p", "jwt_secret_key": "j" * 32, "ws_token": "w"}
@@ -85,7 +85,7 @@ def test_freqtrade_accepts_the_shipped_config(tmp_path, cfg, stage):
 def test_league_refuses_the_live_config(tmp_path, cfg, stage):
     _, files = merged(tmp_path, cfg, stage)
     with pytest.raises(SystemExit):
-        league.guard(files)
+        bot.guard(files)
 
 
 def test_every_live_venue_keeps_its_stop_on_the_exchange(cfg):

@@ -2,7 +2,7 @@
 
 The repo README is the reference for layout, the analysis and the site. These pages go deeper on one subject each.
 
-- Glossary: one vocabulary for the site (paper, league, account, replay account, cohort, lane, decision) and the trading terms from lot size to closing line value, in `web/glossary.toml` and rendered on `/guide#glossary`.
+- Glossary: one vocabulary for the site (paper, league, account, cohort, lane, decision) and the trading terms from lot size to closing line value, in `web/glossary.toml` and rendered on `/guide#glossary`.
 - [Overview](overview.md): features and implementation status.
 - [Architecture](architecture.md): components, data flow and storage boundaries.
 - [Standards](standards.md): contributor checks and their scope.
@@ -49,7 +49,7 @@ The repo README is the reference for layout, the analysis and the site. These pa
 - [systematic-trading.md](systematic-trading.md): every rule of Carver's *Systematic Trading* (chapters 1 to 15, Epilogue, Glossary, appendices A to D) with our status, file:line and the phase that closes it.
 - [carver-afts.md](carver-afts.md): the 30 strategies and four tactics of Carver's *Advanced Futures Trading Strategies*, each mapped to spot crypto, our version, when we can use it and its avenue.
 
-- [strategy-coverage.md](strategy-coverage.md): what a dry-run bot costs, why every strategy runs on binanceus only (the `strategies` cohort), the strategy family catalogue (scanned, staged, blocked), what diversity means (the archive axes, the cohort charter, the strategy card) and the control-set proposal.
+- [strategy-coverage.md](strategy-coverage.md): what a dry-run bot costs, why every strategy runs on binanceus only, the strategy family catalogue (scanned, staged, blocked), what diversity means (the archive axes, the strategy card) and the control-set proposal.
 
 ## Long term against short term
 

@@ -4,7 +4,7 @@
 A mixture is (sleeves, weighting, regime gate). A sleeve is one strategy on one exchange, its daily out-of-sample
 return the walk-forward test months' trades (`walkforward_daily`, variant [mixtures] variant). Weighting is 1/N
 (the baseline, DeMiguel, Garlappi and Uppal 2009), inverse volatility or hierarchical risk parity (Lopez de Prado
-2016). The gate turns a sleeve on only on days whose climate (lab/crypto/scorecard.labels: BTC trend x volatility tercile,
+2016). The gate turns a sleeve on only on days whose climate (labels: BTC trend x volatility tercile,
 read the day before) showed a positive mean for it in training; a sleeve that is off holds cash, nothing is moved
 to the others. For each month the sleeves share, weights and gates are fit on the months before it and scored on
 it: fit() refuses a training day on or after the month it sizes. So no mixture is built from in-sample backtests.
@@ -12,7 +12,7 @@ it: fit() refuses a training day on or after the month it sizes. So no mixture i
 Every mixture is a `trials` row (strategy 'mixture', variant the md5 of its spec), so the deflated Sharpe bar
 rises with each one, and the probability of backtest overfitting is computed across the set. The 1/N mixture of
 the best-scored pool members, ungated, is the baseline the others are read against. Spec space and budget live
-in suggest.toml [mixtures]. Advice for a human; nothing here trades.
+in lab/core/gates.toml [mixtures]. Advice for a human; nothing here trades.
 
 Run alone with `python -m lab.crypto.mixtures`; lab/crypto/analyze.py and lab/crypto/walkforward.py run it after the book.
 """
@@ -27,7 +27,7 @@ from scipy.cluster.hierarchy import leaves_list, linkage
 from scipy.spatial.distance import squareform
 
 from lab.core import config as core_config
-from lab.crypto import confidence, scorecard
+from lab.crypto import confidence
 from lab import metrics
 from lab.core import risk
 from lab.core import readiness
@@ -43,6 +43,19 @@ WHERE ok AND (params IS NOT NULL OR %(variant)s = 'base') AND test_end <= %(lock
 DAILY = "SELECT strategy, exchange, day, ret FROM walkforward_daily WHERE variant = %(variant)s AND day < %(lockbox)s"
 ORDER = ("SELECT strategy, exchange FROM (" + readiness.CRYPTO_ROWS + ") c ORDER BY ready DESC, score DESC NULLS LAST, strategy, exchange")
 LABELS = {"equal": "1/N", "inverse_vol": "inverse vol", "hrp": "HRP"}
+
+
+def regimes(conn) -> pd.DataFrame:
+    """The `regimes` table as a frame indexed by day: btc_close, trend, vol_bucket."""
+    rows = conn.execute("SELECT day, btc_close, trend, vol_bucket FROM regimes ORDER BY day").fetchall()
+    return pd.DataFrame([r[1:] for r in rows], index=pd.to_datetime([r[0] for r in rows]),
+                        columns=["btc_close", "trend", "vol_bucket"]).astype({"btc_close": float})
+
+
+def labels(reg: pd.DataFrame) -> pd.Series:
+    """trend/vol per day from `regimes` (index: day), each read at the day before; a day without both has no label."""
+    both = reg[["trend", "vol_bucket"]].astype(object).dropna()
+    return (both["trend"] + "/" + both["vol_bucket"]).reindex(reg.index).shift(1).dropna()
 
 
 def name_of(spec: dict) -> str:
@@ -211,13 +224,13 @@ def run(conn, cfg: dict | None = None) -> dict:
     for s, e, day, ret in conn.execute(DAILY, q):
         daily.setdefault((s, e), {})[pd.Timestamp(day)] = ret
     daily = {k: pd.Series(v, dtype=float) for k, v in daily.items()}
-    label = scorecard.labels(scorecard.regimes(conn))
+    label = labels(regimes(conn))
     built = build(months, daily, [tuple(p) for p in conn.execute(ORDER)], label, cfg)
     with conn.transaction():
         with conn.cursor() as cur:
             cur.executemany("INSERT INTO trials (strategy, exchange, variant) VALUES ('mixture', '', %s) ON CONFLICT DO NOTHING",
                             [(variant_of(b[0]),) for b in built])
-        trials = confidence.trial_count(conn)
+        trials = risk.trial_count(conn, confidence.other_lanes(), others=True)
         out = rows(built, trials, cfg)
         conn.execute("DELETE FROM mixtures")
         with conn.cursor() as cur:
