@@ -20,7 +20,7 @@ import pandas as pd
 
 from lab.core.consts import QUOTE
 from lab.core.api import Api
-from lab.crypto.listings import store, stored
+from lab.crypto.listings import stored_pairs, write_windows
 
 VENUE = "kucoin"
 TIMEFRAME = "1h"
@@ -110,7 +110,7 @@ def refresh(conn, now: pd.Timestamp | None = None) -> tuple[dict[str, tuple[dt.d
     whose files could not be read, whose old rows stay as they were."""
     now = now or pd.Timestamp.now(tz="UTC")
     found, live, failed = {}, {}, []
-    had = stored(conn, VENUE)
+    had = stored_pairs(conn, VENUE)
     for s in symbols():
         pair = pair_of(s)
         try:
@@ -127,7 +127,7 @@ def refresh(conn, now: pd.Timestamp | None = None) -> tuple[dict[str, tuple[dt.d
             found[pair] = (w[0], now.to_pydatetime() if live[pair] else w[1])  # a live pair runs to now, files land late
     if not found:
         return {}, failed
-    store(conn, VENUE, found, {p: "LIVE" if v else "ENDED" for p, v in live.items()}, failed, floor=FROM.replace(day=1))
+    write_windows(conn, VENUE, found, {p: "LIVE" if v else "ENDED" for p, v in live.items()}, failed, floor=FROM.replace(day=1))
     print(f"listings: {VENUE}: {len(found)} USDT pairs, {sum(not v for v in live.values())} ended, {len(failed)} unread", flush=True)
     return found, failed
 

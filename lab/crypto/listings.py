@@ -60,12 +60,12 @@ def months(first: dt.datetime, last: dt.datetime) -> list[dt.date]:
     return [d.date() for d in pd.date_range(first.strftime("%Y-%m-01"), last.strftime("%Y-%m-01"), freq="MS")]
 
 
-def stored(conn, venue: str) -> set[str]:
+def stored_pairs(conn, venue: str) -> set[str]:
     """The pairs the venue has a window row for."""
     return {r[0] for r in conn.execute("SELECT pair FROM pair_windows WHERE exchange = %s", (venue,))}
 
 
-def store(conn, venue: str, found: dict[str, tuple[dt.datetime, dt.datetime]], status: dict[str, str],
+def write_windows(conn, venue: str, found: dict[str, tuple[dt.datetime, dt.datetime]], status: dict[str, str],
           failed: list[str], floor: dt.date | None = None) -> None:
     """Rewrites the venue's windows and monthly listings in one transaction: every row but the failed pairs' goes,
     then each found pair's window with its status and one listing per month from `floor` on (every month when None)."""
@@ -94,7 +94,7 @@ def refresh(conn) -> tuple[dict[str, tuple[dt.datetime, dt.datetime]], list[str]
             found[s["pair"]], status[s["pair"]] = w, s["status"]
     if not found:
         return {}, failed
-    store(conn, VENUE, found, status, failed)
+    write_windows(conn, VENUE, found, status, failed)
     print(f"listings: {VENUE}: {len(found)} USDT pairs, {sum(s == 'BREAK' for s in status.values())} delisted, {len(failed)} unread", flush=True)
     return found, failed
 
