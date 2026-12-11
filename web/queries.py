@@ -37,9 +37,11 @@ SELECT id, name, started_at, finished_at, ok, raw, finished_at - started_at AS t
 FROM runs WHERE kind = 'analysis' ORDER BY started_at DESC NULLS LAST, id DESC
 """
 
+# One ingest pass writes every roster bot with one ts, so a bot whose newest snapshot is older than the newest pass is
+# gone from the roster: `current` is false and the exporter's per-bot series skip it (web/exporter.py bot_metrics).
 METRIC_BOTS = """
 SELECT DISTINCT ON (s.bot) s.bot, b.cohort, s.ts, s.dry_run, s.error, s.open_trades, s.closed_trades,
-       s.profit_all_pct, s.balance_total
+       s.profit_all_pct, s.balance_total, s.ts = max(s.ts) OVER () AS current
 FROM bot_snapshots s JOIN bots b ON b.name = s.bot ORDER BY s.bot, s.ts DESC
 """
 

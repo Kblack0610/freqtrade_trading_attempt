@@ -157,6 +157,10 @@ def family(name: str, doc: str, labels: list[str], items) -> GaugeMetricFamily:
 
 
 def bot_metrics(now, bots):
+    newest = max((b["ts"] for b in bots), default=None)
+    # A bot cut from the roster keeps its last snapshot, an API error if its pod went first, and would alert forever
+    # (coinbase-sample after the tr-575 roster cut, ar-8745): only bots in the newest ingest pass get per-bot series.
+    bots = [b for b in bots if b["current"]]
     yield family("trader_bot_dry_run", "1 when the bot's newest snapshot reports dry run, 0 when it trades for real",
                  ["bot"], (([b["bot"]], None if b["dry_run"] is None else int(b["dry_run"])) for b in bots))
     yield family("trader_bot_snapshot_age_seconds", "Seconds since the newest ingest snapshot of the bot",
@@ -169,7 +173,6 @@ def bot_metrics(now, bots):
                  (([b["bot"]], b["closed_trades"]) for b in bots))
     yield family("trader_bot_profit_pct", "Profit of all trades, percent of starting balance, newest snapshot",
                  ["bot", "cohort"], (([b["bot"], b["cohort"]], b["profit_all_pct"]) for b in bots))
-    newest = max((b["ts"] for b in bots), default=None)
     yield family("trader_ingest_age_seconds", "Seconds since any bot snapshot was written", [],
                  [([], age(now, newest))])
 
