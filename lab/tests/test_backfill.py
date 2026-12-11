@@ -1,12 +1,17 @@
 import datetime as dt
 import io
 import json
+import runpy
+import subprocess
+import sys
 import zipfile
 from pathlib import Path
 
 import ccxt
 import pandas as pd
 import pytest
+from freqtrade import main as freqtrade_main
+from freqtrade.data.history.datahandlers.featherdatahandler import FeatherDataHandler
 from freqtrade.exchange.common import API_RETRY_COUNT, calculate_backoff
 
 from lab.crypto import archive, backfill
@@ -433,6 +438,25 @@ def test_a_series_is_written_whole_or_not_at_all(tmp_path, monkeypatch):
     backfill.handler("binanceus").ohlcv_store("BTC/USD", "1h", candles(LISTED, LISTED + dt.timedelta(hours=2), "1h"),
                                               backfill.CandleType.SPOT)
     assert backfill.scan(f, "1h")["rows"] == 2 and [p.name for p in tmp_path.iterdir()] == [f.name]
+
+
+def test_download_data_runs_with_atomic_writes(monkeypatch):
+    """freqtrade's download-data rewrote each candle file in place, so a reproduce fold reading okx 1m on the lab PVC
+    while backfill-research appended to it failed with "Not an Arrow file" (ar-8905)."""
+    calls = []
+    monkeypatch.setattr(backfill.subprocess, "run",
+                        lambda cmd, **kw: calls.append(cmd) or subprocess.CompletedProcess(cmd, 0, "", ""))
+    assert backfill.Cli().download("okx", ["--timeframes", "1m"])
+    assert calls[0][:4] == [sys.executable, "-m", "lab.crypto.freqtrade_atomic", "download-data"]
+
+    def in_place(self, data, filename):
+        data.to_feather(filename)
+
+    monkeypatch.setattr(FeatherDataHandler, "_store_dataframe", in_place)
+    seen = []  # whether freqtrade's CLI starts with the atomic store in place
+    monkeypatch.setattr(freqtrade_main, "main", lambda: seen.append(getattr(FeatherDataHandler._store_dataframe, "atomic", False)))
+    runpy.run_module("lab.crypto.freqtrade_atomic", run_name="__main__")
+    assert seen == [True]
 
 
 def test_a_halted_market_is_a_gap_and_a_quiet_one_is_kept(conn, lab):

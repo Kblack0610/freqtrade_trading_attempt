@@ -23,6 +23,7 @@ Notable changes to the trader strategy repo, newest first. The image is built on
 
 ### Fixed
 
+- Backfill: freqtrade's `download-data` now writes each candle file to a temp file renamed into place (`lab/crypto/freqtrade_atomic.py`, whose `atomic_feather` store the backfill's own writes also use, a temp file per writer), so a reader of the lab PVC never opens a half-written file. The nightly reproduce had rerun a DevilStra okx fold while backfill-research appended to the okx 1m files, failed its detail scenario with "Not an Arrow file" and reported a mismatch (ar-8905).
 - Confidence: ReinforcedAverageStrategy no longer aborts a survivorship rerun on a pair with under two 48h bars (listed or delisted inside the test month); such a pair gets no entries, so its binanceus folds rerun instead of failing the gate (tr-583).
 - Site at phone width: a field's text is 16px, so iOS no longer zooms on focus, and trader's own buttons and its links in tables, lists, navs and page heads are 44px tap targets; `/coverage` pages its Strategies table at 50 rows (`?page=N`), down from one 10,800px page at 390px to 5,700px (ui-audit T6, T7, tr-514).
 - Site: a missing record (`/bots/<name>`, `/trades/...`, `/strategies/<name>`, `/runs/<id>`) or refused filter shows a site page that names what is missing and links back to its section, not the bare JSON error; an htmx poll or a signed-out request still gets plain text (ui-audit T8, tr-515).
