@@ -123,14 +123,14 @@ def test_reconnecting_gives_up_after_its_budget(conn, monkeypatch):
 
 def test_walkforward_records_its_shard_after_postgres_restarted(conn, monkeypatch):
     """2026-11-26 and 11-27: Postgres moved hours into the night and close_shard failed on the dead connection."""
-    from lab.crypto import analyze, walkforward
+    from lab.crypto import walkforward
 
     monkeypatch.setattr(walkforward, "SHARDS", 1)
     with db.Reconnecting() as r:
         shard_id = r.execute("INSERT INTO runs (kind, name, raw, started_at) VALUES ('walkforward_shard', 'night#0', '{}', "
                              "now()) RETURNING id").fetchone()[0]
         kill(conn, r)
-        rows = analyze.close_shard(r, "walkforward", shard_id, "night", {"folds_run": 3}, True, walkforward.SHARDS)
+        rows = db.close_shard(r, "walkforward", shard_id, "night", {"folds_run": 3}, True, walkforward.SHARDS)
     assert [(ok, raw) for _, ok, raw in rows] == [(True, {"folds_run": 3})]
 
 

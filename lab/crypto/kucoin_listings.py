@@ -110,7 +110,7 @@ def refresh(conn, now: pd.Timestamp | None = None) -> tuple[dict[str, tuple[dt.d
     whose files could not be read, whose old rows stay as they were."""
     now = now or pd.Timestamp.now(tz="UTC")
     found, live, failed = {}, {}, []
-    had = stored_pairs(conn, VENUE)
+    stored = stored_pairs(conn, VENUE)
     for s in symbols():
         pair = pair_of(s)
         try:
@@ -119,7 +119,7 @@ def refresh(conn, now: pd.Timestamp | None = None) -> tuple[dict[str, tuple[dt.d
             failed.append(pair)
             print(f"listings: {VENUE}: {s}: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
             continue
-        if w is None and pair in had:  # a pair we had files for that now has none is a read fault, not a delisting
+        if w is None and pair in stored:  # a pair we had files for that now has none is a read fault, not a delisting
             failed.append(pair)
             print(f"listings: {VENUE}: {s}: no candle now, was listed before", file=sys.stderr, flush=True)
         elif w:

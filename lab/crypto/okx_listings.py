@@ -51,7 +51,7 @@ def refresh(conn, now: pd.Timestamp | None = None) -> tuple[dict[str, tuple[dt.d
     ids with no archive file, and the pairs whose files could not be read, whose old rows stay as they were."""
     now = now or pd.Timestamp.now(tz="UTC")
     found, ended, missing, failed = {}, {}, [], []
-    had = stored_pairs(conn, VENUE)
+    stored = stored_pairs(conn, VENUE)
     for s in ids():
         sp = span(s["since"], s["until"], now)
         try:
@@ -60,7 +60,7 @@ def refresh(conn, now: pd.Timestamp | None = None) -> tuple[dict[str, tuple[dt.d
             failed.append(s["pair"])
             print(f"listings: {VENUE}: {s['id']}: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
             continue
-        if w is None and s["pair"] in had:  # a pair we had files for that now has none is a read fault, not a delisting
+        if w is None and s["pair"] in stored:  # a pair we had files for that now has none is a read fault, not a delisting
             failed.append(s["pair"])
             print(f"listings: {VENUE}: {s['id']}: no archive file now, was listed before", file=sys.stderr, flush=True)
             continue

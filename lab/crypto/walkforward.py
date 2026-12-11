@@ -76,7 +76,7 @@ from lab.core import config as core_config
 from lab.core.consts import SHARD, TRAIN_DAYS
 from lab.crypto import analyze, book, confidence, mixtures, robustness, universe
 from lab import metrics
-from lab.core.db import Reconnecting
+from lab.core.db import Reconnecting, close_shard
 
 EXCHANGES = os.environ.get("WF_EXCHANGES", "binanceus").split()
 FOLDS = int(os.environ.get("WF_FOLDS", "0"))  # 0: every month back to the venue's first TRAIN_DAYS
@@ -690,7 +690,7 @@ def main(runner: Runner | None = None, today: dt.date | None = None) -> int:
             ok = False
             report["error"] = f"{type(e).__name__}: {e}"
             traceback.print_exc()
-        shards = analyze.close_shard(conn, "walkforward", shard_id, job, report, ok, SHARDS)
+        shards = close_shard(conn, "walkforward", shard_id, job, report, ok, SHARDS)
         if shards is not None:
             ok = finish(conn, job, shards) and ok
     return 0 if ok else 1

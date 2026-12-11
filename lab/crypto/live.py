@@ -9,6 +9,7 @@ It also holds the operator rules of docs/operating-rules.md: no force entry, no 
 lab/crypto/bot.py stays the entry point of every paper bot. See docs/live.md.
 """
 
+import functools
 import hashlib
 import json
 import os
@@ -23,6 +24,7 @@ from lab.crypto import bot
 from lab.core.db import connect
 
 STATE = Path(os.environ.get("LIVE_STATE", "/freqtrade/state"))
+die = functools.partial(bot.die, tool="live")
 KEYS = Path(os.environ.get("LIVE_KEYS", "/etc/trader-live/exchange.json"))
 
 
@@ -110,15 +112,15 @@ def at_ready(conn, strategy: str, exchange: str) -> bool:
 
 def main() -> None:
     if not guard.GUARD_LIFTED:
-        bot.die("refusing to start: the no-real-money guard is on (docs/live.md)", "live")
+        die("refusing to start: the no-real-money guard is on (docs/live.md)")
     overrides = sorted(k for k in os.environ if k.startswith("FREQTRADE__"))
     if overrides:
-        bot.die(f"FREQTRADE__ env overrides are not allowed: {overrides}", "live")
+        die(f"FREQTRADE__ env overrides are not allowed: {overrides}")
     name, strategy, exchange = (os.environ.get(k, "") for k in ("LIVE_BOT", "LIVE_STRATEGY", "LIVE_EXCHANGE"))
     api = {"username": os.environ.get("FT_API_USERNAME", "freqtrader"), "password": os.environ.get("FT_API_PASSWORD", ""),
            "jwt_secret_key": os.environ.get("FT_API_JWT_SECRET", ""), "ws_token": os.environ.get("FT_API_WS_TOKEN", "")}
     if not (name and strategy and exchange and all(api.values())):
-        bot.die("need LIVE_BOT, LIVE_STRATEGY, LIVE_EXCHANGE and the FT_API secrets", "live")
+        die("need LIVE_BOT, LIVE_STRATEGY, LIVE_EXCHANGE and the FT_API secrets")
 
     config = core_config.load_config()
     live = config["live"]
@@ -137,10 +139,10 @@ def main() -> None:
     merged = Configuration.from_files([str(p) for p in configs])
     problems = check(merged, live, stage, ready, stopped)
     if problems:
-        bot.die("refusing to start: " + "; ".join(problems), "live")
+        die("refusing to start: " + "; ".join(problems))
 
     if edited_while_open(STATE, fingerprint(merged, strategy, USER_DATA), open_trades(bot.trade_db(STATE))):
-        bot.die("refusing to start: the strategy, its params or the config changed while the bot holds open trades (docs/operating-rules.md)", "live")
+        die("refusing to start: the strategy, its params or the config changed while the bot holds open trades (docs/operating-rules.md)")
 
     print(f"live: {name}: {strategy} on {exchange}, REAL MONEY, {live['stage']}", flush=True)
     args = bot.command(USER_DATA, strategy, STATE, configs)

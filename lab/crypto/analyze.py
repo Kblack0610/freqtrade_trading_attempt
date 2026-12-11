@@ -73,7 +73,7 @@ from lab.inputs import calls
 from lab import metrics
 from lab.core import config as core_config, risk
 from lab.crypto import book, bot, confidence, diagnostics, diversity, mixtures, universe, variations, volatility
-from lab.core.db import Reconnecting
+from lab.core.db import Reconnecting, close_shard
 from lab.core.util import finite, utc
 
 REVISION = os.environ.get("TRADER_REVISION", "dev")  # the commit the image was built from; its GHCR tag is sha-<7 chars>
@@ -117,17 +117,6 @@ def shard_of(strategy: str, exchange: str, shards: int) -> int:
     """The shard a strategy x venue runs in: stable across pods and runs, so each plans the same split."""
     return int(sha256(f"{strategy} {exchange}".encode())[:8], 16) % shards
 
-
-def close_shard(conn, kind: str, shard_id: int, job: str, raw: dict, ok: bool, shards: int) -> list[tuple] | None:
-    """Records this `{kind}_shard` row; when it is the last of the job's shards to finish, the finished shards'
-    (started_at, ok, raw), else None. The advisory lock makes exactly one shard the last. Shared by the analysis
-    (kind "analysis") and the walk-forward (kind "walkforward")."""
-    with conn.transaction():
-        conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"{kind}:{job}",))
-        conn.execute("UPDATE runs SET raw = %s, finished_at = now(), ok = %s WHERE id = %s", (Jsonb(raw), ok, shard_id))
-        rows = conn.execute("SELECT started_at, ok, raw FROM runs WHERE kind = %s AND split_part(name, '#', 1) = %s "
-                            "AND finished_at IS NOT NULL", (f"{kind}_shard", job)).fetchall()
-    return rows if len(rows) >= shards else None
 
 
 def config_files(exchange: str, strategy: str | None = None) -> list[Path]:
