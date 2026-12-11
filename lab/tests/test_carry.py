@@ -35,7 +35,7 @@ def test_a_held_harvest_earns_funding_on_capital_less_one_entry():
     f = pd.DataFrame({"A": [3e-4] * 5, "B": [3e-4] * 5}, index=days(5))
     held = f.notna()
     r = carry.harvest(f, held, held)
-    entry = 2 * carry.FEE / carry.CAPITAL
+    entry = 2 * carry.LEG_FEE / carry.CAPITAL
     assert r.iloc[0] == pytest.approx(3e-4 / carry.CAPITAL - entry)
     assert r.iloc[1:].tolist() == pytest.approx([3e-4 / carry.CAPITAL] * 4)
 

@@ -9,7 +9,7 @@ or to data sent (keepalives_count is the bound only where the platform has no TC
 bounds a connect to a host that does not answer. The run then fails at once and the next scheduled run starts clean.
 
 A nightly job cannot wait for the next run: walk-forward and analysis hold one connection for hours, and on 2026-11-26
-and 11-27 Postgres moved at 01:54 UTC, so the walk-forward's close_shard and the analysis' run update hit a dead
+and 11-27 Postgres moved at 01:54 UTC, so the walk-forward's shard close (analyze.close_shard) and the analysis' run update hit a dead
 connection and the night's work was never recorded. Those jobs use Reconnecting, which reconnects instead of failing.
 On 2026-12-06 the analysis lost its connection mid-transaction, in volatility.run's executemany after the chunks were
 done; a transaction's earlier statements die with the connection, so such a write goes through atomically(), which

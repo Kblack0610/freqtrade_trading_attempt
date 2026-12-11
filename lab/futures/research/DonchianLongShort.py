@@ -9,6 +9,7 @@ from freqtrade.strategy import IStrategy
 from lab.core import config as core_config
 from lab import channels
 from lab.core import risk
+from lab.futures.research.long_short import LongShort
 
 SPEC = core_config.load_config(Path(__file__).with_name("settings.toml"))["donchian"]
 
@@ -27,31 +28,13 @@ def signals(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-class DonchianLongShort(IStrategy):
-    INTERFACE_VERSION = 3
-    timeframe = "1d"
-    can_short = True
+class DonchianLongShort(LongShort, IStrategy):
     startup_candle_count = SPEC["startup_candle_count"]
     stoploss = SPEC["stoploss"]
     minimal_roi = SPEC["minimal_roi"]
 
-    def populate_indicators(self, dataframe, metadata):
+    def with_signals(self, dataframe):
         return signals(dataframe)
 
-    def populate_entry_trend(self, dataframe, metadata):
-        return dataframe
-
-    def populate_exit_trend(self, dataframe, metadata):
-        return dataframe
-
-    def custom_stake_amount(self, pair, current_time, current_rate, proposed_stake, min_stake, max_stake,
-                            leverage, entry_tag, side, **kwargs):
-        df, _ = self.dp.get_analyzed_dataframe(pair, self.timeframe)
-        if df.empty:
-            return proposed_stake
-        last = df.iloc[-1]
-        score = last["score_short"] if side == "short" else last["score_long"]
-        return min(max(proposed_stake * float(last["scale"]) * float(score), min_stake or 0.0), max_stake)
-
-    def leverage(self, pair, current_time, current_rate, proposed_leverage, max_leverage, entry_tag, side, **kwargs):
-        return 1.0
+    def stake_share(self, last, side):
+        return last["score_short"] if side == "short" else last["score_long"]

@@ -32,8 +32,9 @@ from lab.core.roster import roster_rows
 STATE = Path(os.environ.get("LEAGUE_STATE", "/freqtrade/state"))
 
 
-def die(msg: str) -> None:
-    print(f"league: {msg}", file=sys.stderr)
+def die(msg: str, tool: str = "league") -> None:
+    """Stops the entrypoint with exit 2, `msg` on stderr under the tool's name (live.py passes its own)."""
+    print(f"{tool}: {msg}", file=sys.stderr)
     sys.exit(2)
 
 

@@ -634,17 +634,6 @@ def replay_folds(conn, runner: Runner, report: dict, stop_at: float | None = Non
     return len(failures) <= max(FAIL_SHARE * done, LONE_FAILURES if done > 1 else 0)
 
 
-def close_shard(conn, shard_id: int, job: str, report: dict, ok: bool) -> list[tuple] | None:
-    """Records this shard; when it is the last of the job's shards to finish, the finished shards' (started_at,
-    ok, raw), for the run's row. The advisory lock makes exactly one shard the last."""
-    with conn.transaction():
-        conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"walkforward:{job}",))
-        conn.execute("UPDATE runs SET raw = %s, finished_at = now(), ok = %s WHERE id = %s", (Jsonb(report), ok, shard_id))
-        rows = conn.execute("SELECT started_at, ok, raw FROM runs WHERE kind = 'walkforward_shard' "
-                            "AND split_part(name, '#', 1) = %s AND finished_at IS NOT NULL", (job,)).fetchall()
-    return rows if len(rows) >= SHARDS else None
-
-
 def finish(conn, job: str, shards: list[tuple]) -> bool:
     """The post steps, once per run, and the run's `walkforward` row: the shards' counts summed, their lists joined."""
     raws = [r for _, _, r in shards]
@@ -701,7 +690,7 @@ def main(runner: Runner | None = None, today: dt.date | None = None) -> int:
             ok = False
             report["error"] = f"{type(e).__name__}: {e}"
             traceback.print_exc()
-        shards = close_shard(conn, shard_id, job, report, ok)
+        shards = analyze.close_shard(conn, "walkforward", shard_id, job, report, ok, SHARDS)
         if shards is not None:
             ok = finish(conn, job, shards) and ok
     return 0 if ok else 1
