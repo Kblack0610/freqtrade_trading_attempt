@@ -66,7 +66,7 @@ def stored_pairs(conn, venue: str) -> set[str]:
 
 
 def write_windows(conn, venue: str, found: dict[str, tuple[dt.datetime, dt.datetime]], status: dict[str, str],
-          failed: list[str], floor: dt.date | None = None) -> None:
+                  failed: list[str], floor: dt.date | None = None) -> None:
     """Rewrites the venue's windows and monthly listings in one transaction: every row but the failed pairs' goes,
     then each found pair's window with its status and one listing per month from `floor` on (every month when None)."""
     with conn.transaction():

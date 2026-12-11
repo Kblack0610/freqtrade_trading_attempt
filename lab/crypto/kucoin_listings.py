@@ -127,7 +127,8 @@ def refresh(conn, now: pd.Timestamp | None = None) -> tuple[dict[str, tuple[dt.d
             found[pair] = (w[0], now.to_pydatetime() if live[pair] else w[1])  # a live pair runs to now, files land late
     if not found:
         return {}, failed
-    write_windows(conn, VENUE, found, {p: "LIVE" if v else "ENDED" for p, v in live.items()}, failed, floor=FROM.replace(day=1))
+    write_windows(conn, VENUE, found, {p: "LIVE" if v else "ENDED" for p, v in live.items()}, failed,
+                  floor=FROM.replace(day=1))
     print(f"listings: {VENUE}: {len(found)} USDT pairs, {sum(not v for v in live.values())} ended, {len(failed)} unread", flush=True)
     return found, failed
 
