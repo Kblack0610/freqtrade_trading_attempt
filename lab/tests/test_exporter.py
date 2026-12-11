@@ -305,3 +305,17 @@ def test_a_venue_quiet_limit_falls_back_to_the_paper_default_and_covers_only_pap
     age, quiet = list(paper_metrics(now, [], orders))[:2]
     assert {s.labels["venue"]: s.value for s in age.samples} == {"kalshi": float("inf"), "predictit": 26 * 3600}
     assert {s.labels["venue"]: s.value for s in quiet.samples} == {"kalshi": 24 * 3600, "predictit": 168 * 3600}
+
+
+def test_decision_queries_read_the_action_index_not_the_table(conn):
+    """ar-8708: DECISIONS and UNTRACED's first-entry lookup run on every scrape; a seq scan of decisions read 1.15 GB
+    each time. With seq scans priced out, both must plan as index-only scans of decisions_action."""
+    from web.exporter import DECISIONS, UNTRACED
+
+    conn.execute("SET enable_seqscan = off")
+    try:
+        for sql in (DECISIONS, UNTRACED):
+            plan = "\n".join(r[0] for r in conn.execute("EXPLAIN " + sql).fetchall())
+            assert "Index Only Scan using decisions_action on decisions" in plan, plan
+    finally:
+        conn.execute("RESET enable_seqscan")
