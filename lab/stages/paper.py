@@ -102,6 +102,23 @@ def enter(conn, account: str, market_id: str, side: str, stake: float, limit: fl
     return row[0] if row else None
 
 
+def tally(counts, out: dict, account: str, step: str, key: str) -> None:
+    """Count one funnel step of `account` and the pass total `key` it adds to."""
+    counts[(account, step)] += 1
+    out[key] += 1
+
+
+def entered(counts, out: dict, account: str, open_: int, cash: float, cost: float) -> tuple[int, float]:
+    """Count one stored entry of `account`; its open count and cash after it."""
+    tally(counts, out, account, "ordered", "entries")
+    return open_ + 1, cash - cost
+
+
+def sizing(bps: float, fee: float, cash: float, open_: int, max_open: int) -> dict:
+    """The cost and room facts a bps-fee league logs with each entry, as web/templates/trade.html reads them."""
+    return {"cost_bps": bps, "cost": fee, "cash": cash, "open": open_, "max_open": max_open}
+
+
 def close(conn, closed: list[tuple[dt.datetime, float, float | None, float, str | None, int]]) -> None:
     """Close orders: (at, payout per unit, exit fee, profit net of every cost, reason, order id) each."""
     conn.cursor().executemany(

@@ -18,17 +18,14 @@ The drill (lab/stages/drill.py) picks an open binary mana market whose probabili
 It exits 1 unless the bet was seen open with nothing filled and then canceled.
 """
 
-import argparse
 import os
 import sys
 import time
 from urllib.parse import urlparse
 
-from lab.core.db import connect
 from lab.core.api import Api, num, when
 from lab.core.budget import Budget
-from lab.stages.drill import await_terminal, rest_and_cancel
-from lab.stages.recorder import load_config
+from lab.stages.drill import await_terminal, cli, rest_and_cancel
 from lab.market import Fill, Position
 
 MANIFOLD_HOSTS = frozenset({"api.manifold.markets"})
@@ -161,22 +158,8 @@ def from_env(cfg: dict) -> ManifoldBets:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="markets.manifold_trade")
-    sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("balance")
-    d = sub.add_parser("drill")
-    d.add_argument("--ticker")
-    a = ap.parse_args(argv)
-    cfg = load_config()
-    client = from_env(cfg)
-    if a.cmd == "balance":
-        print(f"manifold_trade: balance {client.balance()}", flush=True)
-        return 0
-    m = cfg["demo"]["manifold"]
-    with connect(autocommit=True) as conn:
-        row = drill(conn, client, m["drill_price"], m["min_prob"], a.ticker)
-    print(f"manifold_trade: drill {row}", flush=True)
-    return 0 if row["error"] is None else 1
+    return cli("manifold", "balance", from_env, argv=argv, run=lambda conn, client, m, ticker: drill(
+        conn, client, m["drill_price"], m["min_prob"], ticker))
 
 
 if __name__ == "__main__":

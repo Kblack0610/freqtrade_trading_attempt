@@ -21,7 +21,6 @@ one yes contract at `drill_price`, post only, then cancels it. It exits 1 unless
 canceled.
 """
 
-import argparse
 import base64
 import os
 import sys
@@ -31,10 +30,8 @@ from urllib.parse import urlparse
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519, padding, rsa
 
-from lab.core.db import connect
 from lab.core.api import Api, num, when
-from lab.stages.drill import await_terminal, rest_and_cancel
-from lab.stages.recorder import load_config
+from lab.stages.drill import await_terminal, cli, rest_and_cancel
 from lab.market import Fill, Position
 
 DEMO_HOSTS = frozenset({"external-api.demo.kalshi.co", "demo-api.kalshi.co"})
@@ -163,22 +160,8 @@ def from_env(cfg: dict) -> KalshiDemo:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="markets.kalshi_trade")
-    sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("balance")
-    d = sub.add_parser("drill")
-    d.add_argument("--ticker")
-    a = ap.parse_args(argv)
-    cfg = load_config()
-    client = from_env(cfg)
-    if a.cmd == "balance":
-        print(f"kalshi_trade: demo balance {client.balance()}", flush=True)
-        return 0
-    with connect(autocommit=True) as conn:
-        k = cfg["demo"]["kalshi"]
-        row = drill(conn, client, k["drill_price"], int(k["drill_exchange_index"]), a.ticker)
-    print(f"kalshi_trade: drill {row}", flush=True)
-    return 0 if row["error"] is None else 1
+    return cli("kalshi", "demo balance", from_env, argv=argv, run=lambda conn, client, k, ticker: drill(
+        conn, client, k["drill_price"], int(k["drill_exchange_index"]), ticker))
 
 
 if __name__ == "__main__":

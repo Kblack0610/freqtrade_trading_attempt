@@ -25,6 +25,9 @@ def load(path: Path = CONFIG) -> dict:
     return reg
 
 
+REGISTRY = load()  # the registry as the paper leagues read it, once per process
+
+
 def source(reg: dict, name: str, venue: str) -> str:
     """Where the input comes from, as a decision's input row shows it."""
     return reg[name]["origin"].format(venue=venue)

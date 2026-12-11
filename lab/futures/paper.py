@@ -128,8 +128,7 @@ def trade(conn, account: str, params: dict, cfg: dict, quotes: dict, universe: l
         decide(conn, LEAGUE, account, VENUE, market_id, now, "exit", rule, inputs_of(market_id, q, None, None), want + qc,
                {"position": p["id"], "side": p["side"], "contracts": n, "price": price, "cost_bps": bps, "cost": fee,
                 "entry_price": p["price"], "entry_cost": p["fee"], "funding": funding, "profit": profit})
-        counts[(account, "exited")] += 1
-        out["exits"] += 1
+        stage.tally(counts, out, account, "exited", "exits")
         left += n * p["price"] + profit + p["fee"]
     open_ = len(held) - out["exits"]
     for exchange, symbol in universe if entries else ():
@@ -152,25 +151,20 @@ def trade(conn, account: str, params: dict, cfg: dict, quotes: dict, universe: l
                 near += 1
             continue
         if open_ >= pc["max_open"]:
-            counts[(account, "max_open")] += 1
-            out["capped"] += 1
+            stage.tally(counts, out, account, "max_open", "capped")
             continue
         side = "short" if rate > 0 else "long"
         price, stake = (q.bid if side == "short" else q.ask), pc["stake"]
         fee = bps_fee(bps, stake)
         if stake + fee > left:
-            counts[(account, "no_cash")] += 1
-            out["no_cash"] += 1
+            stage.tally(counts, out, account, "no_cash", "no_cash")
             continue
         n = stake / price
         pid = stage.enter(conn, account, market_id, side, stake, None, now, q.ts, q.bid, q.ask, n, price, fee)
         decide(conn, LEAGUE, account, VENUE, market_id, now, "enter", rule, inputs_of(market_id, q, rate, rate_at),
-               checks, {"stake": stake, "side": side, "price": price, "contracts": n, "cost_bps": bps, "cost": fee,
-                        "cash": left, "open": open_, "max_open": pc["max_open"]}, (SOURCE, pid))
-        counts[(account, "ordered")] += 1
-        out["entries"] += 1
-        open_ += 1
-        left -= stake + fee
+               checks, {"stake": stake, "side": side, "price": price, "contracts": n,
+                        **stage.sizing(bps, fee, left, open_, pc["max_open"])}, (SOURCE, pid))
+        open_, left = stage.entered(counts, out, account, open_, left, stake + fee)
     funnel(conn, LEAGUE, VENUE, now, counts)
     return out
 

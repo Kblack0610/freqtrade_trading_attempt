@@ -49,7 +49,6 @@ from lab.stages import paper as stage
 CONFIG = Path(__file__).resolve().parent / "stocks.toml"
 LEAGUE = "stocks"   # decisions.league
 VENUE = "alpaca"    # decisions.venue and the fills view's venue
-REGISTRY = inputs.load()
 QUOTE_CHECKS = ("quote fresh", "quote valid", "spread")
 
 
@@ -176,7 +175,7 @@ def read_inputs(ticker: str, bars: list[tuple[dt.date, float]], q: Quote | None)
     if q is not None:
         out += [{"name": "stock_bid", "value": q.bid, "as_of": q.ts},
                 {"name": "stock_ask", "value": q.ask, "as_of": q.ts}]
-    return [{**i, "ticker": ticker, "source": inputs.source(REGISTRY, i["name"], VENUE)} for i in out]
+    return [{**i, "ticker": ticker, "source": inputs.source(inputs.REGISTRY, i["name"], VENUE)} for i in out]
 
 
 def sessions_held(bars: list[tuple[dt.date, float]], entered_at: dt.datetime) -> int:
@@ -211,8 +210,7 @@ def trade(conn, account: str, fam, cfg: dict, bars: dict, quotes: dict, capital:
         decide(conn, LEAGUE, account, VENUE, ticker, now, "exit", rule, read_inputs(ticker, b, q), want + qc,
                {"position": p["id"], "shares": shares, "price": price, "cost_bps": bps, "cost": fee,
                 "entry_price": p["price"], "entry_cost": p["fee"], "profit": profit})
-        counts[(account, "exited")] += 1
-        out["exits"] += 1
+        stage.tally(counts, out, account, "exited", "exits")
         left += shares * price - fee
     open_ = len(held) - out["exits"]
     for ticker in cfg["universe"] if entries else ():
@@ -228,24 +226,19 @@ def trade(conn, account: str, fam, cfg: dict, bars: dict, quotes: dict, capital:
                 near += 1
             continue
         if open_ >= pc["max_open"]:
-            counts[(account, "max_open")] += 1
-            out["capped"] += 1
+            stage.tally(counts, out, account, "max_open", "capped")
             continue
         price, stake = q.ask, pc["stake"]
         fee = bps_fee(bps, stake)
         if stake + fee > left:
-            counts[(account, "no_cash")] += 1
-            out["no_cash"] += 1
+            stage.tally(counts, out, account, "no_cash", "no_cash")
             continue
         shares = stake / price
         pid = stage.enter(conn, account, ticker, "long", stake, None, now, q.ts, q.bid, q.ask, shares, price, fee)
         decide(conn, LEAGUE, account, VENUE, ticker, now, "enter", rule, read_inputs(ticker, b, q), checks,
-               {"stake": stake, "price": price, "shares": shares, "cost_bps": bps, "cost": fee, "cash": left,
-                "open": open_, "max_open": pc["max_open"]}, (SOURCE, pid))
-        counts[(account, "ordered")] += 1
-        out["entries"] += 1
-        open_ += 1
-        left -= stake + fee
+               {"stake": stake, "price": price, "shares": shares,
+                **stage.sizing(bps, fee, left, open_, pc["max_open"])}, (SOURCE, pid))
+        open_, left = stage.entered(counts, out, account, open_, left, stake + fee)
     funnel(conn, LEAGUE, VENUE, now, counts)
     return out
 
