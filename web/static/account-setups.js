@@ -74,11 +74,9 @@
     byId("setup-go").disabled = corrupted || Boolean(strategy && !strategy.venues.length);
   }
 
-  // dialogSay re-enables the submit button, so the lock is put back after each message.
   function say(message) {
     if (!byId("setup").open) return status(message);
-    kbUi.dialogSay("setup", message, false);
-    lockSave();
+    kbUi.dialogSay("setup", message);
   }
 
   function obsoleteOption(select, value) {
