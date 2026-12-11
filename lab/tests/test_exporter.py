@@ -65,6 +65,22 @@ def test_metrics_read_the_newest_state(conn):
     assert 'trader_futures_age_seconds{exchange="okx",kind="open_interest"}' not in m
 
 
+def test_a_bot_off_the_roster_stops_reporting(conn):
+    from lab.core import db
+    from web.exporter import TraderCollector
+
+    NOW = dt.datetime.now(dt.timezone.utc)
+    passes = [NOW - dt.timedelta(minutes=m) for m in (30, 20, 10)]  # three ingest passes, the newest one half written
+    conn.execute("INSERT INTO bots (name, exchange, strategy) VALUES ('early', 'kraken', 'S'), ('late', 'kraken', 'S'), "
+                 "('retired', 'kraken', 'S')")
+    conn.execute("INSERT INTO bot_snapshots (bot, ts, error) VALUES ('retired', %s, 'connection refused'), "
+                 "('early', %s, NULL), ('late', %s, NULL), ('early', %s, NULL)", (passes[0], passes[1], passes[1], passes[2]))
+    m = scrape(TraderCollector(db.connect))
+    assert 'trader_bot_snapshot_error{bot="retired"}' not in m
+    assert m['trader_bot_snapshot_error{bot="early"}'] == 0 and m['trader_bot_snapshot_error{bot="late"}'] == 0
+    assert 1100 < m['trader_bot_snapshot_age_seconds{bot="late"}'] < 1300
+
+
 def test_an_unreadable_database_reports_down():
     from web.exporter import TraderCollector
 

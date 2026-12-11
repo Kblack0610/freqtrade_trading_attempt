@@ -486,7 +486,7 @@ The event-contract paper league's accounts (`paper-<venue>-<family>-<variant>`, 
 |---|---|---|
 | `trader_db_up` | | 0 when the scrape could not read the database; every other metric is absent then |
 | `trader_bot_dry_run` | `bot` | 1 dry run, 0 trading real money, per the newest snapshot |
-| `trader_bot_snapshot_age_seconds`, `trader_bot_snapshot_error` | `bot` | Age of the newest snapshot, and 1 when ingest got an API error instead of numbers |
+| `trader_bot_snapshot_age_seconds`, `trader_bot_snapshot_error` | `bot` | Age of the newest snapshot, and 1 when ingest got an API error instead of numbers. Every `trader_bot_*` series of a bot is exported while its newest snapshot is from one of the two newest ingest passes, so a bot taken off the roster drops out two passes later |
 | `trader_bot_open_trades`, `trader_bot_closed_trades` | `bot` | The newest snapshot's numbers |
 | `trader_bot_profit_pct` | `bot`, `cohort` | The newest snapshot's profit of all trades, percent of starting balance |
 | `trader_ingest_age_seconds` | | Since any snapshot was written |
