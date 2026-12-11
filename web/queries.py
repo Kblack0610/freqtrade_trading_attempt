@@ -37,11 +37,14 @@ SELECT id, name, started_at, finished_at, ok, raw, finished_at - started_at AS t
 FROM runs WHERE kind = 'analysis' ORDER BY started_at DESC NULLS LAST, id DESC
 """
 
-# One ingest pass writes every roster bot with one ts, so a bot whose newest snapshot is older than the newest pass is
-# gone from the roster: `current` is false and the exporter's per-bot series skip it (web/exporter.py bot_metrics).
+# One ingest pass writes every roster bot with one ts, committing bot by bot, so a scrape mid-pass sees some bots at
+# the newest ts and the rest at the one before. A bot in neither of the two newest passes is gone from the roster:
+# `current` is false and the exporter's per-bot series skip it (web/exporter.py bot_metrics). A pass that dies
+# mid-roster also drops the bots after it within two passes; that failed Job pages as HomelabCronJobFailed.
 METRIC_BOTS = """
 SELECT DISTINCT ON (s.bot) s.bot, b.cohort, s.ts, s.dry_run, s.error, s.open_trades, s.closed_trades,
-       s.profit_all_pct, s.balance_total, s.ts = max(s.ts) OVER () AS current
+       s.profit_all_pct, s.balance_total,
+       s.ts >= (SELECT min(ts) FROM (SELECT DISTINCT ts FROM bot_snapshots ORDER BY ts DESC LIMIT 2) p) AS current
 FROM bot_snapshots s JOIN bots b ON b.name = s.bot ORDER BY s.bot, s.ts DESC
 """
 

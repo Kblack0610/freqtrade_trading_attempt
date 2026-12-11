@@ -480,7 +480,7 @@ The event-contract paper league's accounts (`paper-<venue>-<family>-<variant>`, 
 
 ### Metrics
 
-`web/exporter.py` reads the database on each scrape, so the numbers are as fresh as the tables: bot state is as old as the newest ingest (every 5 minutes). The `bot` series cover only bots in the newest ingest pass, so a bot cut from the roster drops out instead of alerting on its last snapshot. home-config alerts on these:
+`web/exporter.py` reads the database on each scrape, so the numbers are as fresh as the tables: bot state is as old as the newest ingest (every 5 minutes). The `bot` series cover only bots in the two newest ingest passes, so a bot cut from the roster drops out within 10 minutes instead of alerting on its last snapshot; so does a bot after the one a failed pass died on, and that Job pages as HomelabCronJobFailed. home-config alerts on these:
 
 | Metric | Labels | Meaning |
 |---|---|---|

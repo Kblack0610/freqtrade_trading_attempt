@@ -21,14 +21,16 @@ def test_metrics_read_the_newest_state(conn):
 
     NOW = dt.datetime.now(dt.timezone.utc)  # at the test, not at import: the ages below are read against the clock
 
-    # One ingest pass writes every roster bot with one ts; 'c' left the roster two days ago on an API error.
+    # One ingest pass writes every roster bot with one ts, bot by bot: this scrape lands mid-pass, with 'a' and 'b'
+    # written at -30m and 'd' still at the pass before (-35m). 'c' left the roster two days ago on an API error.
     conn.execute("INSERT INTO bots (name, exchange, strategy, cohort) VALUES ('a', 'kraken', 'S', 'league'), "
-                 "('b', 'kraken', 'S', 'aggressive'), ('c', 'coinbase', 'S', 'league')")
+                 "('b', 'kraken', 'S', 'aggressive'), ('c', 'coinbase', 'S', 'league'), ('d', 'kraken', 'S', 'league')")
     conn.execute("INSERT INTO bot_snapshots (bot, ts, dry_run, open_trades, profit_all_pct) VALUES "
-                 "('a', %s, false, 9, 5), ('a', %s, true, 2, 1.5), ('b', %s, NULL, NULL, -2), ('c', %s, false, 1, 3)",
-                 (NOW - dt.timedelta(hours=3), NOW - dt.timedelta(minutes=30), NOW - dt.timedelta(minutes=30),
-                  NOW - dt.timedelta(days=2)))
-    conn.execute("UPDATE bot_snapshots SET error = 'connection refused' WHERE bot IN ('b', 'c')")
+                 "('a', %(old)s, false, 9, 5), ('a', %(new)s, true, 2, 1.5), ('b', %(new)s, NULL, NULL, -2), "
+                 "('c', %(gone)s, false, 1, 3), ('d', %(prev)s, true, 0, 0)",
+                 {"old": NOW - dt.timedelta(hours=3), "new": NOW - dt.timedelta(minutes=30),
+                  "prev": NOW - dt.timedelta(minutes=35), "gone": NOW - dt.timedelta(days=2)})
+    conn.execute("UPDATE bot_snapshots SET error = 'connection refused' WHERE bot IN ('b', 'c', 'd')")
     conn.execute("INSERT INTO runs (kind, name, raw, started_at, finished_at, ok) VALUES "
                  "('analysis', 'old', '{}', %s, %s, true), ('analysis', 'bad', '{}', %s, %s, false), "
                  "('analysis', 'now', '{}', %s, NULL, NULL), "
@@ -55,6 +57,7 @@ def test_metrics_read_the_newest_state(conn):
     assert m['trader_bot_open_trades{bot="a"}'] == 2
     assert m['trader_bot_profit_pct{bot="a",cohort="league"}'] == 1.5
     assert m['trader_bot_profit_pct{bot="b",cohort="aggressive"}'] == -2
+    assert m['trader_bot_snapshot_error{bot="d"}'] == 1 and 2050 < m['trader_bot_snapshot_age_seconds{bot="d"}'] < 2150
     assert not [k for k in m if 'bot="c"' in k]
     assert 1700 < m["trader_ingest_age_seconds"] < 1900
     assert m['trader_run_ok{kind="analysis"}'] == 0

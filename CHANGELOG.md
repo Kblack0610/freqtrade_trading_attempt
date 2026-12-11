@@ -23,7 +23,7 @@ Notable changes to the trader strategy repo, newest first. The image is built on
 
 ### Fixed
 
-- Exporter: the `trader_bot_*` series cover only bots in the newest ingest pass. A bot cut from the roster kept its last snapshot, and coinbase-sample's last one held an API error, so TraderBotApiDown fired for it from the tr-575 roster cut on (ar-8745).
+- Exporter: the `trader_bot_*` series cover only bots in the two newest ingest passes. A bot cut from the roster kept its last snapshot, and coinbase-sample's last one held an API error, so TraderBotApiDown fired for it from the tr-575 roster cut on (ar-8745).
 - Confidence: ReinforcedAverageStrategy no longer aborts a survivorship rerun on a pair with under two 48h bars (listed or delisted inside the test month); such a pair gets no entries, so its binanceus folds rerun instead of failing the gate (tr-583).
 - Site at phone width: a field's text is 16px, so iOS no longer zooms on focus, and trader's own buttons and its links in tables, lists, navs and page heads are 44px tap targets; `/coverage` pages its Strategies table at 50 rows (`?page=N`), down from one 10,800px page at 390px to 5,700px (ui-audit T6, T7, tr-514).
 - Site: a missing record (`/bots/<name>`, `/trades/...`, `/strategies/<name>`, `/runs/<id>`) or refused filter shows a site page that names what is missing and links back to its section, not the bare JSON error; an htmx poll or a signed-out request still gets plain text (ui-audit T8, tr-515).
