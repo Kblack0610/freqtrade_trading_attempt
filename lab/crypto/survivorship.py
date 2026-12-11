@@ -11,7 +11,7 @@ StaticPairList allow_inactive so a delisted pair stays in). A trade still open w
 month is kept, at its last candle, where `walkforward.stats` drops a force exit: that loss is what the rerun measures.
 
 Results go to walkforward.survivorship, keyed to the fold's cache_key; a fold whose candles over its universe have not
-changed is not rerun. confidence.py's survivorship gate pools them. Runs as the analysis job's first step, on the lab
+changed is not rerun unless its backtest failed. Strategies absent from this image are left out. confidence.py's survivorship gate pools them. Runs as the analysis job's first step, on the lab
 PVC, since walk-forward pods carry only the whitelist's candles (snapshot fetch). Starts nothing after
 SURVIVORSHIP_BUDGET_S; what is left runs next night.
 """
@@ -131,12 +131,16 @@ def summarize(res: dict, ended: set[str]) -> dict:
 
 
 class Runner(Protocol):
+    def has(self, file: str) -> bool: ...
     def rerun(self, strategy: str, file: str, exchange: str, fold: tuple, params: dict, pairs: list[str]) -> dict: ...
 
 
 class Cli:
     def __init__(self):
         self.bt = analyze.Cli()
+
+    def has(self, file: str) -> bool:
+        return (analyze.REPO / file).is_file()
 
     def rerun(self, strategy: str, file: str, exchange: str, fold: tuple, params: dict, pairs: list[str]) -> dict:
         """The fold's test month with its tuned params written back as the file hyperopt exported, over `pairs`."""
@@ -148,19 +152,25 @@ class Cli:
             return self.bt.backtest(strategy, exchange, fold[1], fold[2], overlay=overlay(pairs), strategy_path=strat)
 
 
-def plan(conn, c: dict) -> list[dict]:
+def plan(conn, c: dict, has) -> list[dict]:
     """The folds to rerun or record: newest per strategy x venue, whose stored result is missing, of other settings,
-    or of other candles."""
+    or of other candles, plus failed backtests. Strategies without files in this image are left out."""
     cols = ["strategy", "exchange", "train_start", "fold_start", "test_end", "cache_key", "params", "survivorship",
             "file", "timeframe"]
     rows = [dict(zip(cols, r)) for r in conn.execute(FOLDS, (c["survivorship_venues"], core_config.load_config()["lockbox"]["start"]))]
+    gone = {r["strategy"] for r in rows if not has(r["file"])}
+    if gone:
+        print(f"survivorship: {len(gone)} strategies the table lists have no file in this image, left out", flush=True)
     want = settings(c)
     out = []
     for r in newest(rows, c["survivorship_folds"]):
+        if r["strategy"] in gone:
+            continue
         listed = conn.execute(UNIVERSE, (r["exchange"], r["fold_start"].replace(day=1))).fetchall()
         cov = coverage(r["exchange"], r["timeframe"], r["fold_start"], r["test_end"], listed)
         stored = r["survivorship"] or {}
-        if stored.get("settings") == want and stored.get("candles") == cov["pairs"]:
+        cached = stored.get("ok") or (stored.get("error") or "").startswith("not run: coverage")
+        if cached and stored.get("settings") == want and stored.get("candles") == cov["pairs"]:
             continue
         # candles that stop a day or more before the month ends: the pair was delisted inside it
         ended = {p for p, _, last in listed if last < pd.Timestamp(r["test_end"], tz="UTC") - dt.timedelta(days=1)}
@@ -181,7 +191,7 @@ def record(task: dict, c: dict, res: dict | None) -> dict:
 
 def run(conn, runner: Runner, stop_at: float | None = None) -> dict:
     c = core_config.load_config()["confidence"]
-    todo = plan(conn, c)
+    todo = plan(conn, c, runner.has)
     print(f"survivorship: {len(todo)} folds to rerun on {' '.join(c['survivorship_venues'])}", flush=True)
     budget = analyze.Budget(analyze.MEMORY_GB)
     done = failed = left = 0
