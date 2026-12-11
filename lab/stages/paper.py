@@ -108,6 +108,11 @@ def tally(counts, out: dict, account: str, step: str, key: str) -> None:
     out[key] += 1
 
 
+def sizing(bps: float, fee: float, cash: float, open_: int, max_open: int) -> dict:
+    """The cost and room facts a bps-fee league logs with each entry, as web/templates/trade.html reads them."""
+    return {"cost_bps": bps, "cost": fee, "cash": cash, "open": open_, "max_open": max_open}
+
+
 def close(conn, closed: list[tuple[dt.datetime, float, float | None, float, str | None, int]]) -> None:
     """Close orders: (at, payout per unit, exit fee, profit net of every cost, reason, order id) each."""
     conn.cursor().executemany(

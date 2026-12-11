@@ -236,8 +236,8 @@ def trade(conn, account: str, fam, cfg: dict, bars: dict, quotes: dict, capital:
         shares = stake / price
         pid = stage.enter(conn, account, ticker, "long", stake, None, now, q.ts, q.bid, q.ask, shares, price, fee)
         decide(conn, LEAGUE, account, VENUE, ticker, now, "enter", rule, read_inputs(ticker, b, q), checks,
-               {"stake": stake, "price": price, "shares": shares, "cost_bps": bps, "cost": fee, "cash": left,
-                "open": open_, "max_open": pc["max_open"]}, (SOURCE, pid))
+               {"stake": stake, "price": price, "shares": shares,
+                **stage.sizing(bps, fee, left, open_, pc["max_open"])}, (SOURCE, pid))
         stage.tally(counts, out, account, "ordered", "entries")
         open_ += 1
         left -= stake + fee
