@@ -37,10 +37,16 @@ SELECT id, name, started_at, finished_at, ok, raw, finished_at - started_at AS t
 FROM runs WHERE kind = 'analysis' ORDER BY started_at DESC NULLS LAST, id DESC
 """
 
+# One ingest pass writes every roster bot's snapshot at the same ts, one bot per commit. A bot counts while its newest
+# snapshot is from the newest or the pass before it: a scrape in the middle of a pass still sees the bots not yet
+# written, and a bot taken off the roster stops reporting two passes later instead of exporting its last row forever.
 METRIC_BOTS = """
+WITH newest AS (SELECT max(ts) AS ts FROM bot_snapshots),
+     cutoff AS (SELECT coalesce((SELECT max(ts) FROM bot_snapshots WHERE ts < newest.ts), newest.ts) AS ts FROM newest)
 SELECT DISTINCT ON (s.bot) s.bot, b.cohort, s.ts, s.dry_run, s.error, s.open_trades, s.closed_trades,
        s.profit_all_pct, s.balance_total
-FROM bot_snapshots s JOIN bots b ON b.name = s.bot ORDER BY s.bot, s.ts DESC
+FROM bot_snapshots s JOIN bots b ON b.name = s.bot
+WHERE s.ts >= (SELECT ts FROM cutoff) ORDER BY s.bot, s.ts DESC
 """
 
 METRIC_RUNS = """
