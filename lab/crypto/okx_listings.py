@@ -19,7 +19,7 @@ import pandas as pd
 from lab.core.consts import QUOTE
 from lab.core.api import Api
 from lab.crypto import archive
-from lab.crypto.listings import months
+from lab.crypto.listings import stored_pairs, write_windows
 
 VENUE = "okx"
 # Tardis's free exchange metadata is one call; no limit is published for it (read 2026-11-27, https://docs.tardis.dev/api/exchanges).
@@ -51,7 +51,7 @@ def refresh(conn, now: pd.Timestamp | None = None) -> tuple[dict[str, tuple[dt.d
     ids with no archive file, and the pairs whose files could not be read, whose old rows stay as they were."""
     now = now or pd.Timestamp.now(tz="UTC")
     found, ended, missing, failed = {}, {}, [], []
-    stored = {r[0] for r in conn.execute("SELECT pair FROM pair_windows WHERE exchange = %s", (VENUE,))}
+    stored = stored_pairs(conn, VENUE)
     for s in ids():
         sp = span(s["since"], s["until"], now)
         try:
@@ -71,14 +71,7 @@ def refresh(conn, now: pd.Timestamp | None = None) -> tuple[dict[str, tuple[dt.d
         ended[s["pair"]] = s["until"] is not None
     if not found:
         return {}, missing, failed
-    with conn.transaction():
-        for table in ("pair_windows", "pair_listings"):
-            conn.execute(f"DELETE FROM {table} WHERE exchange = %s AND NOT (pair = ANY(%s::text[]))", (VENUE, failed))
-        cur = conn.cursor()
-        cur.executemany("INSERT INTO pair_windows (exchange, pair, status, first_ts, last_ts) VALUES (%s, %s, %s, %s, %s)",
-                        [(VENUE, p, "ENDED" if ended[p] else "LIVE", f, l) for p, (f, l) in found.items()])
-        cur.executemany("INSERT INTO pair_listings (exchange, month, pair) VALUES (%s, %s, %s)",
-                        [(VENUE, m, p) for p, (f, l) in found.items() for m in months(f, l)])
+    write_windows(conn, VENUE, found, {p: "ENDED" if e else "LIVE" for p, e in ended.items()}, failed)
     print(f"listings: {VENUE}: {len(found)} USDT pairs, {sum(ended.values())} ended, "
           f"{len(missing)} ids with no archive file, {len(failed)} unread", flush=True)
     return found, missing, failed

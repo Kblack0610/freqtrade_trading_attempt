@@ -60,6 +60,25 @@ def months(first: dt.datetime, last: dt.datetime) -> list[dt.date]:
     return [d.date() for d in pd.date_range(first.strftime("%Y-%m-01"), last.strftime("%Y-%m-01"), freq="MS")]
 
 
+def stored_pairs(conn, venue: str) -> set[str]:
+    """The pairs the venue has a window row for."""
+    return {r[0] for r in conn.execute("SELECT pair FROM pair_windows WHERE exchange = %s", (venue,))}
+
+
+def write_windows(conn, venue: str, found: dict[str, tuple[dt.datetime, dt.datetime]], status: dict[str, str],
+                  failed: list[str], floor: dt.date | None = None) -> None:
+    """Rewrites the venue's windows and monthly listings in one transaction: every row but the failed pairs' goes,
+    then each found pair's window with its status and one listing per month from `floor` on (every month when None)."""
+    with conn.transaction():
+        for table in ("pair_windows", "pair_listings"):
+            conn.execute(f"DELETE FROM {table} WHERE exchange = %s AND NOT (pair = ANY(%s::text[]))", (venue, failed))
+        cur = conn.cursor()
+        cur.executemany("INSERT INTO pair_windows (exchange, pair, status, first_ts, last_ts) VALUES (%s, %s, %s, %s, %s)",
+                        [(venue, p, status[p], f, l) for p, (f, l) in found.items()])
+        cur.executemany("INSERT INTO pair_listings (exchange, month, pair) VALUES (%s, %s, %s)",
+                        [(venue, m, p) for p, (f, l) in found.items() for m in months(f, l) if floor is None or m >= floor])
+
+
 def refresh(conn) -> tuple[dict[str, tuple[dt.datetime, dt.datetime]], list[str]]:
     """Rewrite the venue's windows and monthly listings; returns the window of every pair that has candles, and the
     pairs whose candles could not be read, whose old rows stay as they were."""
@@ -75,14 +94,7 @@ def refresh(conn) -> tuple[dict[str, tuple[dt.datetime, dt.datetime]], list[str]
             found[s["pair"]], status[s["pair"]] = w, s["status"]
     if not found:
         return {}, failed
-    with conn.transaction():
-        for table in ("pair_windows", "pair_listings"):
-            conn.execute(f"DELETE FROM {table} WHERE exchange = %s AND NOT (pair = ANY(%s::text[]))", (VENUE, failed))
-        cur = conn.cursor()
-        cur.executemany("INSERT INTO pair_windows (exchange, pair, status, first_ts, last_ts) VALUES (%s, %s, %s, %s, %s)",
-                        [(VENUE, p, status[p], f, l) for p, (f, l) in found.items()])
-        cur.executemany("INSERT INTO pair_listings (exchange, month, pair) VALUES (%s, %s, %s)",
-                        [(VENUE, m, p) for p, (f, l) in found.items() for m in months(f, l)])
+    write_windows(conn, VENUE, found, status, failed)
     print(f"listings: {VENUE}: {len(found)} USDT pairs, {sum(s == 'BREAK' for s in status.values())} delisted, {len(failed)} unread", flush=True)
     return found, failed
 

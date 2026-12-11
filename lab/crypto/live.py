@@ -9,11 +9,11 @@ It also holds the operator rules of docs/operating-rules.md: no force entry, no 
 lab/crypto/bot.py stays the entry point of every paper bot. See docs/live.md.
 """
 
+import functools
 import hashlib
 import json
 import os
 import sqlite3
-import sys
 from pathlib import Path
 
 from lab.core import config as core_config
@@ -24,12 +24,8 @@ from lab.crypto import bot
 from lab.core.db import connect
 
 STATE = Path(os.environ.get("LIVE_STATE", "/freqtrade/state"))
+die = functools.partial(bot.die, tool="live")
 KEYS = Path(os.environ.get("LIVE_KEYS", "/etc/trader-live/exchange.json"))
-
-
-def die(msg: str) -> None:
-    print(f"live: {msg}", file=sys.stderr)
-    sys.exit(2)
 
 
 def overlay(live: dict, stage: dict, name: str, api: dict) -> dict:

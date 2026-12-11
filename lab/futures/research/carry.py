@@ -21,10 +21,10 @@ import pandas as pd
 from lab.core import config as core_config
 from lab import forecasts, metrics
 from lab.core import risk
+from lab.core.consts import KUCOIN as VENUE
 from lab.futures.research.bust import freqtrade
 
-VENUE = "kucoin"
-FEE = 0.001  # Per leg per side: kucoin's 0.1% spot taker; the perp leg's taker is lower, the rest stands for slippage.
+LEG_FEE = 0.001  # Per leg per side: kucoin's 0.1% spot taker; the perp leg's taker is lower, the rest stands for slippage.
 CAPITAL = 2.0  # A harvest holds the spot and posts the same again as perp margin (1x), so capital is twice the notional.
 SPANS = (5, 20, 60, 120)  # Carver's carry smoothing spans, in days.
 CANDLES_FROM = "20230101"  # A year before the first funding, so the slowest EWMAC has warmed up.
@@ -66,8 +66,8 @@ def smoothed(funding: pd.DataFrame) -> pd.DataFrame:
 
 
 def costs(weights: pd.DataFrame, legs: int) -> pd.Series:
-    """What changing the weights costs each day, as a share of the sleeve: every leg pays FEE on what it trades."""
-    return weights.fillna(0.0).diff().abs().fillna(weights.fillna(0.0).abs()).sum(axis=1) * legs * FEE
+    """What changing the weights costs each day, as a share of the sleeve: every leg pays LEG_FEE on what it trades."""
+    return weights.fillna(0.0).diff().abs().fillna(weights.fillna(0.0).abs()).sum(axis=1) * legs * LEG_FEE
 
 
 def weights(hold: pd.DataFrame, listed: pd.DataFrame) -> pd.DataFrame:

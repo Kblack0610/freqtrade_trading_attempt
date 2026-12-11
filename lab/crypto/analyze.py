@@ -73,7 +73,7 @@ from lab.inputs import calls
 from lab import metrics
 from lab.core import config as core_config, risk
 from lab.crypto import book, bot, confidence, diagnostics, diversity, mixtures, universe, variations, volatility
-from lab.core.db import Reconnecting
+from lab.core.db import Reconnecting, close_shard
 from lab.core.util import finite, utc
 
 REVISION = os.environ.get("TRADER_REVISION", "dev")  # the commit the image was built from; its GHCR tag is sha-<7 chars>
@@ -117,16 +117,6 @@ def shard_of(strategy: str, exchange: str, shards: int) -> int:
     """The shard a strategy x venue runs in: stable across pods and runs, so each plans the same split."""
     return int(sha256(f"{strategy} {exchange}".encode())[:8], 16) % shards
 
-
-def close_shard(conn, shard_id: int, job: str, summary: dict, ok: bool, shards: int) -> list[dict] | None:
-    """Records this shard; when it is the last of the job's shards to finish, every shard's summary, else None. The
-    advisory lock makes exactly one shard the last."""
-    with conn.transaction():
-        conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"analysis:{job}",))
-        conn.execute("UPDATE runs SET raw = %s, finished_at = now(), ok = %s WHERE id = %s", (Jsonb(summary), ok, shard_id))
-        rows = conn.execute("SELECT raw FROM runs WHERE kind = 'analysis_shard' AND split_part(name, '#', 1) = %s "
-                            "AND finished_at IS NOT NULL", (job,)).fetchall()
-    return [r[0] for r in rows] if len(rows) >= shards else None
 
 
 def config_files(exchange: str, strategy: str | None = None) -> list[Path]:
@@ -1078,12 +1068,14 @@ def main(runner: Runner | None = None, today: dt.date | None = None) -> int:
                            bias_run=len(bias) - left["bias"], drift_run=len(drifts) - left["drift"],
                            chunks_failed=failed, chunks_empty=empty, failures=failures)
             if sharded:
-                shards = close_shard(conn, run_id, job, {**summary, "chunks_total": ran}, failed <= FAIL_SHARE * max(ran, 1), SHARDS)
+                shards = close_shard(conn, "analysis", run_id, job, {**summary, "chunks_total": ran},
+                                     failed <= FAIL_SHARE * max(ran, 1), SHARDS)
                 if shards is None:
                     ok = failed <= FAIL_SHARE * max(ran, 1)
                     print(f"analyze: shard {SHARD + 1}/{SHARDS} done, another shard finishes the night", flush=True)
                     FINISHER[0] = False
                     return 0 if ok else 1
+                shards = [raw for _, _, raw in shards]
                 # the last shard: the night's `analysis` row carries every shard's counts, then the steps over all chunks
                 run_id = conn.execute("INSERT INTO runs (kind, name, raw, started_at) VALUES ('analysis', %s, '{}', %s) "
                                       "RETURNING id", (started.strftime("%Y-%m-%d %H:%M:%S"), started)).fetchone()[0]

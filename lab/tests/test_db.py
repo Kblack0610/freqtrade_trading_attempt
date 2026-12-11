@@ -130,7 +130,7 @@ def test_walkforward_records_its_shard_after_postgres_restarted(conn, monkeypatc
         shard_id = r.execute("INSERT INTO runs (kind, name, raw, started_at) VALUES ('walkforward_shard', 'night#0', '{}', "
                              "now()) RETURNING id").fetchone()[0]
         kill(conn, r)
-        rows = walkforward.close_shard(r, shard_id, "night", {"folds_run": 3}, True)
+        rows = db.close_shard(r, "walkforward", shard_id, "night", {"folds_run": 3}, True, walkforward.SHARDS)
     assert [(ok, raw) for _, ok, raw in rows] == [(True, {"folds_run": 3})]
 
 
