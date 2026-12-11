@@ -15,6 +15,7 @@ Env: DIGEST (sha256:...), GITHUB_SHA, SUBJECT (commit message),
 FORGEJO_TOKEN (write:repository on home-config; no issue scope needed), DRY_RUN=1 to print only.
 """
 import base64
+import http.client
 import json
 import os
 import re
@@ -60,8 +61,15 @@ def bump(text, digest, tag, name="trader"):
     raise ValueError(f"no digest line under '- name: {name}' in {FILE}")
 
 
+class Unanswered(Exception):
+    """Forgejo gave no answer that says what happened: a timeout, a dropped connection or a 5xx."""
+
+
 def call(method, path, body=None, ok_404=False, ok_405=False):
-    """One API call; a 404 (ok_404) returns None, a 405 (ok_405) returns {"refused": <its message>}."""
+    """One API call; a 404 (ok_404) returns None, a 405 (ok_405) returns {"refused": <its message>}.
+
+    A timeout, a dropped connection or a 5xx raises Unanswered; any other HTTP error exits.
+    """
     req = urllib.request.Request(
         API + path,
         method=method,
@@ -81,7 +89,11 @@ def call(method, path, body=None, ok_404=False, ok_405=False):
             return None
         if ok_405 and e.code == 405:
             return {"refused": e.read().decode(errors="replace")[:300]}
+        if e.code >= 500:
+            raise Unanswered(f"{method} {path}: HTTP {e.code}") from e
         raise SystemExit(f"{method} {path}: HTTP {e.code} {e.read().decode(errors='replace')[:500]}")
+    except (OSError, http.client.HTTPException) as e:
+        raise Unanswered(f"{method} {path}: {e!r}") from e
     return json.loads(raw) if raw else {}
 
 
@@ -140,28 +152,35 @@ def merge(number):
     still pending or red) is retried until MERGE_TIMEOUT_S. Forgejo answers the
     merge call 200 even when nothing merged, and a PR can read merged=true with a
     merge commit that never reached BASE, so the PR is read back and its
-    merge_commit_sha is looked up on BASE.
+    merge_commit_sha is looked up on BASE. A call Forgejo leaves Unanswered says
+    nothing about whether the merge happened, so it too is tried again: the
+    merge POST of home-config #2349 timed out at 30 s and nothing merged, which
+    left trader #392 built but not deployed (2026-12-11, ar-8974).
     """
     deadline = time.monotonic() + MERGE_TIMEOUT_S
     refused = "not tried"
+    pr = {}
     while True:
-        pr = call("GET", f"/repos/{REPO}/pulls/{number}")
-        if pr.get("merged"):
-            break
-        if pr.get("state") == "closed":
-            raise SystemExit(f"PR #{number} is closed, not merged")
-        if pr.get("mergeable"):
-            answer = call("POST", f"/repos/{REPO}/pulls/{number}/merge",
-                          {"Do": "squash", "delete_branch_after_merge": True}, ok_405=True)
-            if "refused" in (answer or {}):
-                refused = answer["refused"]
+        try:
+            pr = call("GET", f"/repos/{REPO}/pulls/{number}")
+            if pr.get("merged"):
+                break
+            if pr.get("state") == "closed":
+                raise SystemExit(f"PR #{number} is closed, not merged")
+            if pr.get("mergeable"):
+                answer = call("POST", f"/repos/{REPO}/pulls/{number}/merge",
+                              {"Do": "squash", "delete_branch_after_merge": True}, ok_405=True)
+                if "refused" in (answer or {}):
+                    refused = answer["refused"]
+                else:
+                    pr = call("GET", f"/repos/{REPO}/pulls/{number}")
+                    if pr.get("merged"):
+                        break
+                    refused = "answered 200 but did not merge"
             else:
-                pr = call("GET", f"/repos/{REPO}/pulls/{number}")
-                if pr.get("merged"):
-                    break
-                refused = "answered 200 but did not merge"
-        else:
-            refused = "Forgejo reads it not mergeable yet"
+                refused = "Forgejo reads it not mergeable yet"
+        except Unanswered as e:
+            refused = f"no answer from Forgejo ({e})"
         if time.monotonic() >= deadline:
             raise SystemExit(f"PR #{number} did not merge in {MERGE_TIMEOUT_S}s (state {pr.get('state')}, "
                              f"mergeable {pr.get('mergeable')}; last: {refused})")

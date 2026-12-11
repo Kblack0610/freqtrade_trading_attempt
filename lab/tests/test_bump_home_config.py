@@ -1,5 +1,8 @@
+import http.client
 import importlib.util
+import io
 import pathlib
+import urllib.error
 
 import pytest
 
@@ -63,7 +66,7 @@ SQUASH = {"Do": "squash", "delete_branch_after_merge": True}
 
 
 def forgejo(merge_answers, mergeable=True):
-    """A fake call: each merge POST takes the next of merge_answers ("ok" merges, else a 405 message)."""
+    """A fake call: each merge POST takes the next of merge_answers ("ok" merges, an exception raises, else a 405 message)."""
     answers, log, state = iter(merge_answers), [], {"merged": False}
     def fake(method, path, body=None, ok_404=False, ok_405=False):
         if "/commits" in path:
@@ -72,6 +75,8 @@ def forgejo(merge_answers, mergeable=True):
         if method == "POST":
             answer = next(answers)
             assert ok_405
+            if isinstance(answer, Exception):
+                raise answer
             if answer != "ok":
                 return {"refused": answer}
             state["merged"] = True
@@ -97,6 +102,45 @@ def test_merge_retries_while_required_checks_are_pending(monkeypatch):
     bump_home_config.merge(645)
     assert [m for m, _, _ in log].count("POST") == 3
     assert sleeps == [bump_home_config.MERGE_POLL_S] * 2
+
+
+def test_merge_tries_again_after_a_call_times_out(monkeypatch):
+    # home-config #2349 (2026-12-11): the merge POST timed out at 30 s, nothing merged, and the job died.
+    fake, log = forgejo([bump_home_config.Unanswered("timed out"),
+                         bump_home_config.Unanswered("HTTP 504"), "ok"])
+    sleeps = []
+    monkeypatch.setattr(bump_home_config, "call", fake)
+    monkeypatch.setattr(bump_home_config.time, "sleep", sleeps.append)
+    bump_home_config.merge(645)
+    assert [m for m, _, _ in log].count("POST") == 3
+    assert sleeps == [bump_home_config.MERGE_POLL_S] * 2
+
+
+def test_merge_gives_up_at_the_deadline_when_forgejo_never_answers(monkeypatch):
+    clock = iter([0, bump_home_config.MERGE_TIMEOUT_S + 1])
+    def silent(*a, **k):
+        raise bump_home_config.Unanswered("timed out")
+    monkeypatch.setattr(bump_home_config, "call", silent)
+    monkeypatch.setattr(bump_home_config.time, "monotonic", lambda: next(clock))
+    with pytest.raises(SystemExit, match="did not merge in .*no answer from Forgejo"):
+        bump_home_config.merge(645)
+
+
+@pytest.mark.parametrize("error, unanswered", [
+    (TimeoutError("The read operation timed out"), True),
+    (http.client.RemoteDisconnected("Remote end closed connection without response"), True),
+    (http.client.IncompleteRead(b""), True),
+    (urllib.error.URLError(ConnectionResetError("reset")), True),
+    (urllib.error.HTTPError("u", 504, "Gateway Timeout", {}, io.BytesIO(b"")), True),
+    (urllib.error.HTTPError("u", 403, "Forbidden", {}, io.BytesIO(b"no")), False),
+])
+def test_call_names_a_call_forgejo_left_unanswered(monkeypatch, error, unanswered):
+    def urlopen(*a, **k):
+        raise error
+    monkeypatch.setenv("FORGEJO_TOKEN", "t")
+    monkeypatch.setattr(bump_home_config.urllib.request, "urlopen", urlopen)
+    with pytest.raises(bump_home_config.Unanswered if unanswered else SystemExit):
+        bump_home_config.call("POST", "/x")
 
 
 def test_merge_gives_up_at_the_deadline_with_the_last_refusal(monkeypatch):
