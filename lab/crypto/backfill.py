@@ -62,6 +62,7 @@ from freqtrade.misc import pair_to_filename
 
 from lab.core.consts import REPO_ENV as REPO, RESULTS
 from lab.crypto import archive
+from lab.crypto.freqtrade_atomic import atomic_feather
 from lab.core.db import connect
 
 EXCHANGES = os.environ.get("BACKFILL_EXCHANGES", "binanceus coinbase kraken").split()
@@ -103,7 +104,8 @@ class Cli:
         return ["--userdir", str(ud), "-c", str(ud / "config.base.json"), "-c", str(ud / "exchanges" / f"{exchange}.json")]
 
     def download(self, exchange: str, args: list[str]) -> bool:
-        cmd = ["freqtrade", "download-data", *self._base(exchange), "--datadir", str(datadir(exchange)), *args]
+        cmd = [sys.executable, "-m", "lab.crypto.freqtrade_atomic", "download-data", *self._base(exchange),
+               "--datadir", str(datadir(exchange)), *args]
         p = subprocess.run(cmd, capture_output=True, text=True)
         lines = (p.stdout + p.stderr).splitlines()
         errors = [line for line in lines if " - ERROR - " in line]
@@ -217,21 +219,13 @@ def series_file(exchange: str, pair: str, timeframe: str) -> Path:
     return datadir(exchange) / f"{pair_to_filename(pair)}-{timeframe}.feather"
 
 
-class AtomicFeather(FeatherDataHandler):
-    """Writes each series to a temp file and renames it over the old one, so a run killed mid-write leaves the old file whole."""
-
-    def _store_dataframe(self, data: pd.DataFrame, filename: Path) -> None:
-        tmp = filename.with_name(filename.name + ".tmp")
-        super()._store_dataframe(data, tmp)
-        os.replace(tmp, filename)
-
-
-def handler(exchange: str) -> AtomicFeather:
-    return AtomicFeather(datadir(exchange))
+def handler(exchange: str) -> FeatherDataHandler:
+    atomic_feather()
+    return FeatherDataHandler(datadir(exchange))
 
 
 def readable(path: Path) -> bool:
-    """False for a file a killed write left empty or truncated (freqtrade's own download-data writes in place)."""
+    """False for a file left empty or truncated by a write killed before atomic_feather, or by any other writer."""
     try:
         with open(path, "rb") as f:
             pa.ipc.open_file(f)
