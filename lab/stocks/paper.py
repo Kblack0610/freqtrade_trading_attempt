@@ -38,7 +38,7 @@ from typing import Iterator
 from zoneinfo import ZoneInfo
 
 from lab.core.consts import SOURCE
-from lab.inputs import calls, REGISTRY
+from lab.inputs import calls
 from lab import inputs
 from lab.core.db import connect
 from lab.core.decisions import check, decide, funnel, quote_checks
@@ -175,7 +175,7 @@ def read_inputs(ticker: str, bars: list[tuple[dt.date, float]], q: Quote | None)
     if q is not None:
         out += [{"name": "stock_bid", "value": q.bid, "as_of": q.ts},
                 {"name": "stock_ask", "value": q.ask, "as_of": q.ts}]
-    return [{**i, "ticker": ticker, "source": inputs.source(REGISTRY, i["name"], VENUE)} for i in out]
+    return [{**i, "ticker": ticker, "source": inputs.source(inputs.REGISTRY, i["name"], VENUE)} for i in out]
 
 
 def sessions_held(bars: list[tuple[dt.date, float]], entered_at: dt.datetime) -> int:

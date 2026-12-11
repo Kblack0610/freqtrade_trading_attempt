@@ -829,8 +829,7 @@ def day(t: dt.datetime) -> dt.date:
 
 
 def stored(conn, venue: str) -> set:
-    return {(f, v, day(s)) for f, v, s in conn.execute(
-        "SELECT family, variant, start_at FROM market_backtests WHERE venue = %s", (venue,))}
+    return {(f, v, day(s)) for f, v, s in conn.execute(backtests(("family", "variant", "start_at")), (venue,))}
 
 
 def walk(conn, loader: Loader, names, windows, done: set, cfg: dict, rerun: bool = False, only: set | None = None,

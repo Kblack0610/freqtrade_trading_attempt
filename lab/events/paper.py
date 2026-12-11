@@ -55,7 +55,6 @@ from lab import inputs, metrics
 from lab.core.db import connect
 from lab.core.decisions import decide, funnel
 from lab.core.grid import variants
-from lab.inputs import REGISTRY
 from lab.stages import paper as stage
 from lab.market import entry_fee, Order, payout, settlement_fee, take
 from lab.events import backtest
@@ -66,7 +65,7 @@ from lab.stages.recorder import load_config
 FAMILIES = ("longshot", "tt_totals", "weather", "observed")
 LEAGUE = "event_contracts"  # decisions.league
 # any reading older than the longest fresh_min is one weather and observed both refuse
-FRESH = dt.timedelta(minutes=max(REGISTRY[i]["fresh_min"] for i in ("nws_high", "nws_obs")))
+FRESH = dt.timedelta(minutes=max(inputs.REGISTRY[i]["fresh_min"] for i in ("nws_high", "nws_obs")))
 Row = namedtuple("Row", backtest.BOOK)
 
 
@@ -100,8 +99,8 @@ def strategy_of(family: str, params: dict, meetings, fairs: dict, forecasts: For
     if family == "tt_totals":
         return TTTotals(params, meetings, fairs)
     if family == "observed":
-        return Observed(params, observations, REGISTRY)
-    return Weather(params, forecasts, REGISTRY) if family == "weather" else Longshot(params)
+        return Observed(params, observations, inputs.REGISTRY)
+    return Weather(params, forecasts, inputs.REGISTRY) if family == "weather" else Longshot(params)
 
 
 def rule_of(family: str, params: dict) -> str:
@@ -199,7 +198,7 @@ def traced(strategy, row: Row, m: Market, venue: str) -> tuple[list, list, list]
     book = {"bid": row.bid, "ask": row.ask, "yes_depth": row.depth_yes, "no_depth": row.depth_no,
             "close_time": m.close_time}
     read = [{"name": k, "value": v} for k, v in book.items()] + strategy.inputs
-    return orders, strategy.checks, [{"as_of": row.ts, **i, "source": inputs.source(REGISTRY, i["name"], venue)}
+    return orders, strategy.checks, [{"as_of": row.ts, **i, "source": inputs.source(inputs.REGISTRY, i["name"], venue)}
                                      for i in read]
 
 
