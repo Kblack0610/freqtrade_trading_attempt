@@ -108,6 +108,12 @@ def tally(counts, out: dict, account: str, step: str, key: str) -> None:
     out[key] += 1
 
 
+def entered(counts, out: dict, account: str, open_: int, cash: float, cost: float) -> tuple[int, float]:
+    """Count one stored entry of `account`; its open count and cash after it."""
+    tally(counts, out, account, "ordered", "entries")
+    return open_ + 1, cash - cost
+
+
 def sizing(bps: float, fee: float, cash: float, open_: int, max_open: int) -> dict:
     """The cost and room facts a bps-fee league logs with each entry, as web/templates/trade.html reads them."""
     return {"cost_bps": bps, "cost": fee, "cash": cash, "open": open_, "max_open": max_open}

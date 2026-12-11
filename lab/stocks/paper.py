@@ -238,9 +238,7 @@ def trade(conn, account: str, fam, cfg: dict, bars: dict, quotes: dict, capital:
         decide(conn, LEAGUE, account, VENUE, ticker, now, "enter", rule, read_inputs(ticker, b, q), checks,
                {"stake": stake, "price": price, "shares": shares,
                 **stage.sizing(bps, fee, left, open_, pc["max_open"])}, (SOURCE, pid))
-        stage.tally(counts, out, account, "ordered", "entries")
-        open_ += 1
-        left -= stake + fee
+        open_, left = stage.entered(counts, out, account, open_, left, stake + fee)
     funnel(conn, LEAGUE, VENUE, now, counts)
     return out
 
