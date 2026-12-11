@@ -1,6 +1,7 @@
 import pytest
 
 from lab.events import manifold_trade
+from lab.stages.recorder import load_config
 from lab.events.manifold_trade import ManifoldBets, NotManifold
 
 CFG = {"base_url": "https://api.manifold.markets", "timeout_s": 5, "page_gap_s": 0, "drill_mana": 1, "expires_s": 600}
@@ -106,7 +107,7 @@ def test_no_market_priced_high_enough_is_an_error():
 
 
 def test_the_config_points_at_manifold():
-    cfg = manifold_trade.load_config()["demo"]["manifold"]
+    cfg = load_config()["demo"]["manifold"]
     ManifoldBets(cfg, "k")  # does not raise
     assert cfg["drill_price"] < cfg["min_prob"]
 

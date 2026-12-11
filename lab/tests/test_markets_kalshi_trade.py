@@ -5,6 +5,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519, padding, rsa
 
 from lab.events import kalshi_trade
+from lab.stages.recorder import load_config
 from lab.events.kalshi_trade import KalshiDemo, NotDemo
 
 DEMO = {"base_url": "https://external-api.demo.kalshi.co/trade-api/v2", "timeout_s": 5, "page_gap_s": 0, "retries": 2, "read_polls": 3, "read_poll_s": 0.25}
@@ -191,7 +192,7 @@ def test_a_cancel_stuck_resting_fails_the_drill_within_its_bound(conn):
 
 
 def test_the_demo_config_points_at_the_demo():
-    cfg = kalshi_trade.load_config()["demo"]["kalshi"]
+    cfg = load_config()["demo"]["kalshi"]
     KalshiDemo(cfg, "k", pem(RSA))  # does not raise
 
 

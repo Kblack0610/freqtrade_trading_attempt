@@ -32,7 +32,6 @@ from cryptography.hazmat.primitives.asymmetric import ed25519, padding, rsa
 
 from lab.core.api import Api, num, when
 from lab.stages.drill import await_terminal, cli, rest_and_cancel
-from lab.stages.recorder import load_config
 from lab.market import Fill, Position
 
 DEMO_HOSTS = frozenset({"external-api.demo.kalshi.co", "demo-api.kalshi.co"})
@@ -161,7 +160,7 @@ def from_env(cfg: dict) -> KalshiDemo:
 
 
 def main(argv: list[str] | None = None) -> int:
-    return cli("kalshi", "demo balance", load_config, from_env, argv=argv, run=lambda conn, client, k, ticker: drill(
+    return cli("kalshi", "demo balance", from_env, argv=argv, run=lambda conn, client, k, ticker: drill(
         conn, client, k["drill_price"], int(k["drill_exchange_index"]), ticker))
 
 

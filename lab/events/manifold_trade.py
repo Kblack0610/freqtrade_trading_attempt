@@ -26,7 +26,6 @@ from urllib.parse import urlparse
 from lab.core.api import Api, num, when
 from lab.core.budget import Budget
 from lab.stages.drill import await_terminal, cli, rest_and_cancel
-from lab.stages.recorder import load_config
 from lab.market import Fill, Position
 
 MANIFOLD_HOSTS = frozenset({"api.manifold.markets"})
@@ -159,7 +158,7 @@ def from_env(cfg: dict) -> ManifoldBets:
 
 
 def main(argv: list[str] | None = None) -> int:
-    return cli("manifold", "balance", load_config, from_env, argv=argv, run=lambda conn, client, m, ticker: drill(
+    return cli("manifold", "balance", from_env, argv=argv, run=lambda conn, client, m, ticker: drill(
         conn, client, m["drill_price"], m["min_prob"], ticker))
 
 
