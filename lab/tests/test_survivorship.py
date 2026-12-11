@@ -72,6 +72,9 @@ class FakeRunner:
     def __init__(self, ret=0.01):
         self.calls, self.ret = [], ret
 
+    def has(self, file):
+        return (analyze.REPO / file).is_file()
+
     def rerun(self, strategy, file, exchange, fold, params, pairs):
         self.calls.append((strategy, fold[1], sorted(pairs)))
         trades = pd.DataFrame({"pair": sorted(pairs), "exit_reason": "roi", "profit_ratio": self.ret,
@@ -84,6 +87,8 @@ def lab(conn, disk, monkeypatch):
     """Strategy S on binanceus with tuned folds for 2026-02 and 2026-03 (before the lockbox), and a universe of BTC (live) and
     SRM (delisted 03-10); only BTC has 1h candles until a test writes SRM's."""
     monkeypatch.setattr(analyze, "WORKERS", 1)
+    monkeypatch.setattr(analyze, "REPO", disk)
+    (disk / "s.py").write_text("class S: pass\n")
     conn.execute("INSERT INTO strategies (name, file, file_hash, timeframe) VALUES ('S', 's.py', 'h', '1h')")
     for start, end in ((FEB, MAR), (MAR, APR)):
         conn.execute("INSERT INTO walkforward (strategy, exchange, fold_start, train_start, test_end, cache_key, ok, params) "
@@ -158,3 +163,31 @@ def test_a_walk_forward_pod_fetches_only_the_whitelist_and_informative_series():
     assert not snapshot.wanted("binanceus/BTC_USDT-5m.feather", ["binanceus"], stems), "a universe series stays on the PVC"
     assert not snapshot.wanted("okx/BTC_USDT-5m.feather", ["binanceus"], stems)
     assert snapshot.wanted("okx/BTC_USDT-5m.feather", [], stems), "an exchange stems does not name is fetched whole"
+
+
+def test_a_strategy_without_a_file_is_not_rerun(lab, disk, capsys):
+    candles("SRM/USDT", ts(2026, 1, 1), ts(2026, 3, 11))
+    (disk / "s.py").unlink()
+    runner = FakeRunner()
+    out = survivorship.run(lab, runner)
+    assert runner.calls == [] and out["survivorship_run"] == 0
+    assert all(v is None for v in stored(lab).values())
+    assert "1 strategies the table lists have no file in this image" in capsys.readouterr().out
+
+
+def test_a_stored_backtest_failure_is_retried(lab, monkeypatch):
+    candles("SRM/USDT", ts(2026, 1, 1), ts(2026, 3, 11))
+    runner = FakeRunner()
+    with monkeypatch.context() as patch:
+        patch.setattr(runner, "rerun", lambda *a: {"ok": False, "error": "backtest failed"})
+        assert survivorship.run(lab, runner)["survivorship_failed"] == 2
+    assert all(not v["ok"] for v in stored(lab).values())
+    assert survivorship.run(lab, runner)["survivorship_run"] == 2
+    assert len(runner.calls) == 2 and all(v["ok"] for v in stored(lab).values())
+
+
+def test_a_coverage_skip_is_cached(lab):
+    runner = FakeRunner()
+    assert survivorship.run(lab, runner)["survivorship_run"] == 2
+    assert survivorship.run(lab, runner)["survivorship_run"] == 0
+    assert runner.calls == []
