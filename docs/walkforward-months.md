@@ -4,6 +4,23 @@ Which test months the nightly walk-forward ([pipeline Step 3](pipeline.md#step-3
 
 How a section is read: the expected months are `walkforward.folds()` for the live settings (every whole month before the lockbox whose 180-day training span starts on or after the venue's first candle), the first candle is `analyze.coverage()` over `data_coverage`, and each expected month is either an ok row, a failed row (its stored error), or no row. The rows' fold keys cannot be recomputed off the cluster (the candle digests read the lab's candle files), so a stored ok row may still be one the run counts in `folds_left`; the run's own counts say how many.
 
+## 2026-12-11: run 227, drained, no key change
+
+Run: `runs.id` 227, Job `freqtrade-walkforward-29949180`, 2026-12-11 01:00 to 01:05 UTC, ok, 4 shards, image `sha256:6d087e83...`. Live CronJob env as in the run-194 section; lockbox 2026-05-01, so the last OOS month is 2026-04. Candidates: SystemD (1d, pre-registered, expanding window) and DevilStra (4h).
+
+This read meets the bar in CLAUDE.md "Reading runs": run 227 recorded `folds_left` 0 with `folds_run` 0, `folds_cached` 524, `folds_failed` 0, and the night before, run 222, ran exactly those 524 folds from scratch (0 cached), so no fold key changed between the two nights. The `walkforward` table holds 524 rows, all before the lockbox, all for these two strategies (the zoo's rows went with tr-575), and none was written after run 222. Every expected month therefore has a row: the "No row" column of the run-194 section is empty for both, and each pair's rows run unbroken from its first OOS month to 2026-04.
+
+| Strategy | Venue | TF | OOS months | Rows | OK | OK spans | Failed (attempts 3) |
+|---|---|---|---|---|---|---|---|
+| DevilStra | binanceus | 4h | 2020-04 to 2026-04 | 73 | 54 | 2020-04 to 2023-07, 2025-03 to 2026-04 | 19 (2023-08 to 2025-02): base: no candles in this period (18); hyperopt: no candles in this period (2025-02) |
+| DevilStra | kucoin | 4h | 2018-05 to 2026-04 | 96 | 96 | 2018-05 to 2026-04 | - |
+| DevilStra | okx | 4h | 2018-08 to 2026-04 | 93 | 93 | 2018-08 to 2026-04 | - |
+| SystemD | binanceus | 1d | 2020-04 to 2026-04 | 73 | 41 | 2020-08 to 2023-07, 2025-12 to 2026-04 | 32: warm-up 2020-04 to 2020-07 (4), warm-up 2023-08 to 2024-05 (10), no candles in this period 2024-06 to 2025-01 (8), warm-up 2025-02 to 2025-11 (10) |
+| SystemD | kucoin | 1d | 2018-05 to 2026-04 | 96 | 92 | 2018-09 to 2026-04 | 4 (2018-05 to 2018-08): warm-up |
+| SystemD | okx | 1d | 2018-08 to 2026-04 | 93 | 89 | 2018-12 to 2026-04 | 4 (2018-08 to 2018-11): warm-up |
+
+"Warm-up" is `no candles left after the strategy's warm-up`, on the base test month, except the last month of each start-of-venue run (2020-07 binanceus, 2018-08 kucoin, 2018-11 okx), which fails it on the in-sample span (`is:`). Both causes are the candle limits the run-194 section names: the binanceus USD-pair hole (2023-08 to 2025-02) and the first months after a venue's first candle. SystemD on binanceus also fails warm-up on the 10 months before the hole's no-candle months and the 10 after them, so its first ok month after the hole is 2025-12, where DevilStra's is 2025-03. No defect: all 59 failed rows carry one of these errors.
+
 ## 2026-12-06: run 194, not yet drained
 
 A snapshot from before tr-575 (#361) retired the zoo: every strategy below except the pre-registered system is gone from the repo, so its rows and defects 1 and 3 describe strategies the nightly no longer walks.
