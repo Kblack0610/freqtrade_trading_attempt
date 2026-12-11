@@ -55,6 +55,7 @@ from lab import inputs, metrics
 from lab.core.db import connect
 from lab.core.decisions import decide, funnel
 from lab.core.grid import variants
+from lab.inputs import REGISTRY
 from lab.stages import paper as stage
 from lab.market import entry_fee, Order, payout, settlement_fee, take
 from lab.events import backtest
@@ -64,7 +65,6 @@ from lab.stages.recorder import load_config
 
 FAMILIES = ("longshot", "tt_totals", "weather", "observed")
 LEAGUE = "event_contracts"  # decisions.league
-REGISTRY = inputs.load()
 # any reading older than the longest fresh_min is one weather and observed both refuse
 FRESH = dt.timedelta(minutes=max(REGISTRY[i]["fresh_min"] for i in ("nws_high", "nws_obs")))
 Row = namedtuple("Row", backtest.BOOK)

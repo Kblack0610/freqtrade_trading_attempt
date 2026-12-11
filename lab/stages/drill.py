@@ -6,10 +6,12 @@ have placed it, and a second one would double it. A read-back that fails says no
 cancels before it reports the failure; only a status it did read, and that is not resting, leaves the order alone.
 """
 
+import argparse
 import datetime as dt
 import uuid
 
 from lab.core.consts import UTC
+from lab.core.db import connect
 from lab.market import Orders
 
 # A cancel is asynchronous on every venue we drill, and none offers an end-of-cancel event a one-shot job can wait on
@@ -56,3 +58,26 @@ def rest_and_cancel(conn, client: Orders, ticker: str, price: float, now=None) -
         note(error=f"{type(e).__name__}: {e}"[:1000])
     return dict(zip(("id", "ticker", "order_id", "status", "canceled_at", "error"), conn.execute(
         "SELECT id, ticker, order_id, status, canceled_at, error FROM demo_orders WHERE id = %s", (rid,)).fetchone()))
+
+
+def cli(venue: str, balance: str, from_env, run, argv: list[str] | None = None) -> int:
+    """The command line of lab/events/<venue>_trade.py: `balance` prints `<venue>_trade: <balance> <amount>`, and
+    `drill [--ticker T]` runs run(conn, client, cfg["demo"][venue], ticker), exiting 1 unless its row has no error."""
+    from lab.stages.recorder import load_config  # recorder loads every venue adapter and pyarrow; lab/money/broker.py needs neither
+
+    prog = f"{venue}_trade"
+    ap = argparse.ArgumentParser(prog=f"markets.{prog}")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("balance")
+    d = sub.add_parser("drill")
+    d.add_argument("--ticker")
+    a = ap.parse_args(argv)
+    cfg = load_config()
+    client = from_env(cfg)
+    if a.cmd == "balance":
+        print(f"{prog}: {balance} {client.balance()}", flush=True)
+        return 0
+    with connect(autocommit=True) as conn:
+        row = run(conn, client, cfg["demo"][venue], a.ticker)
+    print(f"{prog}: drill {row}", flush=True)
+    return 0 if row["error"] is None else 1

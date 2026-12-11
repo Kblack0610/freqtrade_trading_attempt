@@ -19,11 +19,10 @@ from lab import metrics
 from lab.core import readiness
 from lab.core.db import connect
 from lab.core.grid import variant_of, variants
-from lab.events.families import daily_of, day, verdict
+from lab.events.families import backtests, daily_of, day, verdict
 from lab.stocks import paper
 
 COLS = ("family", "variant", "start_at", "end_at", "returns", "events", "daily")
-ROWS = f"SELECT {', '.join(COLS)} FROM market_backtests WHERE venue = %s"
 MONTH_DAYS = 30
 
 
@@ -58,7 +57,7 @@ def gate(conn, cfg: dict, ccfg: dict) -> dict[str, int]:
     """Write each current variant's readiness row; returns the ready count per family."""
     venue, bt = paper.VENUE, cfg["backtest"]
     found = defaultdict(list)
-    for r in conn.execute(ROWS, (venue,)).fetchall():
+    for r in conn.execute(backtests(COLS), (venue,)).fetchall():
         r = dict(zip(COLS, r))
         found[(r["family"], r["variant"])].append(r)
     trials = conn.execute("SELECT count(*) FROM trials WHERE exchange = %s", (venue,)).fetchone()[0]

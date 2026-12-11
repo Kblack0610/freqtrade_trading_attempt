@@ -932,8 +932,13 @@ def verdict(windows: list[dict], lockbox: list[dict] | None, pbo: float | None, 
             "ready": all(x["pass"] for x in g), "passed": sum(x["pass"] for x in g)}
 
 
+def backtests(cols: tuple[str, ...]) -> str:
+    """The query for one venue's market_backtests rows, `cols` in order."""
+    return f"SELECT {', '.join(cols)} FROM market_backtests WHERE venue = %s"
+
+
 COLS = ("family", "variant", "params", "start_at", "returns", "events", "daily")
-ROWS = f"SELECT {', '.join(COLS)} FROM market_backtests WHERE venue = %s"
+ROWS = backtests(COLS)
 
 
 PAPER_COLS = "p.sent_at, p.settled_at, p.side, p.contracts * p.price + p.fee, p.profit, p.price, p.close_mid"
