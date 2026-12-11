@@ -21,6 +21,7 @@ import pandas as pd
 from lab.core import config as core_config
 from lab import forecasts, metrics
 from lab.core import risk
+from lab.core.consts import KUCOIN as VENUE
 from lab.futures.research.bust import freqtrade
 
 LEG_FEE = 0.001  # Per leg per side: kucoin's 0.1% spot taker; the perp leg's taker is lower, the rest stands for slippage.
@@ -170,7 +171,6 @@ def study(funding: pd.DataFrame, close: pd.DataFrame, start: pd.Timestamp, end: 
 
 def load_close(user: Path, coins: list[str]) -> pd.DataFrame:
     from freqtrade.data.history import load_pair_history
-    from lab.crypto.kucoin_listings import VENUE
 
     conf = user / "carry.json"
     conf.write_text(json.dumps({
@@ -190,7 +190,6 @@ def load_close(user: Path, coins: list[str]) -> pd.DataFrame:
 
 def main() -> None:
     from lab.core.db import connect
-    from lab.crypto.kucoin_listings import VENUE
 
     user = Path(sys.argv[1]).resolve()
     (user / "data").mkdir(parents=True, exist_ok=True)
