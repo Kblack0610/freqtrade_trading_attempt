@@ -68,6 +68,11 @@ class NotPaper(ValueError):
     """An Alpaca client pointed anywhere but the paper API."""
 
 
+class ProviderDown(RuntimeError):
+    """The provider did not answer: a connection error, a timeout or a 5xx, after every retry (an outage or its
+    maintenance window). A 4xx is the request's own fault and stays a plain RuntimeError."""
+
+
 def blank_row(broker_name: str, paper: bool) -> dict:
     return {"broker": broker_name, "paper": paper, "status": None, "currency": None, "equity": None, "cash": None,
             "buying_power": None, "positions": None, "error": None}
@@ -134,7 +139,12 @@ class AlpacaData:
     def call(self, method: str, path: str, params: dict | None = None):
         if method != "GET":
             raise ValueError(f"refusing {method} {path}: this client sends GET only")
-        r = self.api.request("GET", path, params, headers=self.headers)
+        try:
+            r = self.api.request("GET", path, params, headers=self.headers)
+        except (requests.ConnectionError, requests.Timeout) as e:
+            raise ProviderDown(f"alpaca data GET {path}: {type(e).__name__}") from e
+        if r.status_code >= 500:
+            raise ProviderDown(f"alpaca data GET {path}: HTTP {r.status_code}: {str(r.text)[:300]}")
         if r.status_code >= 400:
             raise RuntimeError(f"alpaca data GET {path}: HTTP {r.status_code}: {str(r.text)[:300]}")
         return r.json()

@@ -5,6 +5,7 @@ import datetime as dt
 from datetime import date as D
 
 import pytest
+import requests
 
 from lab.money import broker, watcher
 from lab.inputs import calls
@@ -165,6 +166,58 @@ def test_the_watcher_rows_a_stock_account_and_its_drill_stops_it(conn):
     watcher.tick(conn, [], 0.05, lambda i, path, method="GET": {}, dt.datetime.now(dt.timezone.utc), lim)
     assert conn.execute("SELECT state FROM watch WHERE bot = %s", (TREND,)).fetchone() == ("paused",)
     assert TREND in run(conn, now=LATER)["stopped"]
+
+
+class TimedOut:
+    """An Alpaca outage (its weekend maintenance, 2026-12-12): every request times out on connect."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def request(self, *a, **k):
+        self.calls += 1
+        raise requests.ConnectTimeout("connect timed out")
+
+
+def down_client():
+    s = TimedOut()
+    return broker.AlpacaData({"base_url": "https://data.alpaca.markets", "feed": "sip", "timeout_s": 5,
+                              "page_gap_s": 0, "retries": 2}, "k", "s", s, sleep=lambda _: None), s
+
+
+def test_an_alpaca_timeout_past_its_retries_is_provider_down_not_a_crash():
+    c, s = down_client()
+    with pytest.raises(broker.ProviderDown, match="ConnectTimeout"):
+        c.closes(["SPY"], D(2026, 11, 3))
+    assert s.calls == 3  # the first try and both retries
+
+
+def test_a_pass_with_alpaca_down_reports_provider_down_and_keeps_each_mark(conn):
+    """tr-641: a ConnectTimeout in closes crashed the pass, marked_at stopped, and TraderWatchBotBlind fired for every
+    stock account. Now the pass trades nothing, writes funnel provider_down, keeps the stored equity, and the
+    watcher still sees each account."""
+    run(conn)
+    before = dict(conn.execute("SELECT account, equity FROM paper_accounts").fetchall())
+    c, _ = down_client()
+    out = run(conn, c, now=LATER)
+    assert out["provider_down"].startswith("alpaca data GET /v2/stocks/bars") and out["accounts"] == {}
+    assert dict(conn.execute("SELECT account, equity FROM paper_accounts").fetchall()) == before
+    later = LATER.astimezone(dt.timezone.utc)
+    assert conn.execute("SELECT count(*) FROM paper_accounts WHERE marked_at = %s", (later,)).fetchone()[0] == 2
+    assert dict(conn.execute("SELECT account, n FROM decision_funnel WHERE reason = 'provider_down'").fetchall()) == {
+        TREND: 1, REV: 1}
+    assert len(positions(conn)) == 2 and all(p[5] is None for p in positions(conn))
+    lim = watcher.limits(watcher.load_config())
+    watcher.tick(conn, [], 0.05, lambda i, path, method="GET": {}, later + dt.timedelta(minutes=1), lim)
+    assert dict(conn.execute("SELECT bot, seen_at FROM watch WHERE bot = ANY(%s)", ([TREND, REV],)).fetchall()) == {
+        TREND: later, REV: later}
+
+
+def test_a_first_pass_with_alpaca_down_still_marks_each_new_account_at_its_capital(conn):
+    c, _ = down_client()
+    run(conn, c, now=SATURDAY)
+    assert conn.execute("SELECT DISTINCT equity, realized, open_positions FROM paper_accounts "
+                        "WHERE marked_at IS NOT NULL").fetchall() == [(10000.0, 0.0, 0)]
 
 
 class Latest:
