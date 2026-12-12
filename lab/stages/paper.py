@@ -9,7 +9,8 @@ retiring accounts, the stopped set, the ledger writes, the decision funnel's pru
   trade(conn, ctx, account, family, params, capital, entries, now)
                                      one account's pass; `entries` is False for a retired or stopped account that
                                      only exits (when `exits_retired`); returns its counts, or None for no pass
-  prices(conn, ctx, held)            {(market_id, side): exit price} for the open orders that have one
+  prices(conn, ctx, held)            {(market_id, side): exit price} for the open orders that have one, or None
+                                     when the market could not be read: each account keeps its last mark
   after(conn, ctx, now)              the market's own checks once the account is marked (event contracts' forward)
 
 An order is a paper_orders row: market_id the instrument, side yes, no, long or short, contracts the size (shares for a
@@ -39,7 +40,7 @@ class Adapter(Protocol):
     def report(self, ctx) -> dict: ...
     def trade(self, conn, ctx, account: str, family: str, params: dict, capital: float, entries: bool,
               now: dt.datetime) -> dict | None: ...
-    def prices(self, conn, ctx, held: list[tuple[str, str]]) -> dict[tuple[str, str], float]: ...
+    def prices(self, conn, ctx, held: list[tuple[str, str]]) -> dict[tuple[str, str], float] | None: ...
     def after(self, conn, ctx, now: dt.datetime) -> dict: ...
 
 
@@ -128,7 +129,8 @@ def close(conn, closed: list[tuple[dt.datetime, float, float | None, float, str 
 
 def mark(conn, ad: Adapter, ctx, now: dt.datetime) -> None:
     """Each account's equity: capital, realized profit, and each open order at its exit price (its cost when the
-    adapter has none) less its cost."""
+    adapter has none) less its cost. When the adapter has no prices at all (None: its provider is down), each
+    account keeps its stored mark and only marked_at moves, so the watcher still sees the pass."""
     open_: dict[str, list] = {}
     realized: dict[str, float] = {}
     for account, market_id, side, n, price, fee, profit, settled in conn.execute(
@@ -140,6 +142,10 @@ def mark(conn, ad: Adapter, ctx, now: dt.datetime) -> None:
         else:
             realized[account] = realized.get(account, 0.0) + profit
     px = ad.prices(conn, ctx, sorted({(m, s) for rows in open_.values() for m, s, *_ in rows}))
+    if px is None:
+        conn.execute("UPDATE paper_accounts SET equity = coalesce(equity, capital), realized = coalesce(realized, 0), "
+                     "open_positions = coalesce(open_positions, 0), marked_at = %s WHERE venue = %s", (now, ad.venue))
+        return
     for account, capital in conn.execute("SELECT account, capital FROM paper_accounts WHERE venue = %s",
                                          (ad.venue,)).fetchall():
         rows = open_.get(account, [])

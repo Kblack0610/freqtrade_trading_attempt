@@ -10,7 +10,9 @@ Every family variant of lab/stocks/stocks.toml is one account with `[paper] capi
 1. Reads each ticker's final daily closes (lab/inputs/calls.py final: a bar counts settle_hours after the 16:00 ET close)
    from Alpaca's daily bars, and, inside the session hours, each ticker's latest quote. Outside the session, or when
    no quote is fresher than `[paper] max_quote_age_min` (a holiday), the market is closed: each account gets one funnel row
-   `market_closed` and nothing trades.
+   `market_closed` and nothing trades. When Alpaca does not answer (lab/money/broker.py ProviderDown: an outage or
+   its weekend maintenance), each account gets `provider_down` instead, nothing trades, and each keeps its last
+   mark while marked_at moves, so the watcher does not read the accounts as blind.
 2. Exits first: each open position whose family's exit check passes sells at the bid, when its quote is fresh,
    valid and within `[paper] max_spread_bps`.
 3. Entries: each ticker of the universe not held, whose family's entry checks and the quote checks all pass, buys
@@ -44,6 +46,7 @@ from lab.core.db import connect
 from lab.core.decisions import check, decide, funnel, quote_checks
 from lab.core.grid import variant_of, variants
 from lab.market import Bar, Quote, Resolution, Settled, Span, bps_fee
+from lab.money.broker import ProviderDown
 from lab.stages import paper as stage
 
 CONFIG = Path(__file__).resolve().parent / "stocks.toml"
@@ -249,8 +252,8 @@ class Stocks:
     league, venue = LEAGUE, VENUE
     exits_retired = True   # a retired or stopped account still sells what it holds
 
-    def __init__(self, cfg: dict, ccfg: dict, bars: dict, quotes: dict, now: dt.datetime):
-        self.cfg, self.ccfg, self.bars, self.quotes = cfg, ccfg, bars, quotes
+    def __init__(self, cfg: dict, ccfg: dict, bars: dict, quotes: dict, now: dt.datetime, down: str | None = None):
+        self.cfg, self.ccfg, self.bars, self.quotes, self.down = cfg, ccfg, bars, quotes, down
         self.capital, self.trace_days = cfg["paper"]["capital"], cfg["paper"]["trace_days"]
         limit = dt.timedelta(minutes=cfg["paper"]["max_quote_age_min"])
         self.is_open = any(now - q.ts <= limit for q in quotes.values())
@@ -265,17 +268,20 @@ class Stocks:
         return None
 
     def idle(self, ctx):
-        return None if self.is_open else "market_closed"
+        return "provider_down" if self.down else None if self.is_open else "market_closed"
 
     def report(self, ctx):
-        return {"open": self.is_open, "quotes": len(self.quotes)}
+        return {"open": self.is_open, "quotes": len(self.quotes)} | ({"provider_down": self.down} if self.down else {})
 
     def trade(self, conn, ctx, account, family, params, capital, entries, now):
         return trade(conn, account, FAMILIES[family](params), self.cfg, self.bars, self.quotes, capital,
                      self.ccfg["cost_bps"], now, entries)
 
     def prices(self, conn, ctx, held):
-        """A position marks at the bid of a fresh valid quote, else the last final close, else its cost."""
+        """A position marks at the bid of a fresh valid quote, else the last final close, else its cost; with the
+        provider down, None: each account keeps its stored mark."""
+        if self.down:
+            return None
         return {(m, s): self.marks[m] for m, s in held if m in self.marks}
 
     def after(self, conn, ctx, now):
@@ -284,13 +290,19 @@ class Stocks:
 
 def run_pass(conn, cfg: dict, data, now: dt.datetime, ccfg: dict | None = None) -> dict:
     """One pass. `data` is an AlpacaData (closes, quotes): every ticker's closes in one batched request, and its
-    quotes through AlpacaStocks.open_markets; ccfg is lab/inputs/calls.toml (settle_hours, cost_bps)."""
+    quotes through AlpacaStocks.open_markets; ccfg is lab/inputs/calls.toml (settle_hours, cost_bps). A read that
+    meets ProviderDown runs the pass with no data: funnel `provider_down`, and every account keeps its last mark."""
     ccfg = ccfg or calls.load_config()
     tickers = list(cfg["universe"])
-    bars = {s: calls.final(v, now, ccfg["settle_hours"]) for s, v in data.closes(
-        tickers, now.date() - dt.timedelta(days=cfg["history_days"]), now - dt.timedelta(minutes=16)).items()}
-    venue = AlpacaStocks(data, tickers, cfg["quote_feed"])
-    quotes = {q.market_id: q for page in venue.open_markets() for q in page} if in_session(now, cfg["session"]) else {}
+    try:
+        bars = {s: calls.final(v, now, ccfg["settle_hours"]) for s, v in data.closes(
+            tickers, now.date() - dt.timedelta(days=cfg["history_days"]), now - dt.timedelta(minutes=16)).items()}
+        venue = AlpacaStocks(data, tickers, cfg["quote_feed"])
+        quotes = ({q.market_id: q for page in venue.open_markets() for q in page}
+                  if in_session(now, cfg["session"]) else {})
+    except ProviderDown as e:
+        print(f"stocks: provider down: {e}", flush=True)
+        return stage.run_pass(conn, Stocks(cfg, ccfg, {}, {}, now, down=str(e)), now)
     return stage.run_pass(conn, Stocks(cfg, ccfg, bars, quotes, now), now)
 
 
