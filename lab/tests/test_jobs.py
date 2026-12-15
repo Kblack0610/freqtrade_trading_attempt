@@ -124,3 +124,32 @@ def test_entry_point_exits_2_for_an_unknown_job():
 
     r = subprocess.run([sys.executable, "-m", "lab", "run", "nope"], capture_output=True, cwd=os.getcwd())
     assert r.returncode == 2
+
+
+def test_a_skip_ends_the_job_with_0_and_runs_nothing_after_it(steps_ran):
+    calls, codes = steps_ran
+    codes.update({"x.a": jobs_main.SKIP})
+    assert jobs_main.run("j", {"j": jobs_main.Job(["x.a", "x.b", "x.c"])}) == 0
+    assert calls == ["x.a"]
+
+
+def test_futures_skips_once_the_day_has_its_pass(steps_ran):
+    calls, codes = steps_ran
+    codes.update({"--check-due": jobs_main.SKIP})
+    assert jobs_main.run("futures", JOBS) == 0
+    assert calls == ["--check-due"]
+
+
+def test_futures_with_the_database_down_fails_so_the_next_hourly_run_retries(steps_ran):
+    calls, codes = steps_ran
+    codes.update({"--check-due": 1, "lab.futures.funding": 1, "lab.futures.paper": 1})
+    assert jobs_main.run("futures", JOBS) == 1
+    assert calls == ["--check-due", "lab.futures.funding", "lab.futures.paper"]
+
+
+def test_futures_with_no_pass_today_fetches_funding_then_passes(steps_ran):
+    calls, codes = steps_ran
+    codes.update({"--check-due": 0, "lab.futures.funding": 0})
+    with pytest.raises(Exec):
+        jobs_main.run("futures", JOBS)
+    assert calls == ["--check-due", "lab.futures.funding", ("exec", "lab.futures.paper")]

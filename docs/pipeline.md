@@ -34,7 +34,7 @@ All times UTC. Backfill and analysis run on razer-laptop, because the candle fil
 | 01:30 | `trader-markets-compact` | Folds each settled day's quote parts into one object | about 1 minute |
 | 01:00 | `freqtrade-walkforward` | Tunes and tests strategies month by month | 5.2 h to 6.1 h (2026-11-10 and 11); a run the 8 h limit ended, or with failed fold pods, shows Failed (2026-11-07, 09 and 12) |
 | 02:45 | `freqtrade-analysis` | Backtests everything, then scores everything | 1.6 h on 2026-11-10; 7.1 h on 2026-11-09 and 7.7 h on 2026-11-11 after big changes. Not "under an hour" |
-| 05:35 | `freqtrade-futures` | Funding rates and open interest | under a minute (0.01 h) |
+| hourly 05:35 to 23:35 | `freqtrade-futures` | Funding rates, open interest and the futures paper pass, once per UTC day: a run after the day's pass exits at its first step, so a run failed on the database is retried the next hour (tr-644) | under a minute (0.01 h) |
 | Sunday 02:50 | `freqtrade-lab-backup` | Tars the lab volume to the NAS | 0.11 h (2026-11-08) |
 
 Schedules are read from home-config `apps/freqtrade`; the markets jobs are described in [markets.md](markets.md). Lengths are start to completion of the Jobs `kubectl -n freqtrade get jobs` still holds (about 6 days, 2026-11-06 to 12); a Job past its deadline has no completion time and the column says so.

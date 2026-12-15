@@ -127,3 +127,33 @@ def test_no_fresh_quote_is_idle_and_nothing_trades(conn):
 def test_the_module_has_no_order_call():
     import inspect
     assert "create_order" not in inspect.getsource(futures)
+
+
+def test_a_day_whose_run_failed_on_the_database_gets_one_pass_at_the_next_hourly_run(conn):
+    """05:35 failed with the database down, so nothing marked; the 06:35 run passes once, 07:35 skips, the next day is
+    due."""
+    day = dt.datetime(2026, 12, 13, 5, 35, tzinfo=dt.timezone.utc)
+    run(conn, BOOKS, day - dt.timedelta(days=1))
+    assert not futures.passed_today(conn, day)
+    run(conn, BOOKS, day + dt.timedelta(hours=1))
+    assert futures.passed_today(conn, day + dt.timedelta(hours=2))
+    assert not futures.passed_today(conn, day + dt.timedelta(days=1))
+
+
+def test_check_due_exits_skip_after_todays_pass_and_fails_with_the_database_down(conn, monkeypatch):
+    import contextlib
+
+    import psycopg
+
+    from lab.__main__ import SKIP
+
+    monkeypatch.setattr(futures, "connect", lambda **kw: contextlib.nullcontext(conn))
+    assert futures.main(["--check-due"]) == 0
+    run(conn, BOOKS, dt.datetime.now(dt.timezone.utc))
+    assert futures.main(["--check-due"]) == SKIP
+
+    def down(**kw):
+        raise psycopg.OperationalError("connection timeout expired")
+    monkeypatch.setattr(futures, "connect", down)
+    with pytest.raises(psycopg.OperationalError):
+        futures.main(["--check-due"])

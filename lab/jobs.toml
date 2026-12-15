@@ -22,8 +22,10 @@ analysis = ["lab.crypto.survivorship", "lab.crypto.analyze"]
 # A failed candle fetch must not start a walk-forward on an empty disk.
 walkforward = { steps = ["lab.crypto.snapshot fetch $WF_EXCHANGES", "lab.crypto.walkforward"], stop_on_failure = true }
 snapshot-publish = ["lab.crypto.snapshot publish"]
-# Funding first, then the paper pass that trades on it: the pass runs even when the funding fetch failed.
-futures = ["lab.futures.funding", "lab.futures.paper"]
+# Funding first, then the paper pass that trades on it: the pass runs even when the funding fetch failed. The CronJob
+# runs hourly from 05:35 UTC; --check-due ends the job when today's pass is marked, so a run failed on the database
+# is retried the next hour and the day keeps one pass.
+futures = ["lab.futures.paper --check-due", "lab.futures.funding", "lab.futures.paper"]
 call-rules = ["lab.inputs.call_rules"]
 wallet = ["lab.money.wallet"]
 nws = ["lab.inputs.nws"]
