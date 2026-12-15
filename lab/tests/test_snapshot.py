@@ -196,3 +196,34 @@ def test_a_file_changed_in_place_mid_upload_fails_the_publish_and_keeps_the_last
         snapshot.publish(Writing(fs, lambda: (src / "okx/A-5m.feather").write_bytes(b"a3")), root, src)
     assert every_blob_matches_its_name(fs, root)
     assert snapshot._read(fs, f"{root}/latest").decode() == first["digest"]
+
+
+def test_an_upload_that_fails_partway_leaves_no_blob_to_skip_next_time(store, tmp_path):
+    fs, root = store
+    src = tmp_path / "pvc"
+    candles(src, {"okx/A-5m.feather": b"a" * 64})
+
+    class Dropping:
+        def __init__(self, out):
+            self.out = out
+
+        def write(self, b):
+            self.out.write(b[:10])
+            raise ConnectionResetError(104, "Connection reset by peer")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self.out.close()  # pyarrow's S3 stream completes the upload on close, whatever was written
+
+    class Failing(Writing):
+        def open_output_stream(self, path):
+            out = self.fs.open_output_stream(path)
+            return Dropping(out) if "/blobs/" in path else out
+
+    with pytest.raises(ConnectionResetError):
+        snapshot.publish(Failing(fs, lambda: None), root, src)
+    assert snapshot._names(fs, f"{root}/blobs") == []
+    assert snapshot.publish(fs, root, src)["uploaded"] == 1
+    assert every_blob_matches_its_name(fs, root)

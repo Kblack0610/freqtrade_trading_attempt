@@ -12,7 +12,10 @@ publish hashes and uploads each file from one open of it. The hourly backfill re
 it (atomic_feather) while the 00:45 publish runs, and an open handle keeps reading the version it opened, so a blob
 always holds the bytes its name hashes. Hashing every file first and opening it again to upload stored a rewritten
 file under its old sha, and every fetch of that manifest failed (2026-12-15, ar-9696). The upload is hashed too: a
-writer that changes a file in place fails the publish and leaves <root>/latest on the last good manifest.
+writer that changes a file in place fails the publish and leaves <root>/latest on the last good manifest, and an upload
+that fails partway deletes its blob, since closing an S3 stream stores what was written. Each file is one whole
+version, but files are read one after another, so a manifest can hold some series from before an overlapping backfill
+and some from after it.
 
 fetch [exchange ...] (in each lab pod, before its job): downloads the latest manifest's files for those exchanges
 (all, with none named) into LAB_RESULTS/data and prints the manifest digest. A named exchange gets only the series of
@@ -131,10 +134,17 @@ def _upload(fs: pafs.FileSystem, src: BinaryIO, path: str, sha: str) -> None:
     """Copies src from its start to path and checks the bytes sent hash to sha, deleting the blob when they do not."""
     src.seek(0)
     h = hashlib.sha256()
-    with fs.open_output_stream(path) as out:
-        while b := src.read(CHUNK):
-            h.update(b)
-            out.write(b)
+    try:
+        with fs.open_output_stream(path) as out:
+            while b := src.read(CHUNK):
+                h.update(b)
+                out.write(b)
+    except BaseException:
+        try:
+            fs.delete_file(path)
+        except OSError:
+            pass  # never stored; the upload's own error is the one to raise
+        raise
     if h.hexdigest() != sha:
         fs.delete_file(path)
         raise RuntimeError(f"snapshot: {src.name} changed while it was uploaded, so something writes it in place; "
@@ -155,7 +165,7 @@ def publish(fs: pafs.FileSystem, root: str = ROOT, data: Path | None = None, kee
     for p in files:
         with p.open("rb") as src:  # one open for the hash and the upload: see the module doc
             sha = _sha256(src)
-            size += src.tell()
+            size += os.fstat(src.fileno()).st_size
             if sha not in stored:
                 _upload(fs, src, f"{root}/blobs/{sha}", sha)
                 stored.add(sha)
