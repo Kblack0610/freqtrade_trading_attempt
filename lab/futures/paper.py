@@ -4,7 +4,8 @@ ticker. It is a market adapter of the one paper pass (lab/stages/paper.py, Futur
 paper_accounts (venue futures) and paper_orders rows, a position one order whose side is long or short and whose
 market_id is `<exchange>:<swap symbol>`.
 
-  python -m lab.futures.paper     # one pass
+  python -m lab.futures.paper                # one pass
+  python -m lab.futures.paper --check-due    # no pass: exits SKIP when a pass already marked today (UTC), else 0
 
 Every family variant of lab/futures/futures.toml is one account with `[paper] capital`; a variant no longer in the toml is
 retired: it takes no entries and its open positions still exit and mark. A pass:
@@ -19,6 +20,9 @@ retired: it takes no entries and its open positions still exit and mark. A pass:
 5. Marks each account: capital, realized profit, and each open position at its exit price less its entry fee. Funding
    accrued on an open position is not in the mark; it lands in profit when the position closes.
 Every entry and exit is a `futures` decision. An account whose `watch` row is stopped takes no entries.
+The futures job (lab/jobs.toml) starts with --check-due and its CronJob runs hourly from 05:35 UTC, so a run that
+failed (the database down, or any other error) is retried the next hour and the day still gets one pass. Any pass that
+marks today counts, a by-hand one too.
 Paper only: the only exchange client here reads tickers, and nothing in this module can reach an order API.
 """
 
@@ -29,7 +33,7 @@ import tomllib
 from collections import Counter, namedtuple
 from pathlib import Path
 
-from lab.core.consts import CCXT_ID, SOURCE
+from lab.core.consts import CCXT_ID, SKIP, SOURCE
 from lab.core.db import connect
 from lab.core.decisions import check, decide, funnel, quote_checks
 from lab.core.grid import variant_of, variants
@@ -223,8 +227,23 @@ def run_pass(conn, cfg: dict, tickers, now: dt.datetime) -> dict:
     return stage.run_pass(conn, Futures(cfg, tickers.quotes(by_exchange), universe, now), now)
 
 
+def passed_today(conn, now: dt.datetime) -> bool:
+    """Whether a pass already marked a futures account on now's UTC day (every pass moves marked_at, in its
+    transaction)."""
+    last = conn.execute("SELECT max(marked_at) FROM paper_accounts WHERE venue = %s", (VENUE,)).fetchone()[0]
+    return last is not None and last.astimezone(dt.timezone.utc).date() == now.astimezone(dt.timezone.utc).date()
+
+
 def main(argv: list[str] | None = None) -> int:
-    argparse.ArgumentParser(prog="lab.futures.paper", description="One futures league pass.").parse_args(argv)
+    p = argparse.ArgumentParser(prog="lab.futures.paper", description="One futures league pass.")
+    p.add_argument("--check-due", action="store_true",
+                   help=f"run no pass; exit {SKIP} when a pass already marked today (UTC), else 0")
+    args = p.parse_args(argv)
+    if args.check_due:
+        with connect(autocommit=True) as conn:
+            done = passed_today(conn, dt.datetime.now(dt.timezone.utc))
+        print(f"futures: {'a pass already marked today' if done else 'no pass yet today'}", flush=True)
+        return SKIP if done else 0
     cfg = load_config()
     with connect(autocommit=True) as conn:
         out = run_pass(conn, cfg, Tickers(cfg["venues"]), dt.datetime.now(dt.timezone.utc))

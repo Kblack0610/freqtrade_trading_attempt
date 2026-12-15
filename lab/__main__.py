@@ -4,6 +4,8 @@ Every step is its own `python -m <module> [args]` process in the current directo
 job's exit code, environment and imports are the module's own. Every step runs; the exit code is the first nonzero one.
 The last step replaces this process when every step before it passed, so a one-step job is PID 1 in its pod and gets
 SIGTERM itself (a Python PID 1 with no handler ignores it). A stop_on_failure job ends at its first failing step.
+A step before the last that exits SKIP says the job's work is already done: the job ends there, its exit code the first
+nonzero one before it (0 when the SKIP step is first).
 An unknown job exits 2 and starts nothing.
 """
 
@@ -14,6 +16,8 @@ import sys
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+
+from lab.core.consts import SKIP
 
 JOBS = Path(__file__).with_name("jobs.toml")
 
@@ -41,6 +45,9 @@ def run(name: str, jobs: dict[str, Job]) -> int:
     code = 0
     for step in head:
         rc = subprocess.call(argv_of(step))
+        if rc == SKIP:
+            print(f"{name}: {step} exited {SKIP}, nothing to do: the rest of the job is skipped", flush=True)
+            return code
         if rc and job.stop_on_failure:
             return rc
         code = code or rc
