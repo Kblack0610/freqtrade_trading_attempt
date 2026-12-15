@@ -17,8 +17,9 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from lab.core.consts import SKIP
+
 JOBS = Path(__file__).with_name("jobs.toml")
-SKIP = 99  # a step's "nothing to do": the rest of the job does not run
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,7 @@ def run(name: str, jobs: dict[str, Job]) -> int:
     for step in head:
         rc = subprocess.call(argv_of(step))
         if rc == SKIP:
+            print(f"{name}: {step} exited {SKIP}, nothing to do: the rest of the job is skipped", flush=True)
             return code
         if rc and job.stop_on_failure:
             return rc

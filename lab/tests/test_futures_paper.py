@@ -145,7 +145,7 @@ def test_check_due_exits_skip_after_todays_pass_and_fails_with_the_database_down
 
     import psycopg
 
-    from lab.__main__ import SKIP
+    from lab.core.consts import SKIP
 
     monkeypatch.setattr(futures, "connect", lambda **kw: contextlib.nullcontext(conn))
     assert futures.main(["--check-due"]) == 0

@@ -21,7 +21,8 @@ retired: it takes no entries and its open positions still exit and mark. A pass:
    accrued on an open position is not in the mark; it lands in profit when the position closes.
 Every entry and exit is a `futures` decision. An account whose `watch` row is stopped takes no entries.
 The futures job (lab/jobs.toml) starts with --check-due and its CronJob runs hourly from 05:35 UTC, so a run that
-failed (the database down) is retried the next hour and the day still gets one pass.
+failed (the database down, or any other error) is retried the next hour and the day still gets one pass. Any pass that
+marks today counts, a by-hand one too.
 Paper only: the only exchange client here reads tickers, and nothing in this module can reach an order API.
 """
 
@@ -32,8 +33,7 @@ import tomllib
 from collections import Counter, namedtuple
 from pathlib import Path
 
-from lab.__main__ import SKIP
-from lab.core.consts import CCXT_ID, SOURCE
+from lab.core.consts import CCXT_ID, SKIP, SOURCE
 from lab.core.db import connect
 from lab.core.decisions import check, decide, funnel, quote_checks
 from lab.core.grid import variant_of, variants
