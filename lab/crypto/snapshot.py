@@ -8,6 +8,12 @@ stored yet, by its sha256 (<root>/blobs/<sha>), then a manifest of {"<exchange>/
 change is not uploaded again, and a reader always sees one whole manifest. It keeps the newest SNAPSHOT_KEEP
 manifests and deletes the blobs none of them names.
 
+publish hashes and uploads each file from one open of it. The hourly backfill replaces a file by renaming a new one over
+it (atomic_feather) while the 00:45 publish runs, and an open handle keeps reading the version it opened, so a blob
+always holds the bytes its name hashes. Hashing every file first and opening it again to upload stored a rewritten
+file under its old sha, and every fetch of that manifest failed (2026-12-15, ar-9696). The upload is hashed too: a
+writer that changes a file in place fails the publish and leaves <root>/latest on the last good manifest.
+
 fetch [exchange ...] (in each lab pod, before its job): downloads the latest manifest's files for those exchanges
 (all, with none named) into LAB_RESULTS/data and prints the manifest digest. A named exchange gets only the series of
 its whitelist and informative pairs (backfill.read_pairs): the listings' universe stays on the PVC, where
@@ -32,6 +38,7 @@ import re
 import sys
 import time
 from pathlib import Path
+from typing import BinaryIO
 
 from freqtrade.misc import pair_to_filename
 from pyarrow import fs as pafs
@@ -48,17 +55,25 @@ TRANSIENT = re.compile(r"AWS Error (SERVICE_UNAVAILABLE|SLOW_DOWN|THROTTLING|REQ
                        r"|INTERNAL_FAILURE)|HTTP status (5\d\d|429)")
 
 
-def sha256_file(path: Path) -> str:
+def _sha256(f: BinaryIO) -> str:
     h = hashlib.sha256()
-    with path.open("rb") as f:
-        while b := f.read(CHUNK):
-            h.update(b)
+    while b := f.read(CHUNK):
+        h.update(b)
     return h.hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    with path.open("rb") as f:
+        return _sha256(f)
+
+
+def candle_files(data: Path) -> list[Path]:
+    return [p for p in sorted(data.glob("*/*.feather")) if p.is_file()]
 
 
 def local_manifest(data: Path) -> dict[str, str]:
     """{"<exchange>/<file>": sha256} for every candle file under data."""
-    return {f"{p.parent.name}/{p.name}": sha256_file(p) for p in sorted(data.glob("*/*.feather")) if p.is_file()}
+    return {f"{p.parent.name}/{p.name}": sha256_file(p) for p in candle_files(data)}
 
 
 def digest(manifest: dict[str, str]) -> str:
@@ -112,24 +127,40 @@ def _download(fs: pafs.FileSystem, path: str, part: Path, sha: str, sleep=time.s
     retrying(path, copy, sleep)
 
 
+def _upload(fs: pafs.FileSystem, src: BinaryIO, path: str, sha: str) -> None:
+    """Copies src from its start to path and checks the bytes sent hash to sha, deleting the blob when they do not."""
+    src.seek(0)
+    h = hashlib.sha256()
+    with fs.open_output_stream(path) as out:
+        while b := src.read(CHUNK):
+            h.update(b)
+            out.write(b)
+    if h.hexdigest() != sha:
+        fs.delete_file(path)
+        raise RuntimeError(f"snapshot: {src.name} changed while it was uploaded, so something writes it in place; "
+                           "not publishing")
+
+
 def publish(fs: pafs.FileSystem, root: str = ROOT, data: Path | None = None, keep: int = KEEP) -> dict:
     data = data or RESULTS / "data"
-    manifest = local_manifest(data)
-    if not manifest:
+    files = candle_files(data)
+    if not files:
         raise SystemExit(f"snapshot: no candle files under {data}; is the PVC mounted? Not publishing.")
     if fs.type_name == "local":  # an object store has no directories to make
         for sub in ("blobs", "manifests"):
             fs.create_dir(f"{root}/{sub}", recursive=True)
     stored = {i.base_name for i in _names(fs, f"{root}/blobs")}
-    uploaded = 0
-    for name, sha in manifest.items():
-        if sha in stored:
-            continue
-        with (data / name).open("rb") as src, fs.open_output_stream(f"{root}/blobs/{sha}") as out:
-            while b := src.read(CHUNK):
-                out.write(b)
-        stored.add(sha)
-        uploaded += 1
+    manifest: dict[str, str] = {}
+    uploaded = size = 0
+    for p in files:
+        with p.open("rb") as src:  # one open for the hash and the upload: see the module doc
+            sha = _sha256(src)
+            size += src.tell()
+            if sha not in stored:
+                _upload(fs, src, f"{root}/blobs/{sha}", sha)
+                stored.add(sha)
+                uploaded += 1
+        manifest[f"{p.parent.name}/{p.name}"] = sha
     d = digest(manifest)
     _write(fs, f"{root}/manifests/{d}.json", json.dumps(
         {"files": manifest, "published_at": dt.datetime.now(dt.timezone.utc).isoformat()}, sort_keys=True).encode())
@@ -143,8 +174,7 @@ def publish(fs: pafs.FileSystem, root: str = ROOT, data: Path | None = None, kee
     gone = [i for i in _names(fs, f"{root}/blobs") if i.base_name not in live]
     for i in gone:
         fs.delete_file(i.path)
-    return {"digest": d, "files": len(manifest), "uploaded": uploaded, "deleted": len(gone),
-            "bytes": sum((data / n).stat().st_size for n in manifest)}
+    return {"digest": d, "files": len(manifest), "uploaded": uploaded, "deleted": len(gone), "bytes": size}
 
 
 def wanted(name: str, exchanges: list[str], stems: dict[str, set[str]]) -> bool:

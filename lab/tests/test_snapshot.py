@@ -146,3 +146,53 @@ def test_a_connection_reset_and_a_short_copy_are_retried(store, tmp_path):
     snapshot.fetch(Flaky(fs, fails=0), [], root, dst, sleep=waits.append)
     assert len(waits) == 2
     assert (dst / "okx/A-5m.feather").read_bytes() == b"1" * 64
+
+
+class Writing:
+    """A store that runs `on_upload` the first time a blob upload opens, as the hourly backfill rewrites candles while
+    the 00:45 publish runs."""
+
+    def __init__(self, fs, on_upload):
+        self.fs, self.on_upload, self.fired = fs, on_upload, False
+
+    def open_output_stream(self, path):
+        if "/blobs/" in path and not self.fired:
+            self.fired = True
+            self.on_upload()
+        return self.fs.open_output_stream(path)
+
+    def __getattr__(self, name):
+        return getattr(self.fs, name)
+
+
+def every_blob_matches_its_name(fs, root):
+    return all(snapshot._sha256(fs.open_input_stream(i.path)) == i.base_name for i in snapshot._names(fs, f"{root}/blobs"))
+
+
+def test_a_file_the_backfill_replaces_mid_publish_is_stored_under_the_sha_of_the_bytes_sent(store, tmp_path):
+    fs, root = store
+    src, dst = tmp_path / "pvc", tmp_path / "pod"
+    candles(src, {"okx/A-5m.feather": b"a1", "okx/B-5m.feather": b"b1"})
+
+    def backfill():  # atomic_feather: a new file renamed over the old one
+        for name, body in {"okx/A-5m.feather": b"a2", "okx/B-5m.feather": b"b2"}.items():
+            (src / "new.tmp").write_bytes(body)
+            (src / "new.tmp").replace(src / name)
+
+    snapshot.publish(Writing(fs, backfill), root, src)
+    assert every_blob_matches_its_name(fs, root)
+    snapshot.fetch(fs, [], root, dst)
+    assert (dst / "okx/A-5m.feather").read_bytes() == b"a1", "A was open before the rename, so its old version is sent"
+    assert (dst / "okx/B-5m.feather").read_bytes() == b"b2"
+
+
+def test_a_file_changed_in_place_mid_upload_fails_the_publish_and_keeps_the_last_manifest(store, tmp_path):
+    fs, root = store
+    src = tmp_path / "pvc"
+    candles(src, {"okx/A-5m.feather": b"a1"})
+    first = snapshot.publish(fs, root, src)
+    candles(src, {"okx/A-5m.feather": b"a2"})
+    with pytest.raises(RuntimeError, match="in place"):
+        snapshot.publish(Writing(fs, lambda: (src / "okx/A-5m.feather").write_bytes(b"a3")), root, src)
+    assert every_blob_matches_its_name(fs, root)
+    assert snapshot._read(fs, f"{root}/latest").decode() == first["digest"]
