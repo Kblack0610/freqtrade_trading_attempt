@@ -2,7 +2,7 @@
 {% block title %}History{% endblock %}
 {% block body %}
 {% from "_head.html" import page_head %}
-{% set act %}<span class="muted">{{ start.isoformat() }} to {{ end.isoformat() }} (UTC)</span>{% if prev_link %} <a href="{{ prev_link }}">Previous period</a>{% endif %}{% if next_link %} <a href="{{ next_link }}">Next period</a>{% endif %}{% endset %}
+{% set act %}<span class="muted">{{ start.isoformat() }} to {{ end.isoformat() }} (UTC)</span>{% if prev_link %} <a class="btn" href="{{ prev_link }}">Previous period</a>{% endif %}{% if next_link %} <a class="btn" href="{{ next_link }}">Next period</a>{% endif %}{% endset %}
 {{ page_head("History", act) }}
 <p class="muted">Every dry run over a range of UTC days, from the same ledger as <a href="/today">Today</a>. Orders and fills count on the day they were sent, P&amp;L, closed and win rate on the day a fill closed, so a fill opened before the range can add P&amp;L and no fill. Markets count once over the range. Weeks start Monday. Best fill is the closed fill with the best return in the bucket. <a href="/calendar">Calendar</a> shows backtested returns, a different fact.</p>
 <nav class="tabs" aria-label="Range presets">{% for label, href in presets %}<a href="{{ href }}">{{ label }}</a>{% endfor %}</nav>
