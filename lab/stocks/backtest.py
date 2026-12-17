@@ -4,7 +4,7 @@ Alpaca closes, window by window, and each (variant, window) is stored as one mar
 
   python -m lab.stocks.backtest     # every variant on the last `[backtest] windows` windows
 
-The rules are lab/stocks/paper.py's: the same Trend and Reversion entry and exit checks, with `sessions_held` for the
+The rules are lab/stocks/paper.py's: the same Trend, Reversion and RelativeStrength entry and exit checks, with `sessions_held` for the
 hold count, so there is no second copy. A decision on session d reads only the closes final at the paper pass's
 time (calls.final: a bar counts settle_hours after its 16:00 ET close) of session d-1, and fills at session d's close,
 the stand-in for the quote the pass trades on. Exits run before entries, an exit sells and an entry buys at that
@@ -71,35 +71,39 @@ class Result:
     open_fills: int
 
 
-def walk(fam, tape: Tape, cfg: dict, cost_bps: float, start: dt.date, end: dt.date) -> Result:
-    """One variant over the sessions start to end (end exclusive), from the paper account's capital."""
+def walk(base, tape: Tape, cfg: dict, cost_bps: float, start: dt.date, end: dt.date) -> Result:
+    """One variant over the sessions start to end (end exclusive), from the paper account's capital. A short pays
+    `[paper] borrow_bps` a year on its entry notional; its min_rate is its worst rate mirrored about the entry
+    (2 * entry - highest close), so lab/metrics.py reads its adverse move as a long's."""
     pc, bars, held, left, trades, orders = cfg["paper"], {}, {}, cfg["paper"]["capital"], [], 0
     for day in (d for d in tape.sessions if start <= d < end):
         at = calls.close_at(day)                       # the fill: this session's close
         decided = at - dt.timedelta(seconds=1)         # the decision: only what was final before the close
         hist = {s: tape.final(s, decided) for s in cfg["universe"] if s in tape.bars}
+        fam = base.bind({s: [c for _, c in b] for s, b in hist.items()})
         for ticker, p in list(held.items()):
-            b = hist.get(ticker, [])
-            p["low"] = min(p["low"], tape.read(ticker, day, at))   # the lowest close the position lived through
-            if any(c["pass"] for c in fam.exit([c for _, c in b], paper.sessions_held(b, p["at"]))):
-                price = tape.read(ticker, day, at)
+            b, short = hist.get(ticker, []), p["side"] == "short"
+            price = tape.read(ticker, day, at)
+            p["worst"] = max(p["worst"], price) if short else min(p["worst"], price)   # the worst close it lived through
+            if any(c["pass"] for c in fam.exit([c for _, c in b], paper.sessions_held(b, p["at"]), ticker, p["side"])):
                 fee = bps_fee(cost_bps, p["shares"] * price)
-                profit = p["shares"] * (price - p["price"]) - p["fee"] - fee
+                profit, _ = paper.closed_profit(pc, p["side"], p["shares"], p["price"], price, p["fee"], fee, p["at"], at)
                 trades.append({"ticker": ticker, "open_date": p["at"], "close_date": at, "open_rate": p["price"],
-                               "close_rate": price, "min_rate": p["low"], "profit_abs": profit,
-                               "profit_ratio": profit / (p["price"] * p["shares"] + p["fee"])})
-                left += p["shares"] * price - fee
+                               "close_rate": price, "min_rate": 2 * p["price"] - p["worst"] if short else p["worst"],
+                               "profit_abs": profit, "profit_ratio": profit / (p["price"] * p["shares"] + p["fee"])})
+                left += p["shares"] * p["price"] + p["fee"] + profit
                 del held[ticker]
         for ticker in cfg["universe"]:
             if ticker in held or ticker not in tape.bars or day not in tape.bars[ticker]:
                 continue
-            if not all(c["pass"] for c in fam.entry([c for _, c in hist[ticker]])):
+            if not all(c["pass"] for c in fam.entry([c for _, c in hist[ticker]], ticker)):
                 continue
             price, stake = tape.read(ticker, day, at), pc["stake"]
             fee = bps_fee(cost_bps, stake)
             if len(held) >= pc["max_open"] or stake + fee > left:
                 continue
-            held[ticker] = {"at": at, "price": price, "shares": stake / price, "fee": fee, "low": price}
+            held[ticker] = {"at": at, "price": price, "shares": stake / price, "fee": fee, "worst": price,
+                            "side": fam.side_of(ticker)}
             left -= stake + fee
             orders += 1
     cols = ["ticker", "open_date", "close_date", "open_rate", "close_rate", "min_rate", "profit_abs", "profit_ratio"]

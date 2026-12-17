@@ -180,20 +180,6 @@ def exit_at(conn, account: str, rule: str, p: dict, q: Quote, inputs: list, chec
     return n * p["price"] + profit + p["fee"]
 
 
-def missed(conn, account: str, rule: str, market_id: str, inputs: list, checks: list, pc: dict, now: dt.datetime,
-           counts, near: int) -> tuple[bool, int]:
-    """Whether an entry failed a check: counts its first failure, and stores a near miss when it failed only one, up to
-    `near_misses` a pass. Returns (failed, near misses so far)."""
-    failed = [c["name"] for c in checks if not c["pass"]]
-    if not failed:
-        return False, near
-    counts[(account, failed[0])] += 1
-    if len(failed) == 1 and near < pc["near_misses"]:
-        decide(conn, LEAGUE, account, VENUE, market_id, now, "near_miss", rule, inputs, checks)
-        near += 1
-    return True, near
-
-
 def enter_at(conn, account: str, rule: str, market_id: str, side: str, q: Quote, inputs: list, checks: list, pc: dict,
              stake: float, now: dt.datetime, left: float, open_: int, max_open: int, counts, out: dict) -> tuple[int, float]:
     """Open `side` for `stake` of notional at the quote's far side (a long at the ask, a short at the bid) when the
@@ -246,8 +232,9 @@ def trade(conn, account: str, params: dict, cfg: dict, quotes: dict, universe: l
         checks = [check("funding fresh", age_h, pc["max_funding_age_h"], age_h <= pc["max_funding_age_h"]),
                   check("funding beyond threshold", rate, th, abs(rate) >= th)] + quote_checks(q, now, pc)
         inputs = inputs_of(market_id, q, rate, rate_at)
-        failed, near = missed(conn, account, rule, market_id, inputs, checks, pc, now, counts, near)
-        if failed:
+        if (miss := stage.failed_entry(conn, LEAGUE, VENUE, counts, account, market_id, now, rule, inputs, checks, near,
+                                       pc["near_misses"])) is not None:
+            near = miss
             continue
         if open_ >= pc["max_open"]:
             stage.tally(counts, out, account, "max_open", "capped")
@@ -301,8 +288,9 @@ def trade_trend(conn, account: str, params: dict, cfg: dict, quotes: dict, close
         checks = [check("daily close fresh", age_h, pc["max_close_age_h"], fresh),
                   check("forecast has a side", f, "not 0", side_of(f) is not None)] + quote_checks(q, now, pc)
         inputs = trend_inputs(market_id, q, close, f)
-        failed, near = missed(conn, account, rule, market_id, inputs, checks, pc, now, counts, near)
-        if failed:
+        if (miss := stage.failed_entry(conn, LEAGUE, VENUE, counts, account, market_id, now, rule, inputs, checks, near,
+                                       pc["near_misses"])) is not None:
+            near = miss
             continue
         if open_ >= max_open:
             stage.tally(counts, out, account, "max_open", "capped")
