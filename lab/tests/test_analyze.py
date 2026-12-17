@@ -497,7 +497,8 @@ def test_detail_requires_complete_candles_for_one_whitelisted_pair(tmp_path, mon
     gappy.to_feather(data / 'BTC_USD-1m.feather')  # the first sorted pair has a gap; ETH still covers
     assert analyze.detail_coverage('venue', '1m', start, end) is None
     gappy.to_feather(data / 'ETH_USD-1m.feather')
-    assert 'incomplete' in analyze.detail_coverage('venue', '1m', start, end)
+    assert analyze.detail_coverage('venue', '1m', start, end) == \
+        f'incomplete 1m candles for BTC/USD over {start} to {end}', 'names the first sorted pair, run to run the same'
     (data / 'ETH_USD-1m.feather').unlink()
     (data / 'BTC_USD-1m.feather').unlink()
     assert 'missing' in analyze.detail_coverage('venue', '1m', start, end)
