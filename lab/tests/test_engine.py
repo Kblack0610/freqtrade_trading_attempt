@@ -62,7 +62,7 @@ def engine(tmp_path, monkeypatch):
     def run(candles: pd.DataFrame, overlay: dict | None = None, detail: pd.DataFrame | None = None,
             chunk_days: int | None = None) -> dict:
         candles.to_feather(data / "BTC_USD-1h.feather")
-        if detail is not None:  # analyze.detail_coverage wants every whitelist pair's
+        if detail is not None:  # analyze.detail_coverage wants one whitelist pair's
             for pair in analyze.whitelist(EX):
                 detail.to_feather(data / f"{pair.replace('/', '_')}-1m.feather")
         start, end = candles["date"].iloc[0].date(), (candles["date"].iloc[-1] + pd.Timedelta(days=1)).date()
