@@ -661,8 +661,7 @@ def leagues(request: Request):
     events = league_rows.event_rows(accounts, profits, paper_lab.rule_of)
     stocks = league_rows.event_rows(rows(PAPER_ACCOUNTS, ([stocks_lab.VENUE],)), profits,
                                     stocks_lab.rule_of)
-    futures = league_rows.event_rows(rows(PAPER_ACCOUNTS, ([futures_lab.VENUE],)), profits,
-                                     lambda family, params: futures_lab.rule_of(params))
+    futures = league_rows.event_rows(rows(PAPER_ACCOUNTS, ([futures_lab.VENUE],)), profits, futures_lab.rule_of)
     return page(request, "leagues.html", glossary=glossary.load(),
                 tabs=[{"id": "crypto", "title": "Crypto", "rows": crypto, "fills": fills_today("freqtrade"),
                        "about": "Freqtrade spot bots on live prices (lab/crypto/bot.py)."},
@@ -674,8 +673,9 @@ def leagues(request: Request):
                        "about": "One account per family variant on a small ETF universe, filled at Alpaca's latest "
                                 "quote with no order sent (lab/stocks/paper.py)."},
                       {"id": "futures", "title": "Futures", "rows": futures, "fills": fills_today("paper", [futures_lab.VENUE]),
-                       "about": "One account per family variant, long or short on okx and kucoin perpetual swaps at the "
-                                "exchange's public ticker, funding charged while held (lab/futures/paper.py)."}],
+                       "about": "One account per family variant (funding, and trend on the daily swap close), long or short "
+                                "on okx and kucoin perpetual swaps at the exchange's public ticker, funding charged "
+                                "while held (lab/futures/paper.py)."}],
                 hard_stop=core_config.load_config()["book"]["hard_stop"])
 
 
