@@ -277,3 +277,44 @@ def test_stocks_are_a_market_venue_and_history_over_alpaca_data():
 
 def test_a_stock_side_costs_its_basis_points_of_notional():
     assert bps_fee(2, 1000.0) == pytest.approx(0.2) and bps_fee(2) == pytest.approx(0.0002) and bps_fee(0, 50.0) == 0
+
+
+STRENGTH = {"lookback": 2, "k": 1}
+RS = stocks.account_of("strength", stocks.variant_of(STRENGTH))
+
+
+def strength_cfg(**over):
+    c = cfg(**over)
+    c["families"] = {"strength": STRENGTH}
+    c["paper"]["borrow_bps"] = 365.0   # 3.65% a year: 1 bp a day
+    return c
+
+
+def test_relative_strength_goes_long_the_strongest_and_short_the_weakest_once_a_session(conn):
+    # 2-session returns: SPY +2%, GLD 0%, TLT -6%.
+    out = stocks.run_pass(conn, strength_cfg(), Data(at=MONDAY), MONDAY.astimezone(dt.timezone.utc), CCFG)
+    assert out["accounts"][RS]["entries"] == 2
+    rows = conn.execute("SELECT market_id, side, contracts, price, fee FROM paper_orders ORDER BY market_id").fetchall()
+    assert [(m, s) for m, s, *_ in rows] == [("SPY", "long"), ("TLT", "short")]
+    assert rows[1][3] == pytest.approx(93.99) and rows[1][2] == pytest.approx(1000 / 93.99)   # a short sells at the bid
+    again = stocks.run_pass(conn, strength_cfg(), Data(at=LATER), LATER.astimezone(dt.timezone.utc), CCFG)
+    assert again["accounts"][RS]["entries"] == 0 and again["accounts"][RS]["exits"] == 0   # same ranks: no rebalance
+
+
+def test_a_short_exits_at_the_ask_and_pays_its_borrow(conn):
+    stocks.run_pass(conn, strength_cfg(), Data(at=MONDAY), MONDAY.astimezone(dt.timezone.utc), CCFG)
+    later = MONDAY + dt.timedelta(days=10)
+    sessions = SESSIONS + [D(2026, 11, 16), D(2026, 11, 17)]
+    series = {"SPY": [100.0] * 11, "TLT": [100.0] * 9 + [94.0, 120.0], "GLD": [50.0] * 11}
+    data = Data(closes=series, at=later)
+    data.bars = {s: list(zip(sessions, v)) for s, v in series.items()}
+    now = later.astimezone(dt.timezone.utc)
+    stocks.run_pass(conn, strength_cfg(), data, now, CCFG)
+    stocks.run_pass(conn, strength_cfg(), data, now + dt.timedelta(minutes=5), CCFG)   # the flip's entry waits a pass
+    side, payout, profit = conn.execute("SELECT side, payout, profit FROM paper_orders WHERE market_id = 'TLT' "
+                                        "AND settled_at IS NOT NULL").fetchone()
+    shares = 1000 / 93.99
+    borrow = shares * 93.99 * 365 / 1e4 * 10 / 365
+    assert side == "short" and payout == pytest.approx(120.01)
+    assert profit == pytest.approx(shares * (93.99 - 120.01) - 0.2 - shares * 120.01 * 2 / 1e4 - borrow)
+    assert ("TLT", "long") in conn.execute("SELECT market_id, side FROM paper_orders WHERE settled_at IS NULL").fetchall()

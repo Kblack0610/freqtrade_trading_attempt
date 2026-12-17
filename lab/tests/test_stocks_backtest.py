@@ -14,7 +14,7 @@ BPS, SETTLE = 2, 2
 
 
 def cfg(**families):
-    return {"universe": ["SPY"], "paper": {"capital": 10000.0, "stake": 1000.0, "max_open": 8},
+    return {"universe": ["SPY"], "paper": {"capital": 10000.0, "stake": 1000.0, "max_open": 8, "borrow_bps": 50},
             "families": families or {"trend": {"sma": 3}}}
 
 
@@ -131,3 +131,17 @@ def test_a_fitted_row_stores_the_picks_result_on_its_window_and_adds_no_trial(co
     assert len(fitted) == 1 and fitted[0][1] == {"sma": 3} and fitted[0][2:] == picked[0][2:]
     assert conn.execute("SELECT count(*) FROM trials WHERE exchange = 'alpaca' AND variant LIKE %s",
                         (backtest.FITTED + "%",)).fetchone()[0] == 0
+
+
+def test_a_relative_strength_walk_shorts_the_weakest_and_pays_borrow():
+    days = [D(2026, 11, d) for d in (2, 3, 4, 5, 6, 9, 10)]
+    closes = {"UP": list(zip(days, [10.0, 11, 12, 13, 14, 5, 5])), "DOWN": list(zip(days, [20.0, 19, 18, 17, 16, 30, 30]))}
+    c = {"universe": ["UP", "DOWN"], "paper": {"capital": 10000.0, "stake": 1000.0, "max_open": 8, "borrow_bps": 3650}}
+    res = backtest.walk(paper.RelativeStrength({"lookback": 2, "k": 1}), backtest.Tape(closes, SETTLE), c, 0, days[0],
+                        days[-1] + dt.timedelta(days=1))
+    short = res.trades[res.trades["ticker"] == "DOWN"].iloc[0]
+    assert short["open_rate"] == 17.0 and short["close_rate"] == 30.0
+    held_days = (short["close_date"] - short["open_date"]).total_seconds() / 86400   # 36.5% a year: 0.1% a day
+    shares = 1000 / 17
+    assert short["profit_abs"] == pytest.approx(shares * (17 - 30) - 1000 * 0.001 * held_days)
+    assert short["min_rate"] == pytest.approx(2 * 17 - 30)
