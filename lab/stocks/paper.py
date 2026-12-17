@@ -103,6 +103,15 @@ def borrow_fee(bps: float, notional: float, since: dt.datetime, now: dt.datetime
     return notional * bps / 1e4 * max((now - since).total_seconds(), 0) / (365 * 86400)
 
 
+def closed_profit(pc: dict, side: str, shares: float, entry: float, price: float, entry_fee: float, fee: float,
+                  since: dt.datetime, now: dt.datetime) -> tuple[float, float]:
+    """(profit net of both fees and the borrow, the borrow) of a position closed at `price`; the one rule the paper
+    pass and the backtest share."""
+    short = side == "short"
+    borrow = borrow_fee(pc["borrow_bps"], shares * entry, since, now) if short else 0.0
+    return shares * (entry - price if short else price - entry) - entry_fee - fee - borrow, borrow
+
+
 def sma(closes: list[float], n: int) -> float | None:
     return sum(closes[-n:]) / n if n > 0 and len(closes) >= n else None
 
@@ -261,8 +270,7 @@ def trade(conn, account: str, fam, cfg: dict, bars: dict, quotes: dict, capital:
             continue
         price, shares = (q.ask if short else q.bid), p["contracts"]
         fee = bps_fee(bps, shares * price)
-        borrow = borrow_fee(pc["borrow_bps"], shares * p["price"], p["sent_at"], now) if short else 0.0
-        profit = shares * (p["price"] - price if short else price - p["price"]) - p["fee"] - fee - borrow
+        profit, borrow = closed_profit(pc, p["side"], shares, p["price"], price, p["fee"], fee, p["sent_at"], now)
         reason = next(c["name"] for c in want if c["pass"])
         stage.close(conn, [(now, price, fee, profit, reason, p["id"])])
         decide(conn, LEAGUE, account, VENUE, ticker, now, "exit", rule, read_inputs(ticker, b, q), want + qc,

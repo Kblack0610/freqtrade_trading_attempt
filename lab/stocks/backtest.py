@@ -87,8 +87,7 @@ def walk(base, tape: Tape, cfg: dict, cost_bps: float, start: dt.date, end: dt.d
             p["worst"] = max(p["worst"], price) if short else min(p["worst"], price)   # the worst close it lived through
             if any(c["pass"] for c in fam.exit([c for _, c in b], paper.sessions_held(b, p["at"]), ticker, p["side"])):
                 fee = bps_fee(cost_bps, p["shares"] * price)
-                borrow = paper.borrow_fee(pc["borrow_bps"], p["shares"] * p["price"], p["at"], at) if short else 0.0
-                profit = p["shares"] * (p["price"] - price if short else price - p["price"]) - p["fee"] - fee - borrow
+                profit, _ = paper.closed_profit(pc, p["side"], p["shares"], p["price"], price, p["fee"], fee, p["at"], at)
                 trades.append({"ticker": ticker, "open_date": p["at"], "close_date": at, "open_rate": p["price"],
                                "close_rate": price, "min_rate": 2 * p["price"] - p["worst"] if short else p["worst"],
                                "profit_abs": profit, "profit_ratio": profit / (p["price"] * p["shares"] + p["fee"])})
