@@ -1275,3 +1275,37 @@ def test_calendar_on_an_empty_database_says_why(conn, signed_in):
 @pytest.mark.parametrize("path", ["/cohorts", "/suggestions", "/coverage", "/race"])
 def test_the_retired_promotion_pages_are_gone(conn, signed_in, path):
     assert signed_in[1].get(path).status_code == 404
+
+
+def test_leagues_contest_ranks_accounts_with_long_short_split_equal_to_history(conn, signed_in):
+    """The contest table is the ledger's per-account rollup: its P&L is /history by account, long plus short is it."""
+    from psycopg.rows import dict_row
+
+    from web import history
+
+    utc = dt.timezone.utc
+    day = dt.datetime(2026, 1, 5, tzinfo=utc)
+    conn.execute("INSERT INTO paper_accounts (account, family, venue, variant, params, capital, started_at) VALUES "
+                 "('futures-trend-aaaa1111', 'trend', 'futures', 'aaaa1111', '{}', 1000, now()), "
+                 "('paper-longshot-bbbb2222', 'longshot', 'kalshi', 'bbbb2222', '{}', 1000, now())")
+    for account, market, side, profit in (("futures-trend-aaaa1111", "BTC", "long", 5.0), ("futures-trend-aaaa1111", "ETH", "short", -2.0),
+                                          ("futures-trend-aaaa1111", "SOL", "short", 1.5), ("paper-longshot-bbbb2222", "M0", "no", 9.0)):
+        at = day + dt.timedelta(hours=1)
+        conn.execute("INSERT INTO paper_orders (account, market_id, side, stake, sent_at, quoted_at, contracts, price, fee, "
+                     "settled_at, payout, profit) VALUES (%s, %s, %s, 10, %s, %s, 10, 0.9, 0, %s, 1, %s)",
+                     (account, market, side, at, at, at + dt.timedelta(hours=1), profit))
+
+    def query(sql, params=()):
+        return conn.cursor(row_factory=dict_row).execute(sql, params).fetchall()
+
+    by_account = {r["account"]: r for r in history.rollup(query, day, day + dt.timedelta(days=1), ("account",))["rows"]}
+    fut = by_account["futures-trend-aaaa1111"]
+    assert (fut["long_fills"], fut["short_fills"], fut["pnl"]) == (1, 2, 4.5) and fut["long_pnl"] + fut["short_pnl"] == fut["pnl"]
+    ev = by_account["paper-longshot-bbbb2222"]
+    assert ev["pnl"] == 9.0 and ev["long_pnl"] is None and ev["short_pnl"] is None
+    _, client = signed_in
+    page = client.get("/leagues?day=2026-01-05").text
+    contest = page[page.index('id="contest"'):page.index('id="crypto"')]
+    assert contest.index("paper-longshot-bbbb2222") < contest.index("futures-trend-aaaa1111")  # 9.00 ranks above 4.50
+    assert "4.50" in contest and "Futures" in contest and "Event contracts" in contest
+    assert client.get("/leagues?day=nope").status_code == 404

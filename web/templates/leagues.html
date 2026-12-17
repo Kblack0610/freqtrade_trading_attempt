@@ -4,7 +4,25 @@
 {% from "_head.html" import page_head %}
 {{ page_head("Leagues") }}
 <p class="muted">Drawdown alert: {{ hard_stop | pct(0) }} of capital below an account's peak.</p>
-<p>{% for t in tabs %}<a href="#{{ t.id }}">{{ t.title }}</a>{% if not loop.last %} - {% endif %}{% endfor %}</p>
+<p><a href="#contest">Daily contest</a> - {% for t in tabs %}<a href="#{{ t.id }}">{{ t.title }}</a>{% if not loop.last %} - {% endif %}{% endfor %}</p>
+<h2 class="sec" id="contest">Daily contest</h2>
+<p class="muted">Every account ranked by P&amp;L closed on {{ day.isoformat() }} (UTC). <a href="/leagues?day={{ prev.isoformat() }}">Previous day</a>{% if next %} <a href="/leagues?day={{ next.isoformat() }}">Next day</a>{% endif %} <a href="/history?from={{ day.isoformat() }}&amp;to={{ day.isoformat() }}&amp;by=account">History by account</a>. Event contracts have no long or short.</p>
+{% if contest %}
+<div class="scroll">
+<table>
+  <thead><tr><th class="n">Rank</th><th>Account</th><th>League</th><th class="n">Day P&amp;L</th><th class="n">Long fills</th><th class="n">Short fills</th><th class="n">Long P&amp;L</th><th class="n">Short P&amp;L</th></tr></thead>
+  <tbody>
+  {% for r in contest %}
+  <tr><td class="n">{{ loop.index }}</td><td>{{ r.account }}</td><td>{{ r.league }}</td>
+    <td class="n {{ r.pnl | tone }}">{{ r.pnl | num(2) if r.pnl is not none else "-" }}</td>
+    <td class="n">{{ r.long_fills }}</td><td class="n">{{ r.short_fills }}</td>
+    <td class="n {{ r.long_pnl | tone }}">{{ r.long_pnl | num(2) if r.long_pnl is not none else "-" }}</td>
+    <td class="n {{ r.short_pnl | tone }}">{{ r.short_pnl | num(2) if r.short_pnl is not none else "-" }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}<p class="muted">No account opened or closed a fill on this day.</p>{% endif %}
 {% for t in tabs %}
 <h2 class="sec" id="{{ t.id }}">{{ t.title }}</h2>
 <p class="muted">{{ t.about }}</p>
