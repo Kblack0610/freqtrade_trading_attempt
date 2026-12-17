@@ -31,6 +31,7 @@ The pass reads its quotes through AlpacaStocks, stocks as a lab/market.py Venue 
 """
 
 import argparse
+import copy
 import datetime as dt
 import sys
 import tomllib
@@ -97,6 +98,20 @@ def account_of(family: str, variant: str) -> str:
     return f"stock-{family}-{variant[:8]}"
 
 
+def borrow_fee(bps: float, notional: float, since: dt.datetime, now: dt.datetime) -> float:
+    """What a short pays to borrow `notional` of stock from `since` to `now`: `[paper] borrow_bps` a year, by the day held."""
+    return notional * bps / 1e4 * max((now - since).total_seconds(), 0) / (365 * 86400)
+
+
+def closed_profit(pc: dict, side: str, shares: float, entry: float, price: float, entry_fee: float, fee: float,
+                  since: dt.datetime, now: dt.datetime) -> tuple[float, float]:
+    """(profit net of both fees and the borrow, the borrow) of a position closed at `price`; the one rule the paper
+    pass and the backtest share."""
+    short = side == "short"
+    borrow = borrow_fee(pc["borrow_bps"], shares * entry, since, now) if short else 0.0
+    return shares * (entry - price if short else price - entry) - entry_fee - fee - borrow, borrow
+
+
 def sma(closes: list[float], n: int) -> float | None:
     return sum(closes[-n:]) / n if n > 0 and len(closes) >= n else None
 
@@ -104,6 +119,8 @@ def sma(closes: list[float], n: int) -> float | None:
 class Trend:
     """Hold while the last close is above its `sma`-session average; sell when it closes below."""
     name = "trend"
+    bind = lambda self, hist: self
+    side_of = lambda self, ticker: "long"
 
     def __init__(self, params: dict):
         self.n = int(params["sma"])
@@ -111,13 +128,13 @@ class Trend:
     def rule(self) -> str:
         return f"trend: hold a ticker while its daily close is above its {self.n}-session average"
 
-    def entry(self, closes: list[float]) -> list[dict]:
+    def entry(self, closes: list[float], ticker: str = "") -> list[dict]:
         avg = sma(closes, self.n)
         return [check("history", len(closes), self.n, avg is not None),
                 check("close above average", closes[-1] if closes else None, avg,
                       avg is not None and closes[-1] > avg)]
 
-    def exit(self, closes: list[float], held: int) -> list[dict]:
+    def exit(self, closes: list[float], held: int, ticker: str = "", side: str = "long") -> list[dict]:
         avg = sma(closes, self.n)
         return [check("close below average", closes[-1] if closes else None, avg,
                       avg is not None and closes[-1] < avg)]
@@ -127,6 +144,8 @@ class Reversion:
     """Buy after the last `lookback` sessions fell at least `drop`; sell once the close is back above its
     `exit_sma`-session average or after `max_days` sessions held."""
     name = "reversion"
+    bind = lambda self, hist: self
+    side_of = lambda self, ticker: "long"
 
     def __init__(self, params: dict):
         self.lookback, self.drop = int(params["lookback"]), float(params["drop"])
@@ -136,20 +155,61 @@ class Reversion:
         return (f"reversion: buy after a {self.lookback}-session fall of {self.drop:.0%} or more, sell above the "
                 f"{self.exit_n}-session average or after {self.max_days} sessions")
 
-    def entry(self, closes: list[float]) -> list[dict]:
+    def entry(self, closes: list[float], ticker: str = "") -> list[dict]:
         need = max(self.lookback + 1, self.exit_n)
         ret = closes[-1] / closes[-1 - self.lookback] - 1 if len(closes) >= need else None
         return [check("history", len(closes), need, ret is not None),
                 check(f"{self.lookback}-session return", ret, -self.drop, ret is not None and ret <= -self.drop)]
 
-    def exit(self, closes: list[float], held: int) -> list[dict]:
+    def exit(self, closes: list[float], held: int, ticker: str = "", side: str = "long") -> list[dict]:
         avg = sma(closes, self.exit_n)
         return [check("close above average", closes[-1] if closes else None, avg,
                       avg is not None and closes[-1] > avg),
                 check("sessions held", held, self.max_days, held >= self.max_days)]
 
 
-FAMILIES = {"trend": Trend, "reversion": Reversion}
+class RelativeStrength:
+    """Long/short relative strength: rank the universe by its `lookback`-session return, hold long the `k` strongest and
+    short the `k` weakest, each a stake. The ranks move only when a session's close turns final, so a pass rebalances
+    at most once per session: a position exits when its ticker leaves its side of the book, and the book fills again on
+    the same ranks. bind() ranks one pass's closes; entry and exit then read that book."""
+    name = "strength"
+    book: dict[str, str] = {}
+    rets: dict[str, float] = {}
+    cuts: tuple = (None, None)
+
+    def __init__(self, params: dict):
+        self.lookback, self.k = int(params["lookback"]), int(params["k"])
+
+    def rule(self) -> str:
+        return (f"strength: rank by {self.lookback}-session return, long the {self.k} strongest, short the {self.k} "
+                f"weakest, rebalanced once a session")
+
+    def bind(self, hist: dict[str, list[float]]) -> "RelativeStrength":
+        bound = copy.copy(self)
+        ranked = sorted((c[-1] / c[-1 - self.lookback] - 1, t) for t, c in hist.items() if len(c) > self.lookback)
+        bound.rets = {t: r for r, t in ranked}
+        bound.book = {}
+        if len(ranked) >= 2 * self.k:
+            bound.book = {t: "short" for _, t in ranked[:self.k]} | {t: "long" for _, t in ranked[-self.k:]}
+            bound.cuts = (ranked[self.k - 1][0], ranked[-self.k][0])
+        return bound
+
+    def side_of(self, ticker: str) -> str:
+        return self.book.get(ticker, "long")
+
+    def entry(self, closes: list[float], ticker: str = "") -> list[dict]:
+        return [check("history", len(closes), self.lookback + 1, len(closes) > self.lookback),
+                check("ranked tickers", len(self.rets), 2 * self.k, len(self.rets) >= 2 * self.k),
+                check(f"{self.lookback}-session return in the {self.k} weakest or strongest", self.rets.get(ticker),
+                      list(self.cuts), ticker in self.book)]
+
+    def exit(self, closes: list[float], held: int, ticker: str = "", side: str = "long") -> list[dict]:
+        return [check("left its side of the book", self.book.get(ticker), side,
+                      bool(self.book) and self.book.get(ticker) != side)]
+
+
+FAMILIES = {"trend": Trend, "reversion": Reversion, "strength": RelativeStrength}
 
 
 def rule_of(family: str, params: dict) -> str:
@@ -195,9 +255,12 @@ def trade(conn, account: str, fam, cfg: dict, bars: dict, quotes: dict, capital:
     rule, counts, near = fam.rule(), Counter(), 0
     held, left = stage.open_orders(conn, account), stage.cash(conn, account, capital)
     out = {"exits": 0, "entries": 0, "no_cash": 0, "capped": 0}
+    hist = {t: [c for _, c in bars.get(t, [])] for t in cfg["universe"]}
+    fam = fam.bind(hist)
     for ticker, p in held.items():
         b, q = bars.get(ticker, []), quotes.get(ticker)
-        want = fam.exit([c for _, c in b], sessions_held(b, p["sent_at"]))
+        short = p["side"] == "short"
+        want = fam.exit([c for _, c in b], sessions_held(b, p["sent_at"]), ticker, p["side"])
         qc = quote_checks(q, now, pc)
         if not any(c["pass"] for c in want):
             counts[(account, "held")] += 1
@@ -205,41 +268,39 @@ def trade(conn, account: str, fam, cfg: dict, bars: dict, quotes: dict, capital:
         if failed := [c["name"] for c in qc if not c["pass"]]:
             counts[(account, f"exit waits: {failed[0]}")] += 1
             continue
-        price, shares = q.bid, p["contracts"]
+        price, shares = (q.ask if short else q.bid), p["contracts"]
         fee = bps_fee(bps, shares * price)
-        profit = shares * (price - p["price"]) - p["fee"] - fee
+        profit, borrow = closed_profit(pc, p["side"], shares, p["price"], price, p["fee"], fee, p["sent_at"], now)
         reason = next(c["name"] for c in want if c["pass"])
         stage.close(conn, [(now, price, fee, profit, reason, p["id"])])
         decide(conn, LEAGUE, account, VENUE, ticker, now, "exit", rule, read_inputs(ticker, b, q), want + qc,
-               {"position": p["id"], "shares": shares, "price": price, "cost_bps": bps, "cost": fee,
-                "entry_price": p["price"], "entry_cost": p["fee"], "profit": profit})
+               {"position": p["id"], "side": p["side"], "shares": shares, "price": price, "cost_bps": bps, "cost": fee,
+                "borrow": borrow, "entry_price": p["price"], "entry_cost": p["fee"], "profit": profit})
         stage.tally(counts, out, account, "exited", "exits")
-        left += shares * price - fee
+        left += shares * p["price"] + p["fee"] + profit
     open_ = len(held) - out["exits"]
     for ticker in cfg["universe"] if entries else ():
         if ticker in held:
             continue
         b, q = bars.get(ticker, []), quotes.get(ticker)
-        checks = fam.entry([c for _, c in b]) + quote_checks(q, now, pc)
-        failed = [c["name"] for c in checks if not c["pass"]]
-        if failed:
-            counts[(account, failed[0])] += 1
-            if len(failed) == 1 and near < pc["near_misses"]:
-                decide(conn, LEAGUE, account, VENUE, ticker, now, "near_miss", rule, read_inputs(ticker, b, q), checks)
-                near += 1
+        checks = fam.entry([c for _, c in b], ticker) + quote_checks(q, now, pc)
+        if (miss := stage.failed_entry(conn, LEAGUE, VENUE, counts, account, ticker, now, rule, read_inputs(ticker, b, q),
+                                       checks, near, pc["near_misses"])) is not None:
+            near = miss
             continue
         if open_ >= pc["max_open"]:
             stage.tally(counts, out, account, "max_open", "capped")
             continue
-        price, stake = q.ask, pc["stake"]
+        side = fam.side_of(ticker)
+        price, stake = (q.bid if side == "short" else q.ask), pc["stake"]
         fee = bps_fee(bps, stake)
         if stake + fee > left:
             stage.tally(counts, out, account, "no_cash", "no_cash")
             continue
         shares = stake / price
-        pid = stage.enter(conn, account, ticker, "long", stake, None, now, q.ts, q.bid, q.ask, shares, price, fee)
+        pid = stage.enter(conn, account, ticker, side, stake, None, now, q.ts, q.bid, q.ask, shares, price, fee)
         decide(conn, LEAGUE, account, VENUE, ticker, now, "enter", rule, read_inputs(ticker, b, q), checks,
-               {"stake": stake, "price": price, "shares": shares,
+               {"side": side, "stake": stake, "price": price, "shares": shares,
                 **stage.sizing(bps, fee, left, open_, pc["max_open"])}, (SOURCE, pid))
         open_, left = stage.entered(counts, out, account, open_, left, stake + fee)
     funnel(conn, LEAGUE, VENUE, now, counts)
@@ -258,8 +319,9 @@ class Stocks:
         limit = dt.timedelta(minutes=cfg["paper"]["max_quote_age_min"])
         self.is_open = any(now - q.ts <= limit for q in quotes.values())
         marks = {s: v[-1][1] for s, v in bars.items() if v}
-        self.marks = marks | {s: q.bid for s, q in quotes.items()
-                              if all(c["pass"] for c in quote_checks(q, now, cfg["paper"]))}
+        fresh = {s: q for s, q in quotes.items() if all(c["pass"] for c in quote_checks(q, now, cfg["paper"]))}
+        self.marks = marks | {s: q.bid for s, q in fresh.items()}
+        self.covers = marks | {s: q.ask for s, q in fresh.items()}   # a short is bought back at the ask
 
     def accounts(self, conn):
         return league_of(self.cfg)
@@ -278,11 +340,11 @@ class Stocks:
                      self.ccfg["cost_bps"], now, entries)
 
     def prices(self, conn, ctx, held):
-        """A position marks at the bid of a fresh valid quote, else the last final close, else its cost; with the
+        """A long marks at the bid of a fresh valid quote and a short at the ask, else the last final close, else its cost; with the
         provider down, None: each account keeps its stored mark."""
         if self.down:
             return None
-        return {(m, s): self.marks[m] for m, s in held if m in self.marks}
+        return {(m, s): (self.covers if s == "short" else self.marks)[m] for m, s in held if m in self.marks}
 
     def after(self, conn, ctx, now):
         return {}

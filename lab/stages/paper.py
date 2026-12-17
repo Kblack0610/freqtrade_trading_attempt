@@ -23,7 +23,7 @@ from typing import Any, Protocol
 
 from psycopg.types.json import Jsonb
 
-from lab.core.decisions import funnel, prune
+from lab.core.decisions import decide, funnel, prune
 from lab.core.grid import variant_of
 
 
@@ -107,6 +107,20 @@ def tally(counts, out: dict, account: str, step: str, key: str) -> None:
     """Count one funnel step of `account` and the pass total `key` it adds to."""
     counts[(account, step)] += 1
     out[key] += 1
+
+
+def failed_entry(conn, league: str, venue: str, counts, account: str, instrument: str, now: dt.datetime, rule: str,
+                 inputs: list, checks: list[dict], near: int, cap: int) -> int | None:
+    """An entry's checks: None when all pass, else the funnel counts its first failure and, when it is the only one and the
+    pass has kept fewer than `cap` near-misses, stores a near_miss decision; returns the pass's near-miss count."""
+    failed = [c["name"] for c in checks if not c["pass"]]
+    if not failed:
+        return None
+    counts[(account, failed[0])] += 1
+    if len(failed) == 1 and near < cap:
+        decide(conn, league, account, venue, instrument, now, "near_miss", rule, inputs, checks)
+        near += 1
+    return near
 
 
 def entered(counts, out: dict, account: str, open_: int, cash: float, cost: float) -> tuple[int, float]:
