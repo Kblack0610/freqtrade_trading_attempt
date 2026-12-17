@@ -284,12 +284,9 @@ def trade(conn, account: str, fam, cfg: dict, bars: dict, quotes: dict, capital:
             continue
         b, q = bars.get(ticker, []), quotes.get(ticker)
         checks = fam.entry([c for _, c in b], ticker) + quote_checks(q, now, pc)
-        failed = [c["name"] for c in checks if not c["pass"]]
-        if failed:
-            counts[(account, failed[0])] += 1
-            if len(failed) == 1 and near < pc["near_misses"]:
-                decide(conn, LEAGUE, account, VENUE, ticker, now, "near_miss", rule, read_inputs(ticker, b, q), checks)
-                near += 1
+        if (miss := stage.failed_entry(conn, LEAGUE, VENUE, counts, account, ticker, now, rule, read_inputs(ticker, b, q),
+                                       checks, near, pc["near_misses"])) is not None:
+            near = miss
             continue
         if open_ >= pc["max_open"]:
             stage.tally(counts, out, account, "max_open", "capped")

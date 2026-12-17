@@ -146,13 +146,9 @@ def trade(conn, account: str, params: dict, cfg: dict, quotes: dict, universe: l
         th = params["threshold"]
         checks = [check("funding fresh", age_h, pc["max_funding_age_h"], age_h <= pc["max_funding_age_h"]),
                   check("funding beyond threshold", rate, th, abs(rate) >= th)] + quote_checks(q, now, pc)
-        failed = [c["name"] for c in checks if not c["pass"]]
-        if failed:
-            counts[(account, failed[0])] += 1
-            if len(failed) == 1 and near < pc["near_misses"]:
-                decide(conn, LEAGUE, account, VENUE, market_id, now, "near_miss", rule,
-                       inputs_of(market_id, q, rate, rate_at), checks)
-                near += 1
+        if (miss := stage.failed_entry(conn, LEAGUE, VENUE, counts, account, market_id, now, rule,
+                                       inputs_of(market_id, q, rate, rate_at), checks, near, pc["near_misses"])) is not None:
+            near = miss
             continue
         if open_ >= pc["max_open"]:
             stage.tally(counts, out, account, "max_open", "capped")
