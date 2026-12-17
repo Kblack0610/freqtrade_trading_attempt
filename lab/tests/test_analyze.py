@@ -482,7 +482,7 @@ def test_each_chunk_result_is_freed_once_stored(lab, monkeypatch):
     assert len(refs) > 10 and max(alive) == 0, alive
 
 
-def test_detail_requires_complete_candles_for_every_whitelisted_pair(tmp_path, monkeypatch):
+def test_detail_requires_complete_candles_for_one_whitelisted_pair(tmp_path, monkeypatch):
     from freqtrade.misc import pair_to_filename
     monkeypatch.setattr(analyze, 'RESULTS', tmp_path)
     monkeypatch.setattr(analyze, 'whitelist', lambda ex: {'BTC/USD', 'ETH/USD'})
@@ -493,9 +493,13 @@ def test_detail_requires_complete_candles_for_every_whitelisted_pair(tmp_path, m
     for pair in ('BTC/USD', 'ETH/USD'):
         pd.DataFrame({'date': dates}).to_feather(data / f'{pair_to_filename(pair)}-1m.feather')
     assert analyze.detail_coverage('venue', '1m', start, end) is None
-    pd.DataFrame({'date': dates.delete(500)}).to_feather(data / 'ETH_USD-1m.feather')
+    gappy = pd.DataFrame({'date': dates.delete(500)})
+    gappy.to_feather(data / 'BTC_USD-1m.feather')  # the first sorted pair has a gap; ETH still covers
+    assert analyze.detail_coverage('venue', '1m', start, end) is None
+    gappy.to_feather(data / 'ETH_USD-1m.feather')
     assert 'incomplete' in analyze.detail_coverage('venue', '1m', start, end)
     (data / 'ETH_USD-1m.feather').unlink()
+    (data / 'BTC_USD-1m.feather').unlink()
     assert 'missing' in analyze.detail_coverage('venue', '1m', start, end)
 
 
