@@ -268,12 +268,16 @@ def test_decision_metrics(conn):
     conn.execute("INSERT INTO decision_funnel (league, account, venue, pass_at, reason, n) VALUES "
                  "('event_contracts', 'paper-a', 'kalshi', %s, 'spread', 9), "
                  "('event_contracts', 'paper-a', 'kalshi', %s, 'spread', 4), "
-                 "('event_contracts', 'paper-a', 'kalshi', %s, 'ordered', 2)", (now - dt.timedelta(minutes=5), now, now))
+                 "('event_contracts', 'paper-a', 'kalshi', %s, 'ordered', 2), "
+                 "('event_contracts', 'paper-b', 'kalshi', %s, 'spread', 7)",
+                 (now - dt.timedelta(minutes=5), now, now, now - dt.timedelta(minutes=5)))
     m = scrape(TraderCollector(db.connect))
     assert m['trader_decisions_total{account="paper-a",action="enter",league="event_contracts"}'] == 1
     assert m['trader_decisions_total{account="paper-a",action="near_miss",league="event_contracts"}'] == 1
     assert m['trader_decision_funnel{account="paper-a",check="spread",league="event_contracts"}'] == 4
     assert m['trader_decision_funnel{account="paper-a",check="ordered",league="event_contracts"}'] == 2
+    # a second account's newest pass is found too, not only the first key
+    assert m['trader_decision_funnel{account="paper-b",check="spread",league="event_contracts"}'] == 7
     # B has no decision; OLD was sent before the first traced entry, so it is not counted
     assert m['trader_fills_untraced{league="event_contracts"}'] == 1
     assert m['trader_fills_untraced{league="stocks"}'] == 0

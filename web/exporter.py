@@ -65,9 +65,20 @@ PAPER = ("SELECT account, capital, equity, open_positions, marked_at FROM paper_
 # The decision record (lab/core/decisions.py, migration 055): decisions per action, each account's newest pass
 # through the funnel, and the paper fills since a league's first traced entry that have no decision.
 DECISIONS = "SELECT league, account, action, count(*) AS n FROM decisions GROUP BY 1, 2, 3"
+# A GROUP BY over decision_funnel seq-scans its 1M+ rows each scrape (tr-636); the recursive CTE skip-scans the few
+# (league, account) keys on the primary key instead, then reads each key's newest pass from the same index.
 FUNNEL = """
-SELECT f.league, f.account, f.reason, f.n FROM decision_funnel f
-JOIN (SELECT league, account, max(pass_at) AS pass_at FROM decision_funnel GROUP BY 1, 2) l USING (league, account, pass_at)
+WITH RECURSIVE k AS (
+    (SELECT league, account FROM decision_funnel ORDER BY league, account LIMIT 1)
+    UNION ALL
+    SELECT n.league, n.account FROM k CROSS JOIN LATERAL (
+        SELECT league, account FROM decision_funnel WHERE (league, account) > (k.league, k.account)
+        ORDER BY league, account LIMIT 1) n
+)
+SELECT f.league, f.account, f.reason, f.n FROM k
+CROSS JOIN LATERAL (SELECT max(pass_at) AS pass_at FROM decision_funnel
+                    WHERE league = k.league AND account = k.account) l
+JOIN decision_funnel f ON f.league = k.league AND f.account = k.account AND f.pass_at = l.pass_at
 """
 UNTRACED = """
 SELECT 'event_contracts' AS league, count(*) AS n FROM paper_orders o JOIN paper_accounts a USING (account)
