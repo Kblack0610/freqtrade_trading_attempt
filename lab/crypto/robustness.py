@@ -13,9 +13,10 @@ import pandas as pd
 
 
 # The replay version every stored fold cache key and robustness result carries. It was this file's sha256 until
-# tr-412, so stored folds kept their keys; tr-413 changed it for the detail replay in pieces. Change it when an edit changes any scenario's result; a refactor or the
+# tr-412, so stored folds kept their keys; tr-413 changed it for the detail replay in pieces, tr-646 for the detail
+# coverage rule (analyze.detail_coverage). Change it when an edit changes any scenario's result; a refactor or the
 # kinds filter does not. test_robustness pins the scenario code, so an edit there has to decide.
-IMPLEMENTATION = "tr-413 detail pieces"
+IMPLEMENTATION = "tr-646 detail coverage"
 
 
 def settings(cfg: dict) -> dict:

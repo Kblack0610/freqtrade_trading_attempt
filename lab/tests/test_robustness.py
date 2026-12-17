@@ -7,7 +7,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from lab.crypto import robustness
+from lab.crypto import analyze, robustness
 
 CFG = {"entry_delay_candles": 1, "parameter_nudge_fraction": 0.1, "detail_timeframe": "1m", "detail_chunk_days": 7}
 START, END = dt.date(2026, 10, 1), dt.date(2026, 11, 1)
@@ -126,16 +126,17 @@ def test_settings_track_algorithm_and_configuration():
     assert original == robustness.settings({**CFG, "replay_after": ["bias"]}), "only the scenario settings count"
 
 
-SCENARIO_CODE = "81bbf72aca0c4903a3fd3f16046931b213b01049057de797bc141689b069036b"
+SCENARIO_CODE = "5b5338e351b1f6899825e0350e1704bf1ecf7315789ef9e4a7dbef6182bce485"
 
 
 def test_the_implementation_version_pins_the_scenario_code():
     """IMPLEMENTATION is in every fold's cache key, so it is a version, not a file digest. An edit to the code that
     makes the scenarios has to decide: a changed result changes IMPLEMENTATION (every fold reruns once), and either
-    way SCENARIO_CODE becomes the new digest."""
+    way SCENARIO_CODE becomes the new digest. analyze.detail_coverage decides whether the detail scenario replays at
+    all: tr-646 changed it unpinned and the nightly reproduce flagged a stale fold (ar-10091)."""
     code = "".join(inspect.getsource(f) for f in (robustness.kind, robustness.plan, robustness.pieces, robustness.join,
                                                   robustness.detail_backtest, robustness._source,
-                                                  robustness._wrapper, robustness.run))
+                                                  robustness._wrapper, robustness.run, analyze.detail_coverage))
     assert hashlib.sha256(code.encode()).hexdigest() == SCENARIO_CODE
 
 

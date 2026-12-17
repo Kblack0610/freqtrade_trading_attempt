@@ -291,7 +291,7 @@ def detail_coverage(exchange: str, timeframe: str, start: dt.date, end: dt.date)
         dates = pd.DatetimeIndex(pd.to_datetime(pd.read_feather(path, columns=["date"])["date"], utc=True))
         if expected.isin(dates).all():
             return None
-        first = f"incomplete {timeframe} candles for {pair} over {start} to {end}"
+        first = first or f"incomplete {timeframe} candles for {pair} over {start} to {end}"
     return first or f"missing {timeframe} candles"
 
 
