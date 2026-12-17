@@ -2,6 +2,8 @@
 
 Research only, from `lab/futures/research/bust.py`, first run on 2026-11-05 with funding assumed, rerun on 2026-11-07 with measured funding. Nothing here trades, and `BustShort`, `DonchianLongShort` and `CarverLongShort` stay out of `user_data/strategies`, so no job or bot finds them. Every basket counts in the trial register (migrations 017, 032 and 060). Carver's long-short trend, AFTS 6 and 8 (`CarverLongShort64` and `CarverLongShort16`), was added on 2026-11-17.
 
+Since 2026-12-17 the same idea is contested daily on paper: the futures league's `trend` family (`lab/futures/futures.toml` `[families.trend]`, accounts `futures-trend-*` on `/leagues#futures`) holds every okx and kucoin swap long above a zero breakout or EWMAC forecast and short below, with funding charged. Nothing there reaches an order API.
+
 ## Result
 
 A rule that shorts trend breaks does not pay. Over the whole history it lost 39% of the wallet on BTC, ETH and SOL, and 26% on five AI tokens. It made money in some falls, but never much: +13% in the 60% BTC fall of 2022. False alarms outside any fall cost 23% and 27%.

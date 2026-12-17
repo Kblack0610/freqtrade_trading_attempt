@@ -9,11 +9,17 @@ market_id is `<exchange>:<swap symbol>`.
 
 Every family variant of lab/futures/futures.toml is one account with `[paper] capital`; a variant no longer in the toml is
 retired: it takes no entries and its open positions still exit and mark. A pass:
-1. Reads the ticker of every swap lab/futures/funding.py has recorded funding for, before the transaction opens.
-2. Exits first: a position held `hold_hours` closes at the opposite side of a fresh, valid, tight quote (a long sells at the
-   bid, a short buys at the ask).
-3. Entries: a swap whose latest recorded funding rate is fresh and at least `threshold` opens a short at the bid; at most
-   minus `threshold`, a long at the ask. `stake` of notional, unlevered; the account's cash must pay it.
+1. Reads the ticker of every swap lab/futures/funding.py has recorded funding for, before the transaction opens, and,
+   when a trend family is configured, the last `trend_days` complete daily candles of each from the same public client.
+2. Exits first, at the opposite side of a fresh, valid, tight quote (a long sells at the bid, a short buys at the ask).
+   funding: a position held `hold_hours`. trend: a position whose forecast no longer has its side's sign, or any position
+   of a retired or stopped account.
+3. Entries, `stake` of notional, unlevered; the account's cash must pay it.
+   funding: a swap whose latest recorded funding rate is fresh and at least `threshold` opens a short at the bid; at most
+   minus `threshold`, a long at the ask.
+   trend: a swap whose fresh daily forecast (lab/forecasts.py: AFTS 21 breakout over `lookback` days, or EWMAC(`fast`))
+   is above 0 opens a long, below 0 a short, the variant's own `stake` each, the strongest first, up to its `max_open`.
+   A swap whose position just closed on a flip opens the other side in the same pass.
 4. Each side pays `taker_bps` on its notional. Every funding settlement in funding_rates between the entry and the exit is
    charged on the entry notional: a long pays the rate, a short receives it. The profit on the order is net of both fees
    and all funding.
@@ -33,6 +39,9 @@ import tomllib
 from collections import Counter, namedtuple
 from pathlib import Path
 
+import pandas as pd
+
+from lab import forecasts
 from lab.core.consts import CCXT_ID, SKIP, SOURCE
 from lab.core.db import connect
 from lab.core.decisions import check, decide, funnel, quote_checks
@@ -43,7 +52,8 @@ from lab.stages import paper as stage
 CONFIG = Path(__file__).resolve().parent / "futures.toml"
 LEAGUE = "futures"   # decisions.league
 VENUE = "futures"    # paper_accounts.venue and decisions.venue
-FAMILIES = ("funding",)
+FAMILIES = ("funding", "trend")
+DAY = dt.timedelta(days=1)
 
 Quote = namedtuple("Quote", "bid ask ts")
 
@@ -60,12 +70,33 @@ class Tickers:
         self.ex = {e: getattr(ccxt, CCXT_ID[e])({"enableRateLimit": True}) for e in exchanges}
 
     def quotes(self, symbols: dict[str, list[str]]) -> dict[tuple[str, str], Quote]:
+        """kucoinfutures' bulk tickers carry no bid, ask or timestamp; its bids-asks call does, so an exchange that has
+        one is read through it."""
         out = {}
         for exchange, names in symbols.items():
-            for s, t in self.ex[exchange].fetch_tickers(names).items():
+            ex = self.ex[exchange]
+            fetch = ex.fetch_bids_asks if ex.has.get("fetchBidsAsks") else ex.fetch_tickers
+            for s, t in fetch(names).items():
                 if t.get("bid") and t.get("ask") and t.get("timestamp"):
                     out[(exchange, s)] = Quote(t["bid"], t["ask"],
                                                dt.datetime.fromtimestamp(t["timestamp"] / 1000, dt.timezone.utc))
+        return out
+
+    def closes(self, symbols: dict[str, list[str]], days: int, now: dt.datetime) -> dict[tuple[str, str], pd.Series]:
+        """{(exchange, swap symbol): the daily closes, indexed by each candle's close time}, complete candles only.
+        A swap the exchange will not serve is left out, so one delisting does not stop the pass."""
+        out = {}
+        for exchange, names in symbols.items():
+            for s in names:
+                try:
+                    rows = self.ex[exchange].fetch_ohlcv(s, "1d", limit=days + 1)
+                except Exception as e:
+                    print(f"futures: {exchange}: {s}: no daily candles: {type(e).__name__}: {e}", flush=True)
+                    continue
+                done = [(dt.datetime.fromtimestamp(r[0] / 1000, dt.timezone.utc) + DAY, r[4]) for r in rows]
+                done = [(t, c) for t, c in done if t <= now and c]
+                if done:
+                    out[(exchange, s)] = pd.Series([c for _, c in done], index=[t for t, _ in done], dtype=float)
         return out
 
 
@@ -81,7 +112,12 @@ def league_of(cfg: dict) -> list[tuple[str, str, dict]]:
     return sorted((account_of(f, variant_of(p)), f, p) for f, grid in cfg["families"].items() for p in variants(grid))
 
 
-def rule_of(params: dict) -> str:
+def rule_of(family: str, params: dict) -> str:
+    if family == "trend":
+        what = (f"close in its {params['lookback']}-day high-low range (AFTS 21 breakout)" if params["signal"] == "breakout"
+                else f"EWMAC({params['fast']},{4 * params['fast']}) forecast")
+        return (f"trend: long a swap whose {what} is above 0, short one below, reverse when it flips; "
+                f"${params['stake']:,.0f} each, {params['max_open']} open at most")
     return (f"funding: short a swap whose funding rate is at least {params['threshold']:.4%}, long one at or below its "
             f"negative, close after {params['hold_hours']} h")
 
@@ -95,6 +131,20 @@ def funding_paid(conn, market_id: str, side: str, notional: float, since: dt.dat
     return notional * total * (1 if side == "long" else -1)
 
 
+def forecast_of(params: dict, close: pd.Series) -> float | None:
+    """The trend variant's forecast on the newest daily close, -20 to +20; None until the history covers it."""
+    f = (forecasts.breakout_forecast(close, params["lookback"]) if params["signal"] == "breakout"
+         else forecasts.ewmac(close, params["fast"]))
+    v = f.iloc[-1] if len(f) else float("nan")
+    return None if pd.isna(v) else float(v)
+
+
+def side_of(forecast: float | None) -> str | None:
+    if forecast is None or forecast == 0:
+        return None
+    return "long" if forecast > 0 else "short"
+
+
 def inputs_of(market_id: str, q: Quote | None, rate: float | None, rate_at: dt.datetime | None) -> list[dict]:
     out = []
     if rate is not None:
@@ -105,10 +155,54 @@ def inputs_of(market_id: str, q: Quote | None, rate: float | None, rate_at: dt.d
     return [{**i, "instrument": market_id} for i in out]
 
 
+def trend_inputs(market_id: str, q: Quote | None, close: pd.Series | None, forecast: float | None) -> list[dict]:
+    out = inputs_of(market_id, q, None, None)
+    if close is not None and len(close):
+        out += [{"name": "daily_close", "value": float(close.iloc[-1]), "as_of": close.index[-1],
+                 "source": "ccxt 1d swap candles", "instrument": market_id},
+                {"name": "trend_forecast", "value": forecast, "as_of": close.index[-1],
+                 "source": "lab/forecasts.py on ccxt 1d swap candles", "instrument": market_id}]
+    return out
+
+
+def exit_at(conn, account: str, rule: str, p: dict, q: Quote, inputs: list, checks: list, bps: float,
+            now: dt.datetime) -> float:
+    """Close one position at the opposite side of `q`, funding charged; returns the cash it frees."""
+    market_id, sign = p["market_id"], 1 if p["side"] == "long" else -1
+    price, n = (q.bid if sign == 1 else q.ask), p["contracts"]
+    fee = bps_fee(bps, n * price)
+    funding = funding_paid(conn, market_id, p["side"], n * p["price"], p["sent_at"], now)
+    profit = sign * n * (price - p["price"]) - p["fee"] - fee - funding
+    stage.close(conn, [(now, price, fee, profit, checks[0]["name"], p["id"])])
+    decide(conn, LEAGUE, account, VENUE, market_id, now, "exit", rule, inputs, checks,
+           {"position": p["id"], "side": p["side"], "contracts": n, "price": price, "cost_bps": bps, "cost": fee,
+            "entry_price": p["price"], "entry_cost": p["fee"], "funding": funding, "profit": profit})
+    return n * p["price"] + profit + p["fee"]
+
+
+def enter_at(conn, account: str, rule: str, market_id: str, side: str, q: Quote, inputs: list, checks: list, pc: dict,
+             stake: float, now: dt.datetime, left: float, open_: int, max_open: int, counts, out: dict) -> tuple[int, float]:
+    """Open `side` for `stake` of notional at the quote's far side (a long at the ask, a short at the bid) when the
+    cash pays it; returns the open count and cash after it."""
+    bps = pc["taker_bps"]
+    price = q.bid if side == "short" else q.ask
+    fee = bps_fee(bps, stake)
+    if stake + fee > left:
+        stage.tally(counts, out, account, "no_cash", "no_cash")
+        return open_, left
+    n = stake / price
+    pid = stage.enter(conn, account, market_id, side, stake, None, now, q.ts, q.bid, q.ask, n, price, fee)
+    decide(conn, LEAGUE, account, VENUE, market_id, now, "enter", rule, inputs, checks,
+           {"stake": stake, "side": side, "price": price, "contracts": n,
+            **stage.sizing(bps, fee, left, open_, max_open)}, (SOURCE, pid))
+    return stage.entered(counts, out, account, open_, left, stake + fee)
+
+
 def trade(conn, account: str, params: dict, cfg: dict, quotes: dict, universe: list[tuple[str, str]], capital: float,
           now: dt.datetime, entries: bool) -> dict:
+    """One funding account's pass."""
     pc = cfg["paper"]
-    bps, rule, counts, near = pc["taker_bps"], rule_of(params), Counter(), 0
+    bps, rule, counts, near = pc["taker_bps"], rule_of("funding", params), Counter(), 0
     hold = dt.timedelta(hours=params["hold_hours"])
     held, left = stage.open_orders(conn, account), stage.cash(conn, account, capital)
     out = {"exits": 0, "entries": 0, "no_cash": 0, "capped": 0}
@@ -123,17 +217,8 @@ def trade(conn, account: str, params: dict, cfg: dict, quotes: dict, universe: l
         if failed := [c["name"] for c in qc if not c["pass"]]:
             counts[(account, f"exit waits: {failed[0]}")] += 1
             continue
-        sign = 1 if p["side"] == "long" else -1
-        price, n = (q.bid if sign == 1 else q.ask), p["contracts"]
-        fee = bps_fee(bps, n * price)
-        funding = funding_paid(conn, market_id, p["side"], n * p["price"], p["sent_at"], now)
-        profit = sign * n * (price - p["price"]) - p["fee"] - fee - funding
-        stage.close(conn, [(now, price, fee, profit, want[0]["name"], p["id"])])
-        decide(conn, LEAGUE, account, VENUE, market_id, now, "exit", rule, inputs_of(market_id, q, None, None), want + qc,
-               {"position": p["id"], "side": p["side"], "contracts": n, "price": price, "cost_bps": bps, "cost": fee,
-                "entry_price": p["price"], "entry_cost": p["fee"], "funding": funding, "profit": profit})
+        left += exit_at(conn, account, rule, p, q, inputs_of(market_id, q, None, None), want + qc, bps, now)
         stage.tally(counts, out, account, "exited", "exits")
-        left += n * p["price"] + profit + p["fee"]
     open_ = len(held) - out["exits"]
     for exchange, symbol in universe if entries else ():
         market_id = market_of(exchange, symbol)
@@ -146,25 +231,72 @@ def trade(conn, account: str, params: dict, cfg: dict, quotes: dict, universe: l
         th = params["threshold"]
         checks = [check("funding fresh", age_h, pc["max_funding_age_h"], age_h <= pc["max_funding_age_h"]),
                   check("funding beyond threshold", rate, th, abs(rate) >= th)] + quote_checks(q, now, pc)
-        if (miss := stage.failed_entry(conn, LEAGUE, VENUE, counts, account, market_id, now, rule,
-                                       inputs_of(market_id, q, rate, rate_at), checks, near, pc["near_misses"])) is not None:
+        inputs = inputs_of(market_id, q, rate, rate_at)
+        if (miss := stage.failed_entry(conn, LEAGUE, VENUE, counts, account, market_id, now, rule, inputs, checks, near,
+                                       pc["near_misses"])) is not None:
             near = miss
             continue
         if open_ >= pc["max_open"]:
             stage.tally(counts, out, account, "max_open", "capped")
             continue
         side = "short" if rate > 0 else "long"
-        price, stake = (q.bid if side == "short" else q.ask), pc["stake"]
-        fee = bps_fee(bps, stake)
-        if stake + fee > left:
-            stage.tally(counts, out, account, "no_cash", "no_cash")
+        open_, left = enter_at(conn, account, rule, market_id, side, q, inputs, checks, pc, pc["stake"], now, left,
+                               open_, pc["max_open"], counts, out)
+    funnel(conn, LEAGUE, VENUE, now, counts)
+    return out
+
+
+def trade_trend(conn, account: str, params: dict, cfg: dict, quotes: dict, closes: dict, universe: list[tuple[str, str]],
+                capital: float, now: dt.datetime, entries: bool) -> dict:
+    """One trend account's pass: hold each swap on its forecast's side, reverse on a flip, flatten when retired or
+    stopped. A swap with no fresh daily close keeps what it holds and takes no entry."""
+    pc = cfg["paper"]
+    bps, rule, counts, near, max_open = pc["taker_bps"], rule_of("trend", params), Counter(), 0, params["max_open"]
+    max_age = dt.timedelta(hours=pc["max_close_age_h"])
+    held, left = stage.open_orders(conn, account), stage.cash(conn, account, capital)
+    out = {"exits": 0, "entries": 0, "no_cash": 0, "capped": 0}
+    signal = {}
+    for exchange, symbol in universe:
+        close = closes.get((exchange, symbol))
+        fresh = close is not None and len(close) > 0 and now - close.index[-1] <= max_age
+        signal[market_of(exchange, symbol)] = (close, forecast_of(params, close) if fresh else None, fresh)
+    for market_id, p in held.items():
+        q = quotes.get(tuple(market_id.split(":", 1)))
+        close, f, fresh = signal.get(market_id, (None, None, False))
+        if entries and not fresh:
+            counts[(account, "exit waits: daily close fresh")] += 1
             continue
-        n = stake / price
-        pid = stage.enter(conn, account, market_id, side, stake, None, now, q.ts, q.bid, q.ask, n, price, fee)
-        decide(conn, LEAGUE, account, VENUE, market_id, now, "enter", rule, inputs_of(market_id, q, rate, rate_at),
-               checks, {"stake": stake, "side": side, "price": price, "contracts": n,
-                        **stage.sizing(bps, fee, left, open_, pc["max_open"])}, (SOURCE, pid))
-        open_, left = stage.entered(counts, out, account, open_, left, stake + fee)
+        why = (check("forecast left the held side", f, p["side"], side_of(f) != p["side"]) if entries
+               else check("account retired or stopped", True, True, True))
+        if not why["pass"]:
+            counts[(account, "held")] += 1
+            continue
+        qc = quote_checks(q, now, pc)
+        if failed := [c["name"] for c in qc if not c["pass"]]:
+            counts[(account, f"exit waits: {failed[0]}")] += 1
+            continue
+        left += exit_at(conn, account, rule, p, q, trend_inputs(market_id, q, close, f), [why] + qc, bps, now)
+        stage.tally(counts, out, account, "exited", "exits")
+        held[market_id] = None  # closed: a flip opens the other side below
+    open_ = sum(1 for p in held.values() if p is not None)
+    ranked = sorted(signal.items(), key=lambda kv: -abs(kv[1][1] or 0.0))
+    for market_id, (close, f, fresh) in ranked if entries else ():
+        if held.get(market_id) is not None:
+            continue
+        q = quotes.get(tuple(market_id.split(":", 1)))
+        age_h = (now - close.index[-1]).total_seconds() / 3600 if close is not None and len(close) else None
+        checks = [check("daily close fresh", age_h, pc["max_close_age_h"], fresh),
+                  check("forecast has a side", f, "not 0", side_of(f) is not None)] + quote_checks(q, now, pc)
+        inputs = trend_inputs(market_id, q, close, f)
+        if (miss := stage.failed_entry(conn, LEAGUE, VENUE, counts, account, market_id, now, rule, inputs, checks, near,
+                                       pc["near_misses"])) is not None:
+            near = miss
+            continue
+        if open_ >= max_open:
+            stage.tally(counts, out, account, "max_open", "capped")
+            continue
+        open_, left = enter_at(conn, account, rule, market_id, side_of(f), q, inputs, checks, pc, params["stake"], now,
+                               left, open_, max_open, counts, out)
     funnel(conn, LEAGUE, VENUE, now, counts)
     return out
 
@@ -174,8 +306,9 @@ class Futures:
     league, venue = LEAGUE, VENUE
     exits_retired = True   # a retired or stopped account still closes what it holds
 
-    def __init__(self, cfg: dict, quotes: dict, universe: list[tuple[str, str]], now: dt.datetime):
-        self.cfg, self.quotes, self.universe = cfg, quotes, universe
+    def __init__(self, cfg: dict, quotes: dict, universe: list[tuple[str, str]], now: dt.datetime,
+                 closes: dict | None = None):
+        self.cfg, self.quotes, self.universe, self.closes = cfg, quotes, universe, closes or {}
         self.capital, self.trace_days = cfg["paper"]["capital"], cfg["paper"]["trace_days"]
         limit = dt.timedelta(minutes=cfg["paper"]["max_quote_age_min"])
         self.fresh = {k: q for k, q in quotes.items() if now - q.ts <= limit and 0 < q.bid <= q.ask}
@@ -193,6 +326,9 @@ class Futures:
         return {"quotes": len(self.fresh)}
 
     def trade(self, conn, ctx, account, family, params, capital, entries, now):
+        if family == "trend":
+            return trade_trend(conn, account, params, self.cfg, self.quotes, self.closes, self.universe, capital, now,
+                               entries)
         return trade(conn, account, params, self.cfg, self.quotes, self.universe, capital, now, entries)
 
     def prices(self, conn, ctx, held):
@@ -215,12 +351,14 @@ def universe_of(conn, cfg: dict) -> list[tuple[str, str]]:
 
 
 def run_pass(conn, cfg: dict, tickers, now: dt.datetime) -> dict:
-    """One pass. `tickers.quotes({exchange: [symbol]})` returns {(exchange, symbol): Quote}."""
+    """One pass. `tickers.quotes({exchange: [symbol]})` returns {(exchange, symbol): Quote}, and
+    `tickers.closes({exchange: [symbol]}, days, now)` the daily closes a trend family reads."""
     universe = universe_of(conn, cfg)
     by_exchange: dict[str, list[str]] = {}
     for e, s in universe:
         by_exchange.setdefault(e, []).append(s)
-    return stage.run_pass(conn, Futures(cfg, tickers.quotes(by_exchange), universe, now), now)
+    closes = tickers.closes(by_exchange, cfg["paper"]["trend_days"], now) if "trend" in cfg["families"] else {}
+    return stage.run_pass(conn, Futures(cfg, tickers.quotes(by_exchange), universe, now, closes), now)
 
 
 def passed_today(conn, now: dt.datetime) -> bool:
