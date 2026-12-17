@@ -649,10 +649,24 @@ def fills_today(source: str, venues: list[str] | None = None) -> int:
                 (source, start, venues, venues))[0]["n"]
 
 
+def contest_table(found: list[dict]) -> list[dict]:
+    """Every account of the day's ledger ranked by closed P&L, best first, an account with nothing closed last."""
+    league = {stocks_lab.VENUE: "Stocks", futures_lab.VENUE: "Futures"}
+    table = [{**r, "league": "Crypto" if r["source"] == "freqtrade" else league.get(r["venue"], "Event contracts")}
+             for r in found]
+    return sorted(table, key=lambda r: (r["pnl"] is None, -(r["pnl"] or 0), r["account"]))
+
+
 @app.get("/leagues", response_class=HTMLResponse)
-def leagues(request: Request):
-    """How the paper accounts are doing: one scorecard, the same columns for every league; the day's fills are /today."""
+def leagues(request: Request, day: str = ""):
+    """How the paper accounts are doing: one scorecard, the same columns for every league; the day's fills are /today.
+    The contest table ranks every account by one UTC day's closed P&L with its long and short split, read from the
+    one ledger (web/history.py), so each account's P&L is /history?by=account for that day."""
     user_of(request)
+    now = dt.datetime.now(dt.timezone.utc)
+    d = parse_day(day, "day") if day else now.date()
+    a, b = utc_day(d), utc_day(d + dt.timedelta(days=1))
+    contest = contest_table(history.rollup(rows, a, b, ("source", "venue", "account"))["rows"])
     methods = core_config.load_config(FAMILIES)
     watching = {w["bot"]: w for w in rows(KILL_SWITCH)}
     profits = {r["account"]: r["profits"] for r in rows(PAPER_PROFITS)}
@@ -662,7 +676,8 @@ def leagues(request: Request):
     stocks = league_rows.event_rows(rows(PAPER_ACCOUNTS, ([stocks_lab.VENUE],)), profits,
                                     stocks_lab.rule_of)
     futures = league_rows.event_rows(rows(PAPER_ACCOUNTS, ([futures_lab.VENUE],)), profits, futures_lab.rule_of)
-    return page(request, "leagues.html", glossary=glossary.load(),
+    return page(request, "leagues.html", glossary=glossary.load(), contest=contest, day=d,
+                prev=d - dt.timedelta(days=1), next=d + dt.timedelta(days=1) if b <= now else None,
                 tabs=[{"id": "crypto", "title": "Crypto", "rows": crypto, "fills": fills_today("freqtrade"),
                        "about": "Freqtrade spot bots on live prices (lab/crypto/bot.py)."},
                       {"id": "event-contracts", "title": "Event contracts", "rows": events,
