@@ -65,13 +65,27 @@ PULL = "/repos/kblack0610/home-config/pulls/645"
 SQUASH = {"Do": "squash", "delete_branch_after_merge": True}
 
 
-def forgejo(merge_answers, mergeable=True):
-    """A fake call: each merge POST takes the next of merge_answers ("ok" merges, an exception raises, else a 405 message)."""
+AUTO = bump_home_config.AUTO_MERGE
+PENDING = "not allowed to merge [reason: Not all required status checks successful]"
+
+
+def forgejo(merge_answers, mergeable=True, schedule=201, checks="pending"):
+    """A fake call: each squash POST takes the next of merge_answers ("ok" merges, an exception raises, else a 405 message).
+
+    The auto-merge POST answers schedule (201 scheduled, 409 already scheduled, 405 refused);
+    the head's combined status reads checks.
+    """
     answers, log, state = iter(merge_answers), [], {"merged": False}
-    def fake(method, path, body=None, ok_404=False, ok_405=False):
+    def fake(method, path, body=None, ok_404=False, ok_405=False, ok_409=False):
+        if path.endswith("/status"):
+            log.append((method, path, body))
+            return {"state": checks}
         if "/commits" in path:
             return [{"sha": "abcdef0123"}]
         log.append((method, path, body))
+        if method == "POST" and body == AUTO:
+            assert ok_405 and ok_409
+            return {} if schedule == 201 else {"refused": "x", "status": schedule}
         if method == "POST":
             answer = next(answers)
             assert ok_405
@@ -82,7 +96,8 @@ def forgejo(merge_answers, mergeable=True):
             state["merged"] = True
             return {}
         return {"merged": state["merged"], "mergeable": mergeable, "merge_commit_sha": "abcdef0123",
-                "state": "closed" if state["merged"] else "open"}
+                "state": "closed" if state["merged"] else "open", "head": {"sha": "head0123"}}
+    fake.state = state
     return fake, log
 
 
@@ -95,13 +110,76 @@ def test_merge_squashes_and_checks_it_merged(monkeypatch):
 
 def test_merge_retries_while_required_checks_are_pending(monkeypatch):
     # The 405 of 2026-11-25 (#1505, #1519): Forgejo read the PR mergeable while home-config's checks were pending.
-    fake, log = forgejo(["not allowed to merge [reason: Not all required status checks successful]"] * 2 + ["ok"])
+    fake, log = forgejo([PENDING] * 2 + ["ok"])
     sleeps = []
     monkeypatch.setattr(bump_home_config, "call", fake)
     monkeypatch.setattr(bump_home_config.time, "sleep", sleeps.append)
     bump_home_config.merge(645)
-    assert [m for m, _, _ in log].count("POST") == 3
+    assert [b for m, _, b in log if m == "POST"] == [SQUASH, AUTO, SQUASH, SQUASH]
     assert sleeps == [bump_home_config.MERGE_POLL_S] * 2
+
+
+def test_merge_hands_checks_that_outlast_the_deadline_to_auto_merge(monkeypatch, capsys):
+    # home-config #2538 (2026-12-18): checks.yaml ran 19 min, the job gave up at 15 and nothing merged the PR.
+    clock = iter([0, 1, bump_home_config.MERGE_TIMEOUT_S + 1])
+    fake, log = forgejo([PENDING] * 2)
+    monkeypatch.setattr(bump_home_config, "call", fake)
+    monkeypatch.setattr(bump_home_config.time, "sleep", lambda s: None)
+    monkeypatch.setattr(bump_home_config.time, "monotonic", lambda: next(clock))
+    bump_home_config.merge(645)
+    assert [b for m, _, b in log if m == "POST"] == [SQUASH, AUTO, SQUASH]
+    assert "auto-merge merges it" in capsys.readouterr().out
+
+
+def test_merge_counts_an_existing_auto_merge_as_scheduled(monkeypatch):
+    clock = iter([0, bump_home_config.MERGE_TIMEOUT_S + 1])
+    fake, _ = forgejo([PENDING], schedule=409)
+    monkeypatch.setattr(bump_home_config, "call", fake)
+    monkeypatch.setattr(bump_home_config.time, "monotonic", lambda: next(clock))
+    bump_home_config.merge(645)
+
+
+def test_merge_retries_the_schedule_while_forgejo_refuses_it(monkeypatch):
+    clock = iter([0, 1, bump_home_config.MERGE_TIMEOUT_S + 1])
+    fake, log = forgejo([PENDING] * 2, schedule=405)
+    monkeypatch.setattr(bump_home_config, "call", fake)
+    monkeypatch.setattr(bump_home_config.time, "sleep", lambda s: None)
+    monkeypatch.setattr(bump_home_config.time, "monotonic", lambda: next(clock))
+    with pytest.raises(SystemExit, match="auto-merge not scheduled"):
+        bump_home_config.merge(645)
+    assert [b for m, _, b in log if m == "POST"] == [SQUASH, AUTO, SQUASH, AUTO]
+
+
+def test_merge_fails_at_the_deadline_when_the_checks_are_red(monkeypatch):
+    clock = iter([0, bump_home_config.MERGE_TIMEOUT_S + 1])
+    fake, log = forgejo([PENDING], checks="failure")
+    monkeypatch.setattr(bump_home_config, "call", fake)
+    monkeypatch.setattr(bump_home_config.time, "monotonic", lambda: next(clock))
+    with pytest.raises(SystemExit, match="auto-merge scheduled; last: .*head checks read failure"):
+        bump_home_config.merge(645)
+    assert ("GET", "/repos/kblack0610/home-config/commits/head0123/status", None) in log
+
+
+def test_merge_fails_at_the_deadline_when_the_head_has_no_status(monkeypatch):
+    clock = iter([0, bump_home_config.MERGE_TIMEOUT_S + 1])
+    fake, _ = forgejo([PENDING], checks="")
+    monkeypatch.setattr(bump_home_config, "call", fake)
+    monkeypatch.setattr(bump_home_config.time, "monotonic", lambda: next(clock))
+    with pytest.raises(SystemExit, match="head checks read unknown"):
+        bump_home_config.merge(645)
+
+
+def test_merge_checks_a_pr_auto_merge_merged_at_the_deadline_is_on_master(monkeypatch, capsys):
+    fake, _ = forgejo([PENDING])
+    def clock(ticks=iter([0, bump_home_config.MERGE_TIMEOUT_S + 1])):
+        tick = next(ticks)
+        if tick:
+            fake.state["merged"] = True
+        return tick
+    monkeypatch.setattr(bump_home_config, "call", fake)
+    monkeypatch.setattr(bump_home_config.time, "monotonic", clock)
+    bump_home_config.merge(645)
+    assert "merged #645 as abcdef0" in capsys.readouterr().out
 
 
 def test_merge_tries_again_after_a_call_times_out(monkeypatch):
@@ -145,12 +223,14 @@ def test_call_names_a_call_forgejo_left_unanswered(monkeypatch, error, unanswere
 
 def test_merge_gives_up_at_the_deadline_with_the_last_refusal(monkeypatch):
     clock = iter([0, 1, bump_home_config.MERGE_TIMEOUT_S + 1])
-    fake, _ = forgejo(["checks failed"] * 2)
+    # A refusal other than pending checks (an approval rule, say) is not one auto-merge resolves, so none is scheduled.
+    fake, log = forgejo(["not allowed to merge [reason: Does not have enough approvals]"] * 2)
     monkeypatch.setattr(bump_home_config, "call", fake)
     monkeypatch.setattr(bump_home_config.time, "sleep", lambda s: None)
     monkeypatch.setattr(bump_home_config.time, "monotonic", lambda: next(clock))
-    with pytest.raises(SystemExit, match="did not merge in .*last: checks failed"):
+    with pytest.raises(SystemExit, match="did not merge in .*not scheduled; last: .*enough approvals"):
         bump_home_config.merge(645)
+    assert AUTO not in [b for _, _, b in log]
 
 
 def test_merge_waits_without_posting_while_not_mergeable(monkeypatch):
