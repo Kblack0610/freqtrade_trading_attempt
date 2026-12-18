@@ -15,7 +15,8 @@ walk in market_backfill. A market traded less than `settled_min_volume` is skipp
 recorder already has is kept) and resolutions (on a row the recorder already has, only a missing volume is filled
 in). A finished walk is not repeated: the recorder keeps resolutions current from then on.
 
-bars and trades work one UTC settle date at a time, newest first: the date's resolutions whose volume reaches the
+bars and trades work one UTC settle date at a time, newest first by default or, with `<job>_order = "month"`, one calendar month at
+a time (the newest month before the current one first, the current month last): the date's resolutions whose volume reaches the
 job's `min_volume`, within `since_days` and before today. A Kalshi date can hold 35k markets, more than one run can
 fetch, so a date is fetched `chunk_markets` markets at a time, in market_id order, each chunk into its own part,
 <bucket>/<prefix>/parts/<job>/venue=<v>/date=<d>/<first market's position>.parquet, and market_backfill saves the
