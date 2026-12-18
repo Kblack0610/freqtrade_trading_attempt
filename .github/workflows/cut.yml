@@ -53,17 +53,18 @@ jobs:
         id: plan
         run: |
           [ "$GITHUB_REF" = refs/heads/master ] || { echo "::error::cut.yml runs from master only, not $GITHUB_REF"; exit 1; }
+          # Before the order check, so a re-send of any version already cut stays a no-op.
+          if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            echo "::notice::v$VERSION is already cut at $(git rev-list -n 1 "v$VERSION"); nothing to do"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ "$VERSION" != 0.0.0-test ]; then
             [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version $VERSION is not X.Y.Z"; exit 1; }
             newest="$(git tag -l 'v*' | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n 1)"
             if [ -n "$newest" ] && [ "$(printf '%s\n' "$newest" "v$VERSION" | sort -V | tail -n 1)" != "v$VERSION" ]; then
               echo "::error::v$VERSION is older than the newest version, $newest"; exit 1
             fi
-          fi
-          if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
-            echo "::notice::v$VERSION is already cut at $(git rev-list -n 1 "v$VERSION"); nothing to do"
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            exit 0
           fi
           sha="$(git rev-parse -q --verify "$INPUT_SHA^{commit}")" || { echo "::error::$INPUT_SHA is not a commit here"; exit 1; }
           git merge-base --is-ancestor "$sha" origin/master || { echo "::error::$sha is not on master"; exit 1; }
