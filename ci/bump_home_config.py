@@ -9,7 +9,8 @@ lets it. That merge is the deploy: Flux rolls the bots onto the new digest.
 home-config's master branch protection requires its PR checks, and Forgejo
 answers the merge call 405 until they pass, so a 405 is read as "not yet" and
 the merge is tried again until MERGE_TIMEOUT_S; Forgejo stays the one judge of
-which checks are required (ar-5150).
+which checks are required (ar-5150). The PR is also handed to Forgejo
+auto-merge, so checks that outlast MERGE_TIMEOUT_S still merge it (tr-659).
 
 Env: DIGEST (sha256:...), GITHUB_SHA, SUBJECT (commit message),
 FORGEJO_TOKEN (write:repository on home-config; no issue scope needed), DRY_RUN=1 to print only.
@@ -30,12 +31,15 @@ FILE = "apps/freqtrade/kustomization.yaml"
 BASE = "master"
 PREFIX = "trader-sha-"
 # Forgejo answers the merge call 405 until it has computed mergeability and
-# home-config's required checks have passed on the head (90 s on #1519,
-# 2026-11-25; a cold runner pod adds a few minutes). It has no event a script can
-# await for either, so the merge is retried at this cadence, bounded by
-# MERGE_TIMEOUT_S.
+# home-config's required checks have passed on the head. It has no event a
+# script can await for either, so the merge is retried at this cadence, bounded
+# by MERGE_TIMEOUT_S. Past that the job stops watching and Forgejo auto-merge
+# owns the merge: checks.yaml on trader-sha-* PRs measured p50 277 s, p90 416 s,
+# max 1147 s (n=11, 2026-12-15..18; #2538 outlasted this window), too few runs
+# for a p99 and a tail that follows runner-pool load.
 MERGE_POLL_S = 5
 MERGE_TIMEOUT_S = 900
+AUTO_MERGE = {"Do": "squash", "delete_branch_after_merge": True, "merge_when_checks_succeed": True}
 # Forgejo's commit list can trail a merge by a moment; it is re-read at this cadence.
 ON_BASE_POLL_S = 2
 # Merges after ours that could push it out of the commits list read back.
@@ -66,7 +70,7 @@ class Unanswered(Exception):
 
 
 def call(method, path, body=None, ok_404=False, ok_405=False):
-    """One API call; a 404 (ok_404) returns None, a 405 (ok_405) returns {"refused": <its message>}.
+    """One API call; a 404 (ok_404) returns None, a 405 or 409 (ok_405) returns {"refused": <its message>, "status": <code>}.
 
     A timeout, a dropped connection or a 5xx raises Unanswered; any other HTTP error exits.
     """
@@ -87,8 +91,8 @@ def call(method, path, body=None, ok_404=False, ok_405=False):
     except urllib.error.HTTPError as e:
         if ok_404 and e.code == 404:
             return None
-        if ok_405 and e.code == 405:
-            return {"refused": e.read().decode(errors="replace")[:300]}
+        if ok_405 and e.code in (405, 409):
+            return {"refused": e.read().decode(errors="replace")[:300], "status": e.code}
         if e.code >= 500:
             raise Unanswered(f"{method} {path}: HTTP {e.code}") from e
         raise SystemExit(f"{method} {path}: HTTP {e.code} {e.read().decode(errors='replace')[:500]}")
@@ -156,9 +160,17 @@ def merge(number):
     nothing about whether the merge happened, so it too is tried again: the
     merge POST of home-config #2349 timed out at 30 s and nothing merged, which
     left trader #392 built but not deployed (2026-12-11, ar-8974).
+
+    The first refused merge also schedules Forgejo auto-merge, which merges the
+    PR when its checks pass however long they take: home-config #2538's checks
+    ran 19 min, past this job's give-up (2026-12-18, tr-659). Forgejo schedules
+    without looking at the checks and fires only on a later status, so the
+    direct merge keeps being tried for a PR whose checks are already green. At
+    the deadline a scheduled PR exits 0 unless its head's checks read red.
     """
     deadline = time.monotonic() + MERGE_TIMEOUT_S
     refused = "not tried"
+    scheduled = False
     pr = {}
     while True:
         try:
@@ -172,6 +184,8 @@ def merge(number):
                               {"Do": "squash", "delete_branch_after_merge": True}, ok_405=True)
                 if "refused" in (answer or {}):
                     refused = answer["refused"]
+                    if not scheduled:
+                        scheduled = schedule_auto_merge(number)
                 else:
                     pr = call("GET", f"/repos/{REPO}/pulls/{number}")
                     if pr.get("merged"):
@@ -182,13 +196,38 @@ def merge(number):
         except Unanswered as e:
             refused = f"no answer from Forgejo ({e})"
         if time.monotonic() >= deadline:
+            if scheduled and checks_state(pr) not in ("failure", "error"):
+                print(f"PR #{number} not merged after {MERGE_TIMEOUT_S}s (last: {refused}); "
+                      "Forgejo auto-merge merges it when home-config's checks pass")
+                return
             raise SystemExit(f"PR #{number} did not merge in {MERGE_TIMEOUT_S}s (state {pr.get('state')}, "
-                             f"mergeable {pr.get('mergeable')}; last: {refused})")
+                             f"mergeable {pr.get('mergeable')}, auto-merge {'scheduled' if scheduled else 'not scheduled'}; "
+                             f"last: {refused})")
         time.sleep(MERGE_POLL_S)
     sha = pr.get("merge_commit_sha") or ""
     if not on_base(sha):
         raise SystemExit(f"PR #{number} reads merged but {sha[:7] or 'no merge commit'} is not on {BASE}")
     print(f"merged #{number} as {sha[:7]}")
+
+
+def schedule_auto_merge(number):
+    """True once Forgejo holds an auto-merge for the PR: 201 scheduled it, 409 says one already exists."""
+    answer = call("POST", f"/repos/{REPO}/pulls/{number}/merge", AUTO_MERGE, ok_405=True) or {}
+    if answer.get("status") == 405:
+        return False
+    print(f"PR #{number}: auto-merge {'already scheduled' if answer.get('status') == 409 else 'scheduled'}")
+    return True
+
+
+def checks_state(pr):
+    """The combined commit status of the PR's head (pending, success, failure, error), or "unknown"."""
+    sha = (pr.get("head") or {}).get("sha")
+    if not sha:
+        return "unknown"
+    try:
+        return (call("GET", f"/repos/{REPO}/commits/{sha}/status") or {}).get("state") or "unknown"
+    except Unanswered:
+        return "unknown"
 
 
 def on_base(sha):
