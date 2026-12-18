@@ -19,6 +19,7 @@ This reference maps the code and data boundaries. The [README layout](../README.
 | `web/` | The read-only site: app, templates, glossary and venue data |
 | `user_data/` | Freqtrade configs, exchange overlays and strategies |
 | `ci/` | Scripts the workflow runs: lock and lint helpers and the digest bump |
+| `config/` | `ci/ci-budgets.json`: the p90 minutes of `cut.yml`, which the release-cut lane reads to bound its wait on a cut run |
 | `docs/` | These references; the index is [README](README.md) |
 | `Dockerfile` | The one image every pod runs |
 | `package.json` | The `typecheck`, `lint` and `test` command manifest CI and contributors share |
@@ -26,7 +27,7 @@ This reference maps the code and data boundaries. The [README layout](../README.
 | `.jscpd.json` | The jscpd settings of the `copies` CI job: minimum clone size, languages and ignored paths |
 | `.config/` | Fleet tool settings read at the default branch tip: `shape-grow/copy.conf` is what the nightly copy-stock scan (dotfiles `shape-grow --stock`) skips here |
 | `.githooks/` | The `pre-push` hook: Ruff on `lab`, `web`, `ci` and strategies, the same check CI runs |
-| `.github/` | The image workflow: checks, build and push |
+| `.github/` | The image workflow (checks, build and push) and `cut.yml`, which makes a `v*` tag and its release |
 | `.gitignore`, `.dockerignore`, `.gitleaks.toml` | Keep runtime data and secrets out of the tree and the image |
 | `CHANGELOG.md` | Notable changes, newest first |
 | `README.md` | Layout, the analysis, the site and run-locally commands |
