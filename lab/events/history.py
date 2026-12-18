@@ -96,7 +96,16 @@ def walk_settled(v, vcfg: dict, conn, deadline: float, restart: bool = False, fl
     return {"done": True, "rows": total + n, "this_run": n}
 
 
-def pending_dates(conn, venue: str, job: str, floor: float, since_days: int, today: dt.date) -> list[tuple[dt.date, int]]:
+ORDERS = ("newest", "month")
+
+
+def pending_dates(conn, venue: str, job: str, floor: float, since_days: int, today: dt.date,
+                  order: str = "newest") -> list[tuple[dt.date, int]]:
+    """Dates still to fetch. order "newest" is newest settle date first; "month" works one calendar month at a time,
+    the newest month that is not the current one first, so a whole month finishes before the next is started and the
+    current month, which cannot be whole yet, goes last."""
+    if order not in ORDERS:
+        raise ValueError(f"history order {order!r} is not one of {ORDERS}")
     start = today - dt.timedelta(days=since_days)
     counts = conn.execute(
         "SELECT (settled_at AT TIME ZONE 'UTC')::date AS d, count(*) FROM resolutions WHERE venue = %s "
@@ -104,7 +113,11 @@ def pending_dates(conn, venue: str, job: str, floor: float, since_days: int, tod
         (venue, floor, _midnight(start), _midnight(today))).fetchall()
     done = dict(conn.execute("SELECT unit, markets FROM market_backfill WHERE venue = %s AND job = %s AND done",
                              (venue, job)).fetchall())
-    return [(d, n) for d, n in counts if done.get(d.isoformat()) != n]
+    left = [(d, n) for d, n in counts if done.get(d.isoformat()) != n]
+    if order == "month":
+        left.sort(key=lambda dn: ((dn[0].year, dn[0].month) == (today.year, today.month),
+                                  -(dn[0].year * 12 + dn[0].month), -dn[0].toordinal()))
+    return left
 
 
 def _midnight(d: dt.date) -> dt.datetime:
@@ -175,7 +188,7 @@ def backfill_date(v, job: str, conn, fs, root: str, d: dt.date, floor: float, pe
 def backfill(v, job: str, hcfg: dict, conn, fs, root: str, deadline: float, today: dt.date | None = None) -> dict:
     floor = float(hcfg.get(f"{job}_min_volume", 0))
     todo = pending_dates(conn, v.name, job, floor, int(hcfg.get(f"{job}_since_days", 1095)),
-                         today or dt.datetime.now(dt.timezone.utc).date())
+                         today or dt.datetime.now(dt.timezone.utc).date(), str(hcfg.get(f"{job}_order", "newest")))
     done, rows, period_s = 0, 0, int(hcfg.get("bars_period_min", 60)) * 60
     chunk = int(hcfg.get("chunk_markets", 500))
     for d, _ in todo:

@@ -137,6 +137,39 @@ def test_bars_one_object_per_date_over_the_volume_floor_and_redone_when_the_date
     assert len(pq.read_table(f"{root}/bars/venue=fake/date=2026-11-03.parquet")) == 2
 
 
+def test_pending_dates_month_order_finishes_a_month_before_the_next_and_leaves_the_current_one_last(conn):
+    days = [dt.date(2026, 12, 16), dt.date(2026, 12, 2), dt.date(2026, 11, 20), dt.date(2026, 11, 5),
+            dt.date(2026, 10, 30), dt.date(2026, 10, 2)]
+    walk(conn, FakeHistory([[settled(f"m{d}", d) for d in days]]))
+    today = dt.date(2026, 12, 17)
+    got = lambda **kw: [d for d, _ in history.pending_dates(conn, "fake", "bars", 100, 365, today, **kw)]  # noqa: E731
+    assert got() == days  # newest: the current month first
+    assert got(order="month") == [days[2], days[3], days[4], days[5], days[0], days[1]]
+    # A part-done month is still the first; a month that is all done drops out, so October follows.
+    for d in days[2:4]:
+        history.mark(conn, "fake", "bars", d.isoformat(), cursor=None, markets=1, rows=1, done=True)
+    assert got(order="month") == [days[4], days[5], days[0], days[1]]
+    history.mark(conn, "fake", "bars", days[2].isoformat(), cursor="0", markets=1, rows=0, done=False)
+    assert got(order="month")[0] == days[2]
+    with pytest.raises(ValueError):
+        got(order="oldest")
+
+
+def test_backfill_reads_the_order_from_the_venues_config_and_defaults_to_newest(conn, tmp_path):
+    fs, root = pafs.LocalFileSystem(), str(tmp_path / "bucket/history")
+    now = dt.date(2026, 12, 17)
+    d_dec, d_nov = dt.date(2026, 12, 10), dt.date(2026, 11, 10)
+    walk(conn, FakeHistory([[settled("dec", d_dec), settled("nov", d_nov)]]))
+    base = {"bars_min_volume": 100, "bars_since_days": 60, "bars_period_min": 60}
+    newest = FakeHistory()
+    history.backfill(newest, "bars", base, conn, fs, root, FAR, now)
+    assert newest.asked == ["dec", "nov"]
+    conn.execute("DELETE FROM market_backfill WHERE job = 'bars'")
+    month = FakeHistory()
+    history.backfill(month, "bars", {**base, "bars_order": "month"}, conn, fs, root, FAR, now)
+    assert month.asked == ["nov", "dec"]
+
+
 def test_trades_stream_every_page_and_a_budget_stops_between_dates(conn, tmp_path):
     fs, root = pafs.LocalFileSystem(), str(tmp_path / "bucket/history")
     walk(conn, FakeHistory([[settled("A", D2)], [settled("C", D1)]]))

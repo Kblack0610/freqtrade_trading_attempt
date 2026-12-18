@@ -41,6 +41,11 @@ settled_min_volume = 100
 bars_period_min = 60
 # Contracts traded over the market's life. Below 100 there is no real quote to backtest against.
 bars_min_volume = 100
+# month: finish one calendar month at a time, the newest month before the current one first, the current month last.
+# Newest-first spent the 8 runs a day on December dates that cannot make a whole month, so no month ever finished and
+# the families had no test window outside the lockbox (tr-658). Not a floor raise: pending_dates compares each done
+# date's stored markets to the count at today's floor, so a higher floor reopens every done date.
+bars_order = "month"
 # One year: at 1095 the 50 min runs fetched 0 to 2 dates each with about 1069 left (2026-11-21, tr-181).
 bars_since_days = 365
 # Trades are what the fill model is fitted on, and Kalshi prints millions a day: the liquid markets of the last 90 days.
