@@ -22,6 +22,7 @@ The root, which `test_layout.py` checks entry by entry (a top-level path or a `l
 freqtrade_trading_attempt/
   README.md CLAUDE.md CHANGELOG.md Dockerfile pyproject.toml package.json
   ci/                     bump_home_config.py lock_requirements.sh ruff.sh
+  config/                 ci/ci-budgets.json, the cut workflow's budget the release-cut lane reads
   docs/                   the ledger (systematic-trading.md), architecture.md, pipeline.md and the lane docs
   lab/
     core/                 what every market shares, and risk.py, the one volatility, deflated Sharpe and sizing module
