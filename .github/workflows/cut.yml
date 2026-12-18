@@ -1,0 +1,86 @@
+# The one door to a trader release (README "CI", "Releases"): tag a tested commit of master as
+# v<version> and publish its GitHub release. The dotfiles release-cut lane dispatches it when the
+# trader window says so; no session or person pushes a v* tag (dotfiles docs/release.md).
+#   gh workflow run cut.yml --ref master -f version=0.2.1 -f sha=<commit of master>
+# It re-checks what the lane checked, so a wrong dispatch can only make a valid cut: the commit is
+# on master and has a green image.yml push run, and the version is not older than the newest tag.
+# A version already tagged is a no-op. version 0.0.0-test proves the door: the same checks, and a
+# prerelease v0.0.0-test, which the lane never cuts.
+name: Cut
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The new version, X.Y.Z (0.0.0-test proves the door)
+        required: true
+      sha:
+        description: The commit of master to cut; it needs a green image.yml push run
+        required: true
+
+concurrency:
+  group: cut
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  # The check reads the commit's image.yml runs.
+  actions: read
+
+jobs:
+  cut:
+    name: Cut v${{ inputs.version }}
+    runs-on: ubuntu-latest
+    # Hang guard, about 2x the p90 in config/ci/ci-budgets.json (ci.md, Budgets).
+    timeout-minutes: 6
+    env:
+      VERSION: ${{ inputs.version }}
+      INPUT_SHA: ${{ inputs.sha }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # Every commit and tag, no blobs: the cut checks ancestry and old tags only.
+      - uses: actions/checkout@v4
+        with:
+          ref: master
+          fetch-depth: 0
+          fetch-tags: true
+          filter: blob:none
+          sparse-checkout: .github
+          persist-credentials: false
+
+      - name: Check the version and the commit
+        id: plan
+        run: |
+          [ "$GITHUB_REF" = refs/heads/master ] || { echo "::error::cut.yml runs from master only, not $GITHUB_REF"; exit 1; }
+          if [ "$VERSION" != 0.0.0-test ]; then
+            [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version $VERSION is not X.Y.Z"; exit 1; }
+            newest="$(git tag -l 'v*' | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n 1)"
+            if [ -n "$newest" ] && [ "$(printf '%s\n' "$newest" "v$VERSION" | sort -V | tail -n 1)" != "v$VERSION" ]; then
+              echo "::error::v$VERSION is older than the newest version, $newest"; exit 1
+            fi
+          fi
+          if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            echo "::notice::v$VERSION is already cut at $(git rev-list -n 1 "v$VERSION"); nothing to do"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          sha="$(git rev-parse -q --verify "$INPUT_SHA^{commit}")" || { echo "::error::$INPUT_SHA is not a commit here"; exit 1; }
+          git merge-base --is-ancestor "$sha" origin/master || { echo "::error::$sha is not on master"; exit 1; }
+          green="$(gh api "repos/$GH_REPO/actions/workflows/image.yml/runs?head_sha=$sha&event=push&status=success" --jq '.total_count')" \
+            || { echo "::error::GitHub did not answer for the image.yml runs of $sha"; exit 1; }
+          [ "$green" -gt 0 ] || { echo "::error::$sha has no green image.yml push run"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Cut $sha, $(git rev-list --count "$sha..origin/master") commit(s) behind master, as v$VERSION"
+
+      # The release creates the tag at the commit, so tag and release go up together.
+      - name: Tag and release
+        if: steps.plan.outputs.skip != 'true'
+        env:
+          SHA: ${{ steps.plan.outputs.sha }}
+        run: |
+          pre=()
+          [ "$VERSION" != 0.0.0-test ] || pre=(--prerelease)
+          gh release create "v$VERSION" "${pre[@]}" --target "$SHA" --title "v$VERSION" \
+            --notes "Cut from master at $SHA by run $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID."
+          { echo "### Cut v$VERSION"; echo "Commit $SHA"; } >> "$GITHUB_STEP_SUMMARY"

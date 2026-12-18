@@ -196,6 +196,10 @@ freqtrade list-strategies --recursive-strategy-search \
 gh secret set FORGEJO_DEPLOY_TOKEN -R Kblack0610/freqtrade_trading_attempt --body "$(rbw get forgejo_deploy)"
 ```
 
+### Releases
+
+`.github/workflows/cut.yml` is the only way a `v*` tag is made. The dotfiles release-cut lane dispatches it with `version` (the open version, `notes projects --version-of trader`) and `sha` (the newest master commit with a green `image.yml` push run) when the trader window is due. It checks again that the commit is on master with a green `image.yml` push run and that the version is not older than the newest tag, then creates the tag and its GitHub release at that commit; a version already tagged is a no-op. Its budget is `config/ci/ci-budgets.json` (`workflows.cut`, p90 in minutes), which the lane reads to bound its wait on the run; the job's `timeout-minutes` is about twice that. `-f version=0.0.0-test` proves the workflow with a prerelease the lane never cuts.
+
 ## The analysis
 
 `lab/crypto/analyze.py` runs nightly and is incremental:

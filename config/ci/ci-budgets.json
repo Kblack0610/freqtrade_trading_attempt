@@ -1,0 +1,6 @@
+{
+  "_doc": "Minutes each workflow job takes at p90, per workflow file name without .yml. The dotfiles release-cut lane bounds its wait on a cut run by these (agentctl-release-cut bound_wait, 3 times the sum); a due cut whose workflow has no row here fails and pages instead of dispatching. cut: 3, provisional, the personal-sites cut rows' figure until trader's own cut runs are measured.",
+  "workflows": {
+    "cut": { "jobs": { "cut": { "p90": 3 } } }
+  }
+}
