@@ -39,6 +39,8 @@ PREFIX = "trader-sha-"
 # for a p99 and a tail that follows runner-pool load.
 MERGE_POLL_S = 5
 MERGE_TIMEOUT_S = 900
+# The merge call's 405 while home-config's required checks are pending or red; the only refusal auto-merge resolves.
+PENDING_CHECKS = "Not all required status checks successful"
 AUTO_MERGE = {"Do": "squash", "delete_branch_after_merge": True, "merge_when_checks_succeed": True}
 # Forgejo's commit list can trail a merge by a moment; it is re-read at this cadence.
 ON_BASE_POLL_S = 2
@@ -69,8 +71,8 @@ class Unanswered(Exception):
     """Forgejo gave no answer that says what happened: a timeout, a dropped connection or a 5xx."""
 
 
-def call(method, path, body=None, ok_404=False, ok_405=False):
-    """One API call; a 404 (ok_404) returns None, a 405 or 409 (ok_405) returns {"refused": <its message>, "status": <code>}.
+def call(method, path, body=None, ok_404=False, ok_405=False, ok_409=False):
+    """One API call; a 404 (ok_404) returns None, a 405 (ok_405) or 409 (ok_409) returns {"refused": <its message>, "status": <code>}.
 
     A timeout, a dropped connection or a 5xx raises Unanswered; any other HTTP error exits.
     """
@@ -91,7 +93,7 @@ def call(method, path, body=None, ok_404=False, ok_405=False):
     except urllib.error.HTTPError as e:
         if ok_404 and e.code == 404:
             return None
-        if ok_405 and e.code in (405, 409):
+        if (ok_405 and e.code == 405) or (ok_409 and e.code == 409):
             return {"refused": e.read().decode(errors="replace")[:300], "status": e.code}
         if e.code >= 500:
             raise Unanswered(f"{method} {path}: HTTP {e.code}") from e
@@ -165,8 +167,10 @@ def merge(number):
     PR when its checks pass however long they take: home-config #2538's checks
     ran 19 min, past this job's give-up (2026-12-18, tr-659). Forgejo schedules
     without looking at the checks and fires only on a later status, so the
-    direct merge keeps being tried for a PR whose checks are already green. At
-    the deadline a scheduled PR exits 0 unless its head's checks read red.
+    direct merge keeps being tried for a PR whose checks are already green. It
+    is scheduled only on the pending-checks refusal, since auto-merge waits on
+    checks and nothing else. At the deadline a scheduled PR, read again, exits
+    0 only while it is open, mergeable and its head's checks read pending.
     """
     deadline = time.monotonic() + MERGE_TIMEOUT_S
     refused = "not tried"
@@ -184,7 +188,7 @@ def merge(number):
                               {"Do": "squash", "delete_branch_after_merge": True}, ok_405=True)
                 if "refused" in (answer or {}):
                     refused = answer["refused"]
-                    if not scheduled:
+                    if not scheduled and PENDING_CHECKS in refused:
                         scheduled = schedule_auto_merge(number)
                 else:
                     pr = call("GET", f"/repos/{REPO}/pulls/{number}")
@@ -196,10 +200,15 @@ def merge(number):
         except Unanswered as e:
             refused = f"no answer from Forgejo ({e})"
         if time.monotonic() >= deadline:
-            if scheduled and checks_state(pr) not in ("failure", "error"):
-                print(f"PR #{number} not merged after {MERGE_TIMEOUT_S}s (last: {refused}); "
-                      "Forgejo auto-merge merges it when home-config's checks pass")
-                return
+            if scheduled:
+                pr, state = left_to_auto_merge(number, pr)
+                if pr.get("merged"):
+                    break
+                if state == "pending":
+                    print(f"PR #{number} not merged after {MERGE_TIMEOUT_S}s (last: {refused}); "
+                          "Forgejo auto-merge merges it when home-config's checks pass")
+                    return
+                refused = f"{refused}; head checks read {state}"
             raise SystemExit(f"PR #{number} did not merge in {MERGE_TIMEOUT_S}s (state {pr.get('state')}, "
                              f"mergeable {pr.get('mergeable')}, auto-merge {'scheduled' if scheduled else 'not scheduled'}; "
                              f"last: {refused})")
@@ -212,22 +221,23 @@ def merge(number):
 
 def schedule_auto_merge(number):
     """True once Forgejo holds an auto-merge for the PR: 201 scheduled it, 409 says one already exists."""
-    answer = call("POST", f"/repos/{REPO}/pulls/{number}/merge", AUTO_MERGE, ok_405=True) or {}
+    answer = call("POST", f"/repos/{REPO}/pulls/{number}/merge", AUTO_MERGE, ok_405=True, ok_409=True) or {}
     if answer.get("status") == 405:
         return False
     print(f"PR #{number}: auto-merge {'already scheduled' if answer.get('status') == 409 else 'scheduled'}")
     return True
 
 
-def checks_state(pr):
-    """The combined commit status of the PR's head (pending, success, failure, error), or "unknown"."""
-    sha = (pr.get("head") or {}).get("sha")
-    if not sha:
-        return "unknown"
+def left_to_auto_merge(number, pr):
+    """Read the PR again at the deadline: (pr, its head's combined status, or "unknown" when not open and mergeable)."""
     try:
-        return (call("GET", f"/repos/{REPO}/commits/{sha}/status") or {}).get("state") or "unknown"
+        pr = call("GET", f"/repos/{REPO}/pulls/{number}")
+        sha = (pr.get("head") or {}).get("sha")
+        if pr.get("merged") or pr.get("state") != "open" or not pr.get("mergeable") or not sha:
+            return pr, "unknown"
+        return pr, (call("GET", f"/repos/{REPO}/commits/{sha}/status") or {}).get("state") or "unknown"
     except Unanswered:
-        return "unknown"
+        return pr, "unknown"
 
 
 def on_base(sha):
