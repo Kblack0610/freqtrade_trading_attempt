@@ -67,6 +67,7 @@ SQUASH = {"Do": "squash", "delete_branch_after_merge": True}
 
 AUTO = bump_home_config.AUTO_MERGE
 PENDING = "not allowed to merge [reason: Not all required status checks successful]"
+CONFLICT = '{"message":"merge conflict","url":"https://git.kennethblack.me/api/swagger"}'
 HAS_MERGED = '{"ID":3462,"IssueID":3463,"HeadRepoID":15,"BaseRepoID":15,"HeadBranch":"trader-sha-b153c4f","BaseBranch":"master"}'
 
 
@@ -95,6 +96,8 @@ def forgejo(merge_answers, mergeable=True, schedule=201, checks="pending"):
             if answer == HAS_MERGED:
                 # Forgejo's ErrPullRequestHasMerged: auto-merge merged the PR before this POST.
                 state["merged"] = True
+                return {"refused": answer, "status": 409}
+            if answer == CONFLICT:
                 return {"refused": answer, "status": 409}
             if answer != "ok":
                 return {"refused": answer}
@@ -161,6 +164,15 @@ def test_merge_retries_a_409_whose_pr_does_not_read_merged_yet(monkeypatch):
     monkeypatch.setattr(bump_home_config.time, "sleep", lambda s: None)
     bump_home_config.merge(645)
     assert [b for m, _, b in log if m == "POST"] == [SQUASH, AUTO, SQUASH]
+
+
+def test_merge_fails_at_once_on_a_409_that_is_not_already_merged(monkeypatch):
+    # A conflict never merges; it is not retried for MERGE_TIMEOUT_S.
+    fake, log = forgejo([CONFLICT])
+    monkeypatch.setattr(bump_home_config, "call", fake)
+    with pytest.raises(SystemExit, match="HTTP 409 .*merge conflict"):
+        bump_home_config.merge(645)
+    assert [b for m, _, b in log if m == "POST"] == [SQUASH]
 
 
 def test_merge_counts_an_existing_auto_merge_as_scheduled(monkeypatch):
