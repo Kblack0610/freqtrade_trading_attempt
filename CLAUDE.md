@@ -16,7 +16,7 @@ Repo rules live in [docs/standards.md](docs/standards.md); the layout and comman
 
 ## Cluster
 
-- Never run Python or an analysis query inside a pod with `kubectl exec`: it shares the container memory limit (trader-web 512Mi OOM-killed by tr-213; league-52 by ar-4293). Read pod memory from Prometheus `container_memory_rss`; read data by port-forwarding `databases/svc/postgres` with the `web-database-url` key of Secret `freqtrade/trader-db` (read-only role), started with run_in_background and stopped by its PID, never `pkill -f`.
+- Never run Python or an analysis query inside a pod with `kubectl exec`: it shares the container memory limit (trader-web 512Mi OOM-killed by tr-213; league-52 by ar-4293). Read pod memory from Prometheus `container_memory_rss`; read data by port-forwarding `svc/trader-postgres` in namespace `freqtrade` (the host the Secret URL names since 2026-12-18, not `databases/svc/postgres`) with the `web-database-url` key of Secret `freqtrade/trader-db` (read-only role), started with run_in_background and stopped by its PID, never `pkill -f`.
 - `OOMKilled` is not always the pod's own limit: check `kubectl get events -A | grep SystemOOM` first (the lab PVC pins analysis and walk-forward to one node).
 - Pod N runs roster row N counting only non-comment, non-blank lines of `apps/freqtrade/roster.tsv`: use `grep -vc '^#\|^$'` before deleting a PVC (tr-144 wiped 5 unrelated pods by file line).
 - Delete a Job by `job/<name>`, never by selector (a selector delete removed every completed Job in the namespace).

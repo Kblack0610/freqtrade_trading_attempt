@@ -28,4 +28,4 @@ What this does not say: that news never moves price (a large, scheduled or excha
 python -m lab.events.research.news_latency --since 2026-11-15 --until 2026-12-09 --json out.json
 ```
 
-Port-forward `databases/svc/postgres` (never `kubectl exec` in a pod); the script prints the table above per source and writes every row to the JSON. The data window grows with the ledger: a rerun after a month or more adds items, and rss and edgar need far more before they say anything.
+Port-forward `freqtrade/svc/trader-postgres` (never `kubectl exec` in a pod); the script prints the table above per source and writes every row to the JSON. The data window grows with the ledger: a rerun after a month or more adds items, and rss and edgar need far more before they say anything.
