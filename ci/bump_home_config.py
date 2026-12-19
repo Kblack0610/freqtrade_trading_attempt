@@ -41,6 +41,9 @@ MERGE_POLL_S = 5
 MERGE_TIMEOUT_S = 900
 # The merge call's 405 while home-config's required checks are pending or red; the only refusal auto-merge resolves.
 PENDING_CHECKS = "Not all required status checks successful"
+# A field of the body Forgejo sends with the merge call's 409 when the PR has merged (ErrPullRequestHasMerged);
+# its other 409s (a merge conflict, a stale head) carry a message instead and never merge.
+HAS_MERGED = '"HeadBranch"'
 AUTO_MERGE = {"Do": "squash", "delete_branch_after_merge": True, "merge_when_checks_succeed": True}
 # Forgejo's commit list can trail a merge by a moment; it is re-read at this cadence.
 ON_BASE_POLL_S = 2
@@ -171,6 +174,13 @@ def merge(number):
     is scheduled only on the pending-checks refusal, since auto-merge waits on
     checks and nothing else. At the deadline a scheduled PR, read again, exits
     0 only while it is open, mergeable and its head's checks read pending.
+
+    A 409 on the direct merge whose body is Forgejo's ErrPullRequestHasMerged
+    means auto-merge got there first, between the PR read and the POST. The PR
+    is read back like a 200 and the loop goes on while it does not read merged
+    yet; any other 409 (a conflict) exits at once: home-config
+    #2615, #2616 and #2618 merged while their image jobs exited red on that 409
+    (2026-12-19, tr-664).
     """
     deadline = time.monotonic() + MERGE_TIMEOUT_S
     refused = "not tried"
@@ -185,8 +195,10 @@ def merge(number):
                 raise SystemExit(f"PR #{number} is closed, not merged")
             if pr.get("mergeable"):
                 answer = call("POST", f"/repos/{REPO}/pulls/{number}/merge",
-                              {"Do": "squash", "delete_branch_after_merge": True}, ok_405=True)
-                if "refused" in (answer or {}):
+                              {"Do": "squash", "delete_branch_after_merge": True}, ok_405=True, ok_409=True) or {}
+                if answer.get("status") == 409 and HAS_MERGED not in answer["refused"]:
+                    raise SystemExit(f"POST /repos/{REPO}/pulls/{number}/merge: HTTP 409 {answer['refused']}")
+                if "refused" in answer and answer.get("status") != 409:
                     refused = answer["refused"]
                     if not scheduled and PENDING_CHECKS in refused:
                         scheduled = schedule_auto_merge(number)
@@ -194,7 +206,8 @@ def merge(number):
                     pr = call("GET", f"/repos/{REPO}/pulls/{number}")
                     if pr.get("merged"):
                         break
-                    refused = "answered 200 but did not merge"
+                    refused = "answered 409 (already merged) but reads not merged" if "refused" in answer \
+                        else "answered 200 but did not merge"
             else:
                 refused = "Forgejo reads it not mergeable yet"
         except Unanswered as e:

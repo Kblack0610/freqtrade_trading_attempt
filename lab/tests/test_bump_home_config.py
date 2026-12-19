@@ -67,6 +67,8 @@ SQUASH = {"Do": "squash", "delete_branch_after_merge": True}
 
 AUTO = bump_home_config.AUTO_MERGE
 PENDING = "not allowed to merge [reason: Not all required status checks successful]"
+CONFLICT = '{"message":"merge conflict","url":"https://git.kennethblack.me/api/swagger"}'
+HAS_MERGED = '{"ID":3462,"IssueID":3463,"HeadRepoID":15,"BaseRepoID":15,"HeadBranch":"trader-sha-b153c4f","BaseBranch":"master"}'
 
 
 def forgejo(merge_answers, mergeable=True, schedule=201, checks="pending"):
@@ -88,9 +90,15 @@ def forgejo(merge_answers, mergeable=True, schedule=201, checks="pending"):
             return {} if schedule == 201 else {"refused": "x", "status": schedule}
         if method == "POST":
             answer = next(answers)
-            assert ok_405
+            assert ok_405 and ok_409
             if isinstance(answer, Exception):
                 raise answer
+            if answer == HAS_MERGED:
+                # Forgejo's ErrPullRequestHasMerged: auto-merge merged the PR before this POST.
+                state["merged"] = True
+                return {"refused": answer, "status": 409}
+            if answer == CONFLICT:
+                return {"refused": answer, "status": 409}
             if answer != "ok":
                 return {"refused": answer}
             state["merged"] = True
@@ -129,6 +137,42 @@ def test_merge_hands_checks_that_outlast_the_deadline_to_auto_merge(monkeypatch,
     bump_home_config.merge(645)
     assert [b for m, _, b in log if m == "POST"] == [SQUASH, AUTO, SQUASH]
     assert "auto-merge merges it" in capsys.readouterr().out
+
+
+def test_merge_reads_a_409_after_auto_merge_as_merged(monkeypatch, capsys):
+    # home-config #2615, #2616, #2618 (2026-12-19): auto-merge merged the PR, the next squash POST got 409, the job exited red.
+    fake, log = forgejo([PENDING, HAS_MERGED])
+    monkeypatch.setattr(bump_home_config, "call", fake)
+    monkeypatch.setattr(bump_home_config.time, "sleep", lambda s: None)
+    bump_home_config.merge(645)
+    assert [b for m, _, b in log if m == "POST"] == [SQUASH, AUTO, SQUASH]
+    assert log[-1] == ("GET", PULL, None)
+    assert "merged #645 as abcdef0" in capsys.readouterr().out
+
+
+def test_merge_retries_a_409_whose_pr_does_not_read_merged_yet(monkeypatch):
+    # The PR read back after the 409 can trail the merge; the loop reads it again instead of failing.
+    fake, log = forgejo([PENDING, HAS_MERGED])
+    reads = iter([False, False, False, True])
+    plain = fake
+    def lagging(method, path, body=None, **kw):
+        answer = plain(method, path, body, **kw)
+        if method == "GET" and path == PULL:
+            answer = {**answer, "merged": next(reads), "state": "open"}
+        return answer
+    monkeypatch.setattr(bump_home_config, "call", lagging)
+    monkeypatch.setattr(bump_home_config.time, "sleep", lambda s: None)
+    bump_home_config.merge(645)
+    assert [b for m, _, b in log if m == "POST"] == [SQUASH, AUTO, SQUASH]
+
+
+def test_merge_fails_at_once_on_a_409_that_is_not_already_merged(monkeypatch):
+    # A conflict never merges; it is not retried for MERGE_TIMEOUT_S.
+    fake, log = forgejo([CONFLICT])
+    monkeypatch.setattr(bump_home_config, "call", fake)
+    with pytest.raises(SystemExit, match="HTTP 409 .*merge conflict"):
+        bump_home_config.merge(645)
+    assert [b for m, _, b in log if m == "POST"] == [SQUASH]
 
 
 def test_merge_counts_an_existing_auto_merge_as_scheduled(monkeypatch):
