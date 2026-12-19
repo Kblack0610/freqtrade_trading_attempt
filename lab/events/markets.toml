@@ -237,7 +237,7 @@ bar_volume_share = 0.1
 # a winning account long before it, so a fill here is no claim a stake would be taken.
 sportsbook_depth = 1000
 
-# A venue whose bars lack a quote or a volume gets them modelled from the close (backtest.load_bars).
+# A venue whose bars lack a quote or a volume gets them modelled (backtest.load_bars): a quote from the close, a depth fixed.
 [backtest.bars.polymarket]
 # Polymarket global's prices-history serves one price, stored as close; bid, ask and volume are null (tr-657).
 # A cent each side of it: a taker pays the close plus a cent, the venue's tick (a longshot under 0.04 quotes in
@@ -246,6 +246,12 @@ spread = 0.02
 # Contracts each side shows; nothing measures it. A longshot order buys the side priced near 0.90, about 11 contracts
 # for a stake of 10, so depth_share of this (50) fills it whole: a window scores the rule, not the room in the book.
 depth = 100
+
+[backtest.bars.polymarket_us]
+# Polymarket US bars serve a bid and ask (price-history longPrice and shortPrice) but no close or volume, so there is
+# no spread to model and depth alone stands in. 1000 contracts a side, as [paper] unsized_depth for this venue, so a
+# backtest and the paper league fill the same order the same way; nothing measures it (tr-663).
+depth = 1000
 
 # Fees per venue (lab/market.py entry_fee and settlement_fee; facts in docs/markets.md, Fees). A venue with no table costs nothing.
 [backtest.fees.kalshi]

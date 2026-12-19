@@ -274,6 +274,29 @@ def test_polymarket_global_bars_are_modelled_so_longshot_orders():
     assert [o.side for o in orders] == ["no"]
     assert take(orders[0], row.bid, row.ask, depth, depth, 0, share) is not None  # and it fills
 
+
+
+def test_polymarket_us_bars_get_a_depth_so_a_longshot_backtest_fills(tmp_path):
+    from lab.events.families import Longshot
+    from lab.events.history import SCHEMAS
+    fs, root = pafs.LocalFileSystem(), str(tmp_path / "bars")
+    fs.create_dir(f"{root}/venue=polymarket_us", recursive=True)
+    # a US bar as the adapter stores it: a bid and ask from longPrice and shortPrice, no close, no volume
+    pq.write_table(pa.table({"venue": ["polymarket_us"], "market_id": ["A"], "ts": [T0], "period_s": [3600],
+                             "bid": [0.03], "ask": [0.05], "open": [None], "high": [None], "low": [None],
+                             "close": [None], "volume": [None], "open_interest": [None]}, schema=SCHEMAS["bars"]),
+                   f"{root}/venue=polymarket_us/date={T0.date()}.parquet", filesystem=fs)
+    b = backtest.load_bars(fs, root, "polymarket_us", T0.date(), T0.date() + dt.timedelta(days=1),
+                           BCFG["bar_volume_share"], BCFG["bars"]["polymarket_us"])
+    assert b[["depth_yes", "depth_no"]].notna().all().all()
+    assert (b.bid.iloc[0], b.ask.iloc[0]) == (0.03, 0.05)  # the served quote is kept
+    fam = CFG["families"]["longshot"]
+    params = next(p for p in fam["bands"] if p["buy"] == "no")
+    strategy = Longshot(params | {"hours": 24, "max_spread": fam["max_spread"], "stake": fam["stake"]})
+    m = Market("A", None, None, "A", None, "binary", None, T0 + dt.timedelta(hours=12))
+    fills, sent, _ = go(b, strategy, {"A": m}, {"A": resolved("A", "no", 0.0)}, BCFG["fees"]["polymarket_us"])
+    assert sent == 1 and len(fills) == 1 and fills.contracts.iloc[0] > 0
+
 # The register and the store
 def seed_markets(conn, ids, venue="kalshi"):
     conn.execute("INSERT INTO venues (venue, title, kind) VALUES (%s, 'K', 'exchange') ON CONFLICT DO NOTHING", (venue,))

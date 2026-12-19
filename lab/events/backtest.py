@@ -6,7 +6,7 @@ The replay (replay, settle):
   depth_no at the bid. load_quotes builds one from the recorder's change-only quotes; load_bars builds one from
   the history backfill's bars, which carry no sizes, so there each side's depth is `bar_volume_share` of the
   contracts the period traded. A venue whose bars lack a quote or a volume (Polymarket global serves only a price)
-  has them modelled from the close by `[backtest.bars.<venue>]`.
+  has them modelled by `[backtest.bars.<venue>]`: a quote from the close, a depth from a fixed size.
 - The strategy sees the rows in time order, each with its market's metadata and never its resolution, and
   returns orders. It is handed nothing from later than the row, so it cannot read the future.
 - An order fills against the book as it stood `latency_s` later (the market's last row at or before then): YES at
@@ -128,7 +128,8 @@ def load_bars(fs: pafs.FileSystem, root: str, venue: str, start: dt.date, end: d
     """The backfill's bars (<root>/venue=<v>/date=<d>.parquet, d the settle date) of every market settled start to
     end, end exclusive. A bar has no sizes, so each side may take `share` of the contracts the period traded.
     `model` ([backtest.bars.<venue>]) stands in for what a venue's bars do not serve: a null bid or ask is the
-    close less or plus half `spread`, and a null volume gives each side `depth` contracts."""
+    close less or plus half `spread`, and a null volume gives each side `depth` contracts. Either key may be left out
+    (Polymarket US bars serve a bid and ask but no close or volume, so its model has only `depth`)."""
     parts = []
     for d in _days(start, end):
         key = f"{root}/venue={venue}/date={d}.parquet"
@@ -140,9 +141,10 @@ def load_bars(fs: pafs.FileSystem, root: str, venue: str, start: dt.date, end: d
     b = pd.concat(parts, ignore_index=True)
     bid, ask = b["bid"].astype(float), b["ask"].astype(float)
     depth = b["volume"].astype(float) * share
-    if model:
+    if model and "spread" in model:
         close, half = b["close"].astype(float), model["spread"] / 2
         bid, ask = bid.fillna(close - half), ask.fillna(close + half)
+    if model and "depth" in model:
         depth = depth.fillna(float(model["depth"]))
     return _book(b.assign(bid=bid, ask=ask, depth_yes=depth, depth_no=depth))
 
