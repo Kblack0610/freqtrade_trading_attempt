@@ -760,7 +760,8 @@ class Loader:
     def bars(self, start: dt.date, end: dt.date) -> pd.DataFrame:
         c = self.cfg
         return backtest.load_bars(self.fs, f"{c['recorder']['bucket']}/{c['history']['prefix']}/bars", self.venue,
-                                  start, end, c["backtest"]["bar_volume_share"])
+                                  start, end, c["backtest"]["bar_volume_share"],
+                                  c["backtest"].get("bars", {}).get(self.venue))
 
     def window(self) -> None:
         self.cache, self.known, self.fairs = {}, None, {}

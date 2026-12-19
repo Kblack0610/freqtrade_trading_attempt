@@ -239,6 +239,41 @@ def test_load_bars_takes_a_share_of_each_periods_volume_as_depth(tmp_path):
     assert b[["depth_yes", "depth_no"]].iloc[0].tolist() == [20.0, 20.0]
 
 
+
+def test_load_bars_models_a_close_only_bar_into_a_quote_and_depth(tmp_path):
+    from lab.events.history import SCHEMAS
+    fs, root = pafs.LocalFileSystem(), str(tmp_path / "bars")
+    fs.create_dir(f"{root}/venue=polymarket", recursive=True)
+    pq.write_table(pa.table({"venue": ["polymarket"] * 2, "market_id": ["A", "B"], "ts": [T0, T0], "period_s": [3600] * 2,
+                             "bid": [None, 0.3], "ask": [None, 0.32], "open": [None] * 2, "high": [None] * 2,
+                             "low": [None] * 2, "close": [0.05, 0.31], "volume": [None, 40.0],
+                             "open_interest": [None] * 2}, schema=SCHEMAS["bars"]),
+                   f"{root}/venue=polymarket/date={T0.date()}.parquet", filesystem=fs)
+    days = (T0.date(), T0.date() + dt.timedelta(days=1))
+    raw = backtest.load_bars(fs, root, "polymarket", *days, 0.1)
+    assert raw[["bid", "ask", "depth_yes"]].iloc[0].isna().all()  # no model: a close-only bar has no quote
+    b = backtest.load_bars(fs, root, "polymarket", *days, 0.1, {"spread": 0.02, "depth": 100})
+    a, served = b.iloc[0], b.iloc[1]
+    assert (round(a.bid, 9), round(a.ask, 9), a.depth_yes, a.depth_no) == (0.04, 0.06, 100.0, 100.0)
+    assert (served.bid, served.ask, served.depth_yes) == (0.3, 0.32, 4.0)  # what a bar serves is kept
+
+
+def test_polymarket_global_bars_are_modelled_so_longshot_orders():
+    from lab.events.families import Longshot
+    from lab.market import take
+    cfg = load_config()
+    bars, share = cfg["backtest"]["bars"]["polymarket"], cfg["backtest"]["depth_share"]
+    close, depth = 0.05, float(bars["depth"])
+    row = next(pd.DataFrame({"market_id": ["A"], "ts": [pd.Timestamp(T0)], "bid": [close - bars["spread"] / 2],
+                             "ask": [close + bars["spread"] / 2], "depth_yes": [depth], "depth_no": [depth]}
+                            ).itertuples(index=False))
+    m = Market("A", None, None, "A", None, "binary", None, T0 + dt.timedelta(hours=12))
+    params = next(p for p in cfg["families"]["longshot"]["bands"] if p["buy"] == "no")
+    orders = Longshot(params | {"hours": 24, "max_spread": cfg["families"]["longshot"]["max_spread"],
+                                "stake": cfg["families"]["longshot"]["stake"]}).on_book(row, m)
+    assert [o.side for o in orders] == ["no"]
+    assert take(orders[0], row.bid, row.ask, depth, depth, 0, share) is not None  # and it fills
+
 # The register and the store
 def seed_markets(conn, ids, venue="kalshi"):
     conn.execute("INSERT INTO venues (venue, title, kind) VALUES (%s, 'K', 'exchange') ON CONFLICT DO NOTHING", (venue,))

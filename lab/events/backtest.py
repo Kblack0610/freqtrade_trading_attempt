@@ -5,7 +5,8 @@ The replay (replay, settle):
 - A book is one row per market and time: bid, ask, and the contracts each side can take, depth_yes at the ask and
   depth_no at the bid. load_quotes builds one from the recorder's change-only quotes; load_bars builds one from
   the history backfill's bars, which carry no sizes, so there each side's depth is `bar_volume_share` of the
-  contracts the period traded.
+  contracts the period traded. A venue whose bars lack a quote or a volume (Polymarket global serves only a price)
+  has them modelled from the close by `[backtest.bars.<venue>]`.
 - The strategy sees the rows in time order, each with its market's metadata and never its resolution, and
   returns orders. It is handed nothing from later than the row, so it cannot read the future.
 - An order fills against the book as it stood `latency_s` later (the market's last row at or before then): YES at
@@ -122,19 +123,28 @@ def load_quotes(fs: pafs.FileSystem, root: str, venue: str, start: dt.date, end:
     return _book(q.assign(depth_yes=q["ask_size"], depth_no=q["bid_size"]))
 
 
-def load_bars(fs: pafs.FileSystem, root: str, venue: str, start: dt.date, end: dt.date, share: float) -> pd.DataFrame:
+def load_bars(fs: pafs.FileSystem, root: str, venue: str, start: dt.date, end: dt.date, share: float,
+              model: dict | None = None) -> pd.DataFrame:
     """The backfill's bars (<root>/venue=<v>/date=<d>.parquet, d the settle date) of every market settled start to
-    end, end exclusive. A bar has no sizes, so each side may take `share` of the contracts the period traded."""
+    end, end exclusive. A bar has no sizes, so each side may take `share` of the contracts the period traded.
+    `model` ([backtest.bars.<venue>]) stands in for what a venue's bars do not serve: a null bid or ask is the
+    close less or plus half `spread`, and a null volume gives each side `depth` contracts."""
     parts = []
     for d in _days(start, end):
         key = f"{root}/venue={venue}/date={d}.parquet"
         if fs.get_file_info(key).type == pafs.FileType.File:
-            parts.append(pq.read_table(key, filesystem=fs, columns=["market_id", "ts", "bid", "ask", "volume"]).to_pandas())
+            parts.append(pq.read_table(key, filesystem=fs,
+                                       columns=["market_id", "ts", "bid", "ask", "close", "volume"]).to_pandas())
     if not parts:
         return _empty()
     b = pd.concat(parts, ignore_index=True)
+    bid, ask = b["bid"].astype(float), b["ask"].astype(float)
     depth = b["volume"].astype(float) * share
-    return _book(b.assign(depth_yes=depth, depth_no=depth))
+    if model:
+        close, half = b["close"].astype(float), model["spread"] / 2
+        bid, ask = bid.fillna(close - half), ask.fillna(close + half)
+        depth = depth.fillna(float(model["depth"]))
+    return _book(b.assign(bid=bid, ask=ask, depth_yes=depth, depth_no=depth))
 
 
 def load_markets(conn, venue: str, ids: Iterable[str]) -> tuple[dict, dict]:
