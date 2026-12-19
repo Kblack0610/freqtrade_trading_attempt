@@ -171,6 +171,12 @@ def merge(number):
     is scheduled only on the pending-checks refusal, since auto-merge waits on
     checks and nothing else. At the deadline a scheduled PR, read again, exits
     0 only while it is open, mergeable and its head's checks read pending.
+
+    A 409 on the direct merge is Forgejo's ErrPullRequestHasMerged: auto-merge
+    got there first, between the PR read and the POST. The PR is read back like
+    a 200 and the loop goes on while it does not read merged yet: home-config
+    #2615, #2616 and #2618 merged while their image jobs exited red on that 409
+    (2026-12-19, tr-664).
     """
     deadline = time.monotonic() + MERGE_TIMEOUT_S
     refused = "not tried"
@@ -185,8 +191,8 @@ def merge(number):
                 raise SystemExit(f"PR #{number} is closed, not merged")
             if pr.get("mergeable"):
                 answer = call("POST", f"/repos/{REPO}/pulls/{number}/merge",
-                              {"Do": "squash", "delete_branch_after_merge": True}, ok_405=True)
-                if "refused" in (answer or {}):
+                              {"Do": "squash", "delete_branch_after_merge": True}, ok_405=True, ok_409=True) or {}
+                if "refused" in answer and answer.get("status") != 409:
                     refused = answer["refused"]
                     if not scheduled and PENDING_CHECKS in refused:
                         scheduled = schedule_auto_merge(number)
@@ -194,7 +200,8 @@ def merge(number):
                     pr = call("GET", f"/repos/{REPO}/pulls/{number}")
                     if pr.get("merged"):
                         break
-                    refused = "answered 200 but did not merge"
+                    refused = f"answered 409 but reads not merged ({answer['refused']})" if "refused" in answer \
+                        else "answered 200 but did not merge"
             else:
                 refused = "Forgejo reads it not mergeable yet"
         except Unanswered as e:
