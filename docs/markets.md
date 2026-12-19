@@ -63,7 +63,7 @@ What the venues serve:
 
 - Kalshi: `/historical/cutoff` was 2026-09-06 for both markets and trades. The archive reaches back to 2021-06, and markets settled in the few hours around the cutoff appear on both sides. Archive candles use bare field names (`yes_bid.close`), live ones the `_dollars` and `_fp` names; the adapter reads both. One request returns at most 5,000 candles, so a long market is read in windows.
 - Polymarket global: `/v2/prices-history` takes the YES token id. The list gives the condition id, so each market costs one Gamma lookup (`/markets?condition_ids=<id>&closed=true`, first of `clobTokenIds`) before its history, which pages by cursor. The data API refuses a window over 15 days (400, seen 2026-11-14), so a market's life is asked for in 15-day windows. Only a price is served, stored as `close`; the backtest models a bid, ask and depth from it (`[backtest.bars.polymarket]`).
-- Polymarket US: `/v1/price-history?symbol=<slug>` returns `longPrice` and `shortPrice`; the YES ask is `longPrice` and the bid is 1 - `shortPrice`. Its list carries no volume.
+- Polymarket US: `/v1/price-history?symbol=<slug>` returns `longPrice` and `shortPrice`; the YES ask is `longPrice` and the bid is 1 - `shortPrice`. Its list carries no volume, so bars have none and the backtest gives each side a fixed depth (`[backtest.bars.polymarket_us]`, 1000 contracts as `[paper] unsized_depth`; tr-663).
 - Manifold: `/v0/markets` pages by the last id, 1,000 a page; history keeps resolved binary markets.
 
 ## Backtest
