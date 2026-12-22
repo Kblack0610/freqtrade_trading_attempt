@@ -339,3 +339,22 @@ def test_decision_queries_read_the_action_index_not_the_table(conn):
             assert "Index Only Scan using decisions_action on decisions" in plan, plan
     finally:
         conn.execute("RESET enable_seqscan")
+
+
+def test_decision_queries_choose_the_indexes_once_the_table_is_vacuumed(conn):
+    """ar-11190: an empty visibility map sent both queries back to seq scans of a 1.6 GB table on every scrape. The
+    planner is left free here: it must pick index-only scans by itself, and autovacuum must keep the map set."""
+    from web.exporter import DECISIONS, UNTRACED
+
+    conn.execute("INSERT INTO decisions (league, account, venue, instrument, decided_at, action, rule, inputs, "
+                 "fill_source, fill_id) SELECT 'event_contracts', 'a' || n % 40, 'kalshi', 'm' || n, "
+                 "now() - n * interval '1 minute', 'enter', 'r', "
+                 "(SELECT jsonb_agg(md5((n * i)::text)) FROM generate_series(1, 30) i), 'paper', n "
+                 "FROM generate_series(1, 20000) n")
+    conn.execute("VACUUM ANALYZE decisions")
+    for sql in (DECISIONS, UNTRACED):
+        plan = "\n".join(r[0] for r in conn.execute("EXPLAIN " + sql).fetchall())
+        assert "Seq Scan on decisions" not in plan, plan
+        assert "Index Only Scan using decisions_action on decisions" in plan, plan
+    options = conn.execute("SELECT reloptions FROM pg_class WHERE oid = 'decisions'::regclass").fetchone()[0]
+    assert "autovacuum_vacuum_insert_scale_factor=0.02" in (options or []), options
