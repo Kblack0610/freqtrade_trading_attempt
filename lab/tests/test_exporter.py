@@ -376,11 +376,20 @@ def test_account_reads_of_the_paper_ledger_do_not_scan_it(conn):
                  "10, 0.5, 0, now(), 1 FROM generate_series(1, 40000) n")
     conn.execute("VACUUM ANALYZE paper_accounts")
     conn.execute("VACUUM ANALYZE paper_orders")
-    scans = "SELECT seq_scan FROM pg_stat_xact_user_tables WHERE relname = 'paper_orders'"
     newest = conn.execute("SELECT max(sent_at) FROM paper_orders").fetchone()[0]
+
+    def scans() -> int:
+        return conn.execute("SELECT seq_scan FROM pg_stat_xact_user_tables WHERE relname = 'paper_orders'").fetchone()[0]
+
     with conn.transaction():
+        before = scans()  # not 0: the fixture's TRUNCATE rebuilt each index with a scan
         assert paper.cash(conn, "a7", 1000) == 1100  # 100 settled orders, 1 profit each
-        assert conn.execute(scans).fetchone()[0] == 0
+        assert scans() == before
         # an account with no order gives its venue no row, as before
         assert conn.execute(PAPER_ORDERS).fetchall() == [("kalshi", newest)]
-        assert conn.execute(scans).fetchone()[0] == 0
+        assert scans() == before
+    with conn.transaction(force_rollback=True):  # without the index the same read scans, so the count sees the fault
+        conn.execute("DROP INDEX paper_orders_account_sent_at")
+        before = scans()
+        paper.cash(conn, "a7", 1000)
+        assert scans() == before + 1
