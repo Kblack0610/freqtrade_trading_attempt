@@ -215,10 +215,15 @@ Two kinds of time limit the pipeline, and they need different fixes.
 - **Compute time** is machine hours: walk-forward folds, backfill. More or faster machines and less redundant work shorten it.
 - **Calendar time** is evidence that only arrives as days pass: new out-of-sample months, paper trades, a BTC fall during the dry run. More machines do not shorten it; only a design that asks for less of it, or finds the same evidence in history, does.
 
-To see the compute backlog, read the newest run of each kind:
+To see the compute backlog, read the newest run of each kind. The script runs here, never in a pod (why: [CLAUDE.md](../CLAUDE.md), Cluster). Keep a port-forward open in a second shell:
 
 ```sh
-kubectl --context home-k3s -n freqtrade exec deploy/trader-web -c web -- python -c "
+kubectl --context home-k3s -n freqtrade port-forward svc/trader-postgres 15432:5432
+```
+
+```sh
+export DATABASE_URL="$(kubectl --context home-k3s -n freqtrade get secret trader-db -o jsonpath='{.data.web-database-url}' | base64 -d | sed 's|@[^/]*/|@localhost:15432/|')"
+uv run --no-project --with 'psycopg[binary]' python -c "
 import os, psycopg
 c = psycopg.connect(os.environ['DATABASE_URL'])
 for kind in ('analysis', 'walkforward'):
