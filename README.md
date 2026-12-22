@@ -413,6 +413,7 @@ The first run fetches full history (5m since 2019 on binanceus is the long pole)
 - `056`: `input_readings`, what our own input readers read (`lab/inputs/__init__.py`; the first is `lab/inputs/nws.py`), one row per input, key and read time.
 - `057`: `decisions` keyed by fill source, account, fill id and decided_at, so league bots (whose trade ids repeat across bots) join it: `lab/crypto/ingest.py` writes one `crypto` decision per traced bot trade.
 - `069`: the bankroll's day stop (`day`, `day_open`, `day_stop`) and `blind`, its cap now `[bankroll] ceiling`; `paper_accounts.money`, a lane account the bankroll sums.
+- `086`: an index on `paper_orders (account, sent_at)`, so a read of one account's orders (the paper pass, `/markets`, the exporter's newest order per venue) does not scan the ledger (tr-667).
 - `080`: `system_diagnostics`, the nightly diagnostics: as_of, strategy, exchange, diagnostic, value, low, high and ok per system strategy x venue, written by `lab/crypto/diagnostics.py` (report only).
 - `076`: range indexes on `paper_orders (sent_at)`, `paper_orders (settled_at)`, `bot_trades (open_date)` and `bot_trades (close_date)`, so `web/history.py`, the one definition of orders, fills, markets and P&L over a date range that `/today` reads, does not scan the ledger (tr-609).
 - `075`: `variation_daily`, one daily would-have return per EWMAC variation and venue, rebuilt by `lab/crypto/variations.py` on every analysis (tr-604).
