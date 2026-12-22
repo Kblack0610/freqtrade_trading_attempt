@@ -358,3 +358,29 @@ def test_decision_queries_choose_the_indexes_once_the_table_is_vacuumed(conn):
         assert "Index Only Scan using decisions_action on decisions" in plan, plan
     options = conn.execute("SELECT reloptions FROM pg_class WHERE oid = 'decisions'::regclass").fetchone()[0]
     assert "autovacuum_vacuum_insert_scale_factor=0.02" in (options or []), options
+
+
+def test_account_reads_of_the_paper_ledger_do_not_scan_it(conn):
+    """tr-667: 063 dropped the only index over all of an account's orders, so each account's cash in a paper pass, and
+    the newest order per venue on every scrape, read the whole table. The planner is left free; Postgres's own count of
+    the transaction's seq scans is the check, so the callers run as they are."""
+    from lab.stages import paper
+    from web.exporter import PAPER_ORDERS
+
+    conn.execute("INSERT INTO paper_accounts (account, family, venue, variant, params, capital, started_at) "
+                 "SELECT 'a' || n, 'longshot', 'kalshi', 'v' || n, '{}', 1000, now() FROM generate_series(0, 399) n")
+    conn.execute("INSERT INTO paper_accounts (account, family, venue, variant, params, capital, started_at) "
+                 "VALUES ('idle', 'longshot', 'manifold', 'v', '{}', 1000, now())")
+    conn.execute("INSERT INTO paper_orders (account, market_id, side, stake, sent_at, quoted_at, contracts, price, fee, "
+                 "settled_at, profit) SELECT 'a' || n % 400, 'm' || n, 'no', 10, now() - n * interval '1 minute', now(), "
+                 "10, 0.5, 0, now(), 1 FROM generate_series(1, 40000) n")
+    conn.execute("VACUUM ANALYZE paper_accounts")
+    conn.execute("VACUUM ANALYZE paper_orders")
+    scans = "SELECT seq_scan FROM pg_stat_xact_user_tables WHERE relname = 'paper_orders'"
+    newest = conn.execute("SELECT max(sent_at) FROM paper_orders").fetchone()[0]
+    with conn.transaction():
+        assert paper.cash(conn, "a7", 1000) == 1100  # 100 settled orders, 1 profit each
+        assert conn.execute(scans).fetchone()[0] == 0
+        # an account with no order gives its venue no row, as before
+        assert conn.execute(PAPER_ORDERS).fetchall() == [("kalshi", newest)]
+        assert conn.execute(scans).fetchone()[0] == 0

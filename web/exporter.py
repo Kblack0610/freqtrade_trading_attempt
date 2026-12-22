@@ -57,8 +57,12 @@ RECONCILE = ("SELECT bot, kind, count(*) AS n, avg(delay_s) AS delay_s, avg(pric
              "avg(profit_gap) AS profit FROM reconcile GROUP BY 1, 2")
 # Each venue's newest paper order, filled or not: a venue in [paper] venues past its quiet_after_h while its recorder is
 # fresh is a league that stopped placing orders (0 from 2026-11-15 to 11-17 with every job green; tr-327).
-PAPER_ORDERS = ("SELECT a.venue, max(o.sent_at) AS newest FROM paper_orders o JOIN paper_accounts a USING (account) "
-                "GROUP BY 1")
+# Read per account from paper_orders_account_sent_at: a GROUP BY over the join seq-scans every order each scrape (tr-667).
+PAPER_ORDERS = """
+SELECT a.venue, max(o.sent_at) AS newest FROM paper_accounts a
+CROSS JOIN LATERAL (SELECT sent_at FROM paper_orders WHERE account = a.account ORDER BY sent_at DESC LIMIT 1) o
+GROUP BY 1
+"""
 # Only [paper] venues' accounts, as PAPER_ORDERS: a venue taken out of [paper] has no pass to mark its accounts again.
 PAPER = ("SELECT account, capital, equity, open_positions, marked_at FROM paper_accounts "
          "WHERE marked_at IS NOT NULL AND venue = ANY(%s)")
