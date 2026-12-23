@@ -12,7 +12,10 @@ What is retried depends on the method. A 429 means the provider did not act on t
 retried on it. A 5xx is retried only for an idempotent method (IDEMPOTENT): a POST or PATCH that drew a 5xx may
 have been carried out, an order placed, so it is returned to the caller at once. A timeout or dropped connection
 is retried the same way for an idempotent method, after page_gap_s * 2^n, and raised at once for a write, for the
-same reason; it says nothing about the rate, so it does not hold the shared budget. params and headers may be callables, rebuilt on every
+same reason; it says nothing about the rate, so it does not hold the shared budget. A POST path the client names in
+`reads` changes nothing at the provider (Kraken takes POST for a balance read, a token exchange is a POST), so it is
+retried as a GET is. `fault` finds a provider's own server error inside a 2xx body (Kraken's EGeneral:Internal error
+is an HTTP 200); it is asked for the methods and paths a 5xx is retried for, and answered like one. params and headers may be callables, rebuilt on every
 attempt, so a signature over a timestamp is fresh on each retry; body may be a callable too, called after params and
 before headers, so a nonce in the body (Kraken) is fresh on each retry.
 """
@@ -94,8 +97,10 @@ def retry_after(r) -> float | None:
 
 class Api:
     def __init__(self, name: str, cfg: dict, session: requests.Session | None = None, sleep=None,
-                 budget: Budget | None = None):
+                 budget: Budget | None = None, reads: frozenset[str] = frozenset(),
+                 fault: Callable[[requests.Response], bool] | None = None):
         self.name = name
+        self.reads, self.fault = reads, fault
         self.base = cfg["base_url"].rstrip("/")
         self.limit = int(cfg.get("page_limit", 1000))
         self.gap = float(cfg.get("page_gap_s", 0.5))
@@ -124,6 +129,7 @@ class Api:
         stands in for path in the retry log line when the path itself is private; nothing else is ever logged.
         """
         method = method.upper()
+        repeatable = method in IDEMPOTENT or (method == "POST" and path in self.reads)
         for attempt in range(self.retries + 1):
             self._turn()
             q = params() if callable(params) else params
@@ -132,14 +138,15 @@ class Api:
                 r = self.http.request(method, f"{self.base}{path}", params=q, json=b,
                                       headers=headers(q) if callable(headers) else headers, timeout=self.timeout)
             except (requests.ConnectionError, requests.Timeout) as e:
-                if method not in IDEMPOTENT or attempt == self.retries:
+                if not repeatable or attempt == self.retries:
                     raise
                 wait = min(60.0, max(self.gap, 0.5) * 2 ** (attempt + 1))
                 print(f"markets: {self.name}: {type(e).__name__} on {method} {label or path}, retry in {wait:g}s",
                       flush=True)
                 self.sleep(wait)
                 continue
-            retry = r.status_code == 429 or (r.status_code >= 500 and method in IDEMPOTENT)
+            retry = r.status_code == 429 or (repeatable and (
+                r.status_code >= 500 or (r.status_code < 400 and self.fault is not None and self.fault(r))))
             if not retry or attempt == self.retries:
                 return r
             wait = retry_after(r)

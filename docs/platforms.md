@@ -286,7 +286,7 @@ Only Alpaca and the Tastytrade sandbox can be practised on without money: IBKR p
 ### Tastytrade
 
 - Status: held. Tastytrade approved the account on 2026-11-13; it holds two individual accounts. Options level: defined-risk spreads, no naked selling (human, 2026-11-12).
-- Read path: `TastytradeRead` in `lab/money/broker.py`. `python -m lab.money.broker read` trades the refresh token for a `read`-scoped access token, then writes one `broker_balances` row per account, `tastytrade_<last4>`: cash is `cash-balance`, equity `net-liquidating-value`, buying power `equity-buying-power`, positions the open positions. A refused token exchange is not retried, because repeated failed logins block the IP.
+- Read path: `TastytradeRead` in `lab/money/broker.py`. `python -m lab.money.broker read` trades the refresh token for a `read`-scoped access token, then writes one `broker_balances` row per account, `tastytrade_<last4>`: cash is `cash-balance`, equity `net-liquidating-value`, buying power `equity-buying-power`, positions the open positions. A refused token exchange (a 4xx) is not retried, because repeated failed logins block the IP; a 5xx or a timeout on it is.
 - Credentials: a personal OAuth app (rbw `trading/tastytrade`: client id and secret) and its grant (rbw `trading/tastytrade_refresh`: the refresh token), in SOPS trader-brokers. The grant holds `read trade openid` (human, 2026-11-13); before any strategy trades here, a read-only grant for the reader and a trade grant for the trading service alone (tr-274). Regenerating the client secret revokes every grant.
 - Strategy fit: options and futures.
 - API:

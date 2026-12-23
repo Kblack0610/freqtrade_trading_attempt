@@ -184,6 +184,31 @@ def test_an_idempotent_method_is_sent_again_after_a_dropped_connection(method, e
     assert clock.slept == [1.0, 0.1] and shared.holds == []
 
 
+def reader(*answers, **kw):
+    clock, wire = Clock(), Wire(*answers)
+    return Api("v", {"base_url": "https://venue.test", "page_gap_s": 0.1, "retries": 3}, wire, sleep=clock.sleep,
+               reads=frozenset({"/balance"}), **kw), wire
+
+
+@pytest.mark.parametrize("first", [Resp(503), requests.Timeout("slow"), requests.ConnectionError("down")])
+def test_a_post_path_that_only_reads_is_sent_again_and_any_other_post_is_not(first):
+    """Tastytrade's token exchange drew one 503 and failed the hourly broker read (2026-12-23, ar-10116)."""
+    a, wire = reader(first, Resp(200))
+    assert a.request("POST", "/balance").status_code == 200 and len(wire.sent) == 2
+    a, wire = reader(Resp(503), Resp(200))
+    assert a.request("POST", "/orders").status_code == 503 and len(wire.sent) == 1
+
+
+def test_a_fault_in_a_2xx_body_is_sent_again_only_where_a_5xx_would_be():
+    fault = {"fault": lambda r: r.status_code == 200}
+    a, wire = reader(Resp(200), Resp(201), **fault)
+    assert a.request("POST", "/balance").status_code == 201 and len(wire.sent) == 2
+    a, wire = reader(Resp(200), Resp(201), **fault)
+    assert a.request("POST", "/orders").status_code == 200 and len(wire.sent) == 1
+    a, wire = reader(*[Resp(200)] * 4, **fault)
+    assert a.request("POST", "/balance").status_code == 200 and len(wire.sent) == 4  # out of retries: the caller reads it
+
+
 def test_dropped_connections_run_out_of_retries():
     a, wire, _ = wired(*[requests.ConnectionError("down")] * 4)
     with pytest.raises(requests.ConnectionError):
