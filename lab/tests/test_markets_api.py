@@ -199,6 +199,16 @@ def test_a_post_path_that_only_reads_is_sent_again_and_any_other_post_is_not(fir
     assert a.request("POST", "/orders").status_code == 503 and len(wire.sent) == 1
 
 
+def test_a_5xx_that_asks_for_a_long_wait_goes_back_to_the_caller_and_a_429_is_waited_out():
+    """Sleeping through a maintenance window's Retry-After would run a CronJob into its deadline."""
+    a, wire, clock = wired(Resp(503, {}, {"Retry-After": "900"}), Resp(200))
+    assert a.request("GET", "/x").status_code == 503 and len(wire.sent) == 1 and clock.slept == []
+    a, wire, clock = wired(Resp(503, {}, {"Retry-After": "60"}), Resp(200))
+    assert a.request("GET", "/x").status_code == 200 and clock.slept == [60.0, 0.1]
+    a, wire, clock = wired(Resp(429, {}, {"Retry-After": "90"}), Resp(200))
+    assert a.request("GET", "/x").status_code == 200 and clock.slept == [90.0, 0.1]
+
+
 def test_a_fault_in_a_2xx_body_is_sent_again_only_where_a_5xx_would_be():
     fault = {"fault": lambda r: r.status_code == 200}
     a, wire = reader(Resp(200), Resp(201), **fault)

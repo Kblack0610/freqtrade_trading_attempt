@@ -5,7 +5,8 @@ when the provider's table sets budget_rps, the provider's one budget shared by e
 gives the request its slot; that budget is the only rate control, so a 429 is answered by the retry wait and the
 budget hold, never by a wider gap.
 A retry waits the Retry-After the provider sends, else page_gap_s * 2^n, at least 0.5 s, capped at 60 s, and holds
-the shared budget that long so every other process pauses too. Every knob comes from the provider's table in the
+the shared budget that long so every other process pauses too. A 5xx whose Retry-After is over 60 s is an outage
+the provider has announced, not a blip: it goes back to the caller at once, never slept through into a job's deadline. Every knob comes from the provider's table in the
 toml its caller reads (lab/events/markets.toml, lab/money/broker.toml, lab/money/wallet.toml), beside its published limit.
 
 What is retried depends on the method. A 429 means the provider did not act on the request, so every method is
@@ -38,6 +39,7 @@ from lab.core.budget import Budget
 # RFC 9110 9.2.2: sending one of these twice has the effect of sending it once. DELETE is in because the only DELETEs
 # lab/ sends cancel an order by its id: a repeat finds it canceled already and cannot place or grow anything.
 IDEMPOTENT = frozenset({"GET", "HEAD", "OPTIONS", "PUT", "DELETE"})
+MAX_WAIT_S = 60.0  # the longest back-off, and the longest Retry-After on a server fault worth sleeping through
 
 
 def num(v) -> float | None:
@@ -140,7 +142,7 @@ class Api:
             except (requests.ConnectionError, requests.Timeout) as e:
                 if not repeatable or attempt == self.retries:
                     raise
-                wait = min(60.0, max(self.gap, 0.5) * 2 ** (attempt + 1))
+                wait = min(MAX_WAIT_S, max(self.gap, 0.5) * 2 ** (attempt + 1))
                 print(f"markets: {self.name}: {type(e).__name__} on {method} {label or path}, retry in {wait:g}s",
                       flush=True)
                 self.sleep(wait)
@@ -150,7 +152,9 @@ class Api:
             if not retry or attempt == self.retries:
                 return r
             wait = retry_after(r)
-            wait = min(60.0, max(self.gap, 0.5) * 2 ** (attempt + 1)) if wait is None else wait
+            if r.status_code >= 500 and wait is not None and wait > MAX_WAIT_S:
+                return r
+            wait = min(MAX_WAIT_S, max(self.gap, 0.5) * 2 ** (attempt + 1)) if wait is None else wait
             print(f"markets: {self.name}: HTTP {r.status_code} on {method} {label or path}, retry in {wait:g}s", flush=True)
             if self.budget:
                 self.budget.hold(wait)

@@ -174,6 +174,15 @@ def test_main_exits_1_when_the_read_failed(conn, monkeypatch):
     assert "HTTP 403" in conn.execute("SELECT error FROM broker_balances").fetchone()[0]
 
 
+def test_a_source_cut_off_by_the_deadline_leaves_the_rows_already_read(conn, monkeypatch):
+    def killed():
+        raise SystemExit("deadline")
+    monkeypatch.setattr(broker, "sources", lambda *a: [lambda: [broker.read(client(Paper()))], killed])
+    with pytest.raises(SystemExit):
+        broker.main(["read"])
+    assert conn.execute("SELECT broker, equity FROM broker_balances").fetchall() == [("alpaca_paper", 100012.5)]
+
+
 KEYS = ("ALPACA_PAPER_KEY_ID", "ALPACA_PAPER_SECRET_KEY", "ROBINHOOD_API_KEY", "ROBINHOOD_PRIVATE_KEY",
         "SNAPTRADE_CLIENT_ID", "SNAPTRADE_CONSUMER_KEY")
 

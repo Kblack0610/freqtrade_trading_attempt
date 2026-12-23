@@ -602,14 +602,17 @@ def main(argv: list[str] | None = None, session=None, sleep=None) -> int:
     if not found:
         print("broker: no broker keys set (Alpaca paper, Robinhood, SnapTrade, Kraken, Polymarket US, Tastytrade)", flush=True)
         return 0
-    rows = [r for src in found for r in src()]
-    now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
-    with connect(autocommit=True) as conn:
+    failed = False
+    for src in found:  # stored source by source: a slow provider that runs the job into its deadline costs only its own rows
+        rows = src()
+        now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+        with connect(autocommit=True) as conn:
+            for row in rows:
+                store(conn, row, now)
         for row in rows:
-            store(conn, row, now)
-    for row in rows:
-        print(f"broker: {row['broker']}: equity {row['equity']} {row['currency']}, {row['positions']} positions, error={row['error']}", flush=True)
-    return 1 if any(r["error"] for r in rows) else 0
+            print(f"broker: {row['broker']}: equity {row['equity']} {row['currency']}, {row['positions']} positions, error={row['error']}", flush=True)
+            failed = failed or bool(row["error"])
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
