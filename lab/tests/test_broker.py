@@ -174,6 +174,15 @@ def test_main_exits_1_when_the_read_failed(conn, monkeypatch):
     assert "HTTP 403" in conn.execute("SELECT error FROM broker_balances").fetchone()[0]
 
 
+def test_a_source_cut_off_by_the_deadline_leaves_the_rows_already_read(conn, monkeypatch):
+    def killed():
+        raise SystemExit("deadline")
+    monkeypatch.setattr(broker, "sources", lambda *a: [lambda: [broker.read(client(Paper()))], killed])
+    with pytest.raises(SystemExit):
+        broker.main(["read"])
+    assert conn.execute("SELECT broker, equity FROM broker_balances").fetchall() == [("alpaca_paper", 100012.5)]
+
+
 KEYS = ("ALPACA_PAPER_KEY_ID", "ALPACA_PAPER_SECRET_KEY", "ROBINHOOD_API_KEY", "ROBINHOOD_PRIVATE_KEY",
         "SNAPTRADE_CLIENT_ID", "SNAPTRADE_CONSUMER_KEY")
 
@@ -409,6 +418,30 @@ def test_a_kraken_retry_sends_a_fresh_nonce():
     assert int(retry) > int(first), "Kraken refuses a nonce it has seen"
 
 
+@pytest.mark.parametrize("error", sorted(KrakenRead.FAULTS))
+def test_a_kraken_server_fault_is_read_again_with_a_fresh_nonce(error):
+    """One EGeneral:Internal error failed the hourly read on 2026-12-10, 12-15 and 12-17 (ar-10116)."""
+    class Once(Kraken):
+        def request(self, *a, **kw):
+            r = super().request(*a, **kw)
+            self.error = None
+            return r
+    s = Once(error=error)
+    [row] = kr(s).read()
+    assert row["error"] is None and row["equity"] == 720.5
+    assert [p for _, p, _, _ in s.calls] == ["/0/private/Balance", "/0/private/Balance", "/0/private/TradeBalance"]
+    assert int(s.calls[1][2]["nonce"]) > int(s.calls[0][2]["nonce"])
+
+
+def test_a_lasting_kraken_fault_still_fails_and_a_refusal_is_sent_once():
+    s = Kraken(error="EGeneral:Internal error")
+    [row] = kr(s).read()
+    assert row["error"] == "kraken POST /0/private/Balance: EGeneral:Internal error" and len(s.calls) == 1 + KR["retries"]
+    s = Kraken(error="EAPI:Invalid key")
+    kr(s).read()
+    assert len(s.calls) == 1
+
+
 @pytest.mark.parametrize("path", ["/0/private/AddOrder", "/0/private/Withdraw", "/0/private/CancelAll"])
 def test_kraken_refuses_any_path_but_its_two_reads_before_sending(path):
     s = Kraken()
@@ -589,15 +622,22 @@ def test_a_refused_tastytrade_login_is_one_row_sent_once_without_the_secrets():
     assert not any(x in row["error"] for x in ("rtoken", "csecret"))
 
 
-def test_a_rate_limited_tastytrade_login_backs_off_and_retries():
+@pytest.mark.parametrize("status", [429, 503])
+def test_a_tastytrade_login_the_server_did_not_answer_backs_off_and_retries(status):
     class Once(Tasty):
-        def request(self, method, url, json, timeout, headers, params=None):
-            if self.token == 429:
-                self.token = 200
-                self.calls.append((method, url, json, headers))
-                return Resp(429, {"error": "slow down"})
-            return super().request(method, url, json, timeout, headers, params)
-    assert all(r["error"] is None for r in tt(Once(token=429)).read())
+        def request(self, *a, **kw):
+            r = super().request(*a, **kw)
+            self.token = 200
+            return r
+    s = Once(token=status)
+    assert all(r["error"] is None for r in tt(s).read())
+    assert [p for _, p, *_ in s.calls].count("/oauth/token") == 2
+
+
+def test_a_lasting_tastytrade_503_is_one_error_row_after_its_retries():
+    s = Tasty(token=503)
+    [row] = tt(s).read()
+    assert row["error"].startswith("tastytrade POST /oauth/token: HTTP 503") and len(s.calls) == 1 + TT["retries"]
 
 
 def test_one_tastytrade_account_failing_leaves_the_other_row_and_no_account_number_in_the_error():

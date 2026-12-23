@@ -307,11 +307,15 @@ class KrakenRead:
     # in USD (eb, every asset at Kraken's own price). An order path is not here, so it raises before it is sent.
     READS = frozenset({"/0/private/Balance", "/0/private/TradeBalance"})
     FIAT = "ZUSD"
+    # Kraken's own faults, sent as HTTP 200; its guide says to retry both with backoff
+    # (read 2026-12-22, https://docs.kraken.com/api/docs/guides/spot-errors).
+    FAULTS = frozenset({"EGeneral:Internal error", "EService:Unavailable"})
 
     def __init__(self, cfg: dict, api_key: str, secret_b64: str, session=None, clock=None, sleep=None):
         https_host(cfg, self.host)
         self.api_key, self.secret = api_key, base64.b64decode(secret_b64)
-        self.api = Api(self.venue, cfg, session, sleep)
+        self.api = Api(self.venue, cfg, session, sleep, reads=self.READS,
+                       fault=lambda r: not self.FAULTS.isdisjoint(r.json().get("error") or ()))
         self.clock = clock or time.time
         self.nonce = 0
 
@@ -391,7 +395,8 @@ class TastytradeRead:
     not rotated) for a 15-minute access token, asking for the `read` scope alone so the token this client holds
     cannot trade even when the grant can; every request sends a User-Agent or it is refused
     (developer.tastytrade.com/docs/authentication/oauth2). Repeated failed logins block the IP for about 8 hours,
-    so a refused token exchange is never retried: Api retries a POST only on a 429."""
+    so a refused token exchange (a 4xx) is never retried; one the server failed to answer (a 5xx, a timeout) is, as
+    their guide says (READS)."""
 
     venue = "tastytrade"
     host = "api.tastyworks.com"
@@ -401,7 +406,7 @@ class TastytradeRead:
     def __init__(self, cfg: dict, client_id: str, client_secret: str, refresh_token: str, session=None, sleep=None):
         https_host(cfg, self.host)
         self.client_id, self.client_secret, self.refresh_token = client_id, client_secret, refresh_token
-        self.api = Api(self.venue, cfg, session, sleep)
+        self.api = Api(self.venue, cfg, session, sleep, reads=self.READS)
         self.token = None
 
     def login(self) -> None:
@@ -474,7 +479,7 @@ class TastytradeSandbox:
         https_host(cfg, self.host)
         self.client_id, self.client_secret, self.refresh_token = client_id, client_secret, refresh_token
         self.sleep = sleep or time.sleep
-        self.api = Api(self.venue, cfg, session, self.sleep)
+        self.api = Api(self.venue, cfg, session, self.sleep, reads=TastytradeRead.READS)
         self.token = self.account = None
 
     def call(self, method: str, path: str, body: dict | None = None, label: str | None = None):
@@ -597,14 +602,17 @@ def main(argv: list[str] | None = None, session=None, sleep=None) -> int:
     if not found:
         print("broker: no broker keys set (Alpaca paper, Robinhood, SnapTrade, Kraken, Polymarket US, Tastytrade)", flush=True)
         return 0
-    rows = [r for src in found for r in src()]
-    now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
-    with connect(autocommit=True) as conn:
+    failed = False
+    for src in found:  # stored source by source: a slow provider that runs the job into its deadline costs only its own rows
+        rows = src()
+        now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+        with connect(autocommit=True) as conn:
+            for row in rows:
+                store(conn, row, now)
         for row in rows:
-            store(conn, row, now)
-    for row in rows:
-        print(f"broker: {row['broker']}: equity {row['equity']} {row['currency']}, {row['positions']} positions, error={row['error']}", flush=True)
-    return 1 if any(r["error"] for r in rows) else 0
+            print(f"broker: {row['broker']}: equity {row['equity']} {row['currency']}, {row['positions']} positions, error={row['error']}", flush=True)
+            failed = failed or bool(row["error"])
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 # Broker accounts read by lab/money/broker.py: Alpaca paper, and Robinhood Crypto, SnapTrade (Fidelity), Kraken, Polymarket US and
 # Tastytrade read only.
 # Keys are not here: they come from env, named in lab/money/broker.py. Every request goes through lab/core/api.py Api:
-# page_gap_s between one process's requests, retries on a 429 (and a 5xx for a GET or DELETE), and budget_rps, the
+# page_gap_s between one process's requests, retries on a 429 (and a 5xx for a GET, a DELETE or a read-only POST), and budget_rps, the
 # requests a second every process on the same key may send together (lab/core/budget.py), about 60% of the limit.
 
 [alpaca]
