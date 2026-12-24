@@ -510,6 +510,7 @@ The event-contract paper league's accounts (`paper-<venue>-<family>-<variant>`, 
 | `trader_markets_sweep_seen`, `trader_markets_sweep_changes`, `trader_markets_sweep_duration_seconds` | `venue` | The newest successful sweep's open outcomes, changed quotes written, and run time |
 | `trader_markets_links` | `source` (`rule`, `llm`), `status` | Cross-venue links |
 | `trader_broker_equity`, `trader_broker_read_age_seconds` | `broker` | A broker paper account's equity at its last good read, and the time since. A real account exports only its read age |
+| `trader_broker_failed_reads` | `broker` | Failed reads of an account or source in the last 3h30m, 0 when it also read well then. A failed login counts under the source's name (`tastytrade`), so a key that never worked shows here |
 | `trader_paper_equity`, `trader_paper_capital`, `trader_paper_open_positions`, `trader_paper_marked_age_seconds` | `account` | Each marked paper account's equity, starting capital, open positions and time since its last mark |
 | `trader_paper_order_age_seconds`, `trader_paper_order_quiet_seconds` | `venue` | Since the venue's newest paper order, filled or not (`+Inf` when it never sent one), and its `quiet_after_h` (`lab/events/markets.toml`: `[paper]`, or the venue's own), for each venue in `[paper] venues`. The Sentinel watch `trader-paper-volume` goes red when the age passes the limit while that venue's sweep is fresh |
 | `trader_reconcile_trades` | `bot`, `kind` (`matched`, `live_only`, `bt_only`) | Paper trades against the drift backtest, from `reconcile` |

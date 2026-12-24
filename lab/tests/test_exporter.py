@@ -251,6 +251,23 @@ def test_market_metrics(conn):
     assert 590 < m['trader_broker_read_age_seconds{broker="robinhood_crypto"}'] < 620
 
 
+def test_a_broker_name_counts_its_failed_reads_only_while_it_has_no_good_one(conn):
+    from lab.core import db
+    from web.exporter import TraderCollector
+
+    now = dt.datetime.now(dt.timezone.utc)
+    h = dt.timedelta(hours=1)
+    rows = [("tastytrade", now - k * h, "invalid_grant") for k in range(4)]  # a login that fails every hour, under the source's name
+    rows += [("tastytrade", now - 720 * h, "HTTP 503")]  # a month ago: outside the window
+    rows += [("kraken", now - k * h, None) for k in (1, 2, 3)] + [("kraken", now, "EGeneral")]  # one bad hour
+    with conn.cursor() as cur:
+        cur.executemany("INSERT INTO broker_balances (broker, read_at, paper, error) VALUES (%s, %s, false, %s)", rows)
+    m = scrape(TraderCollector(db.connect))
+    assert m['trader_broker_failed_reads{broker="tastytrade"}'] == 4
+    assert m['trader_broker_failed_reads{broker="kraken"}'] == 0
+    assert 'trader_broker_read_age_seconds{broker="tastytrade"}' not in m  # never read well: only the count sees it
+
+
 def test_decision_metrics(conn):
     """Decisions per action, the newest pass's funnel, and a fill after the first traced entry with no decision."""
     from lab.core import db

@@ -94,6 +94,12 @@ SELECT 'stocks', count(*) FROM paper_orders p JOIN paper_accounts a USING (accou
   AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.fill_source = 'paper' AND d.fill_id = p.id)
 """
 BROKERS = "SELECT DISTINCT ON (broker) broker, paper, equity, read_at FROM broker_balances WHERE error IS NULL ORDER BY broker, read_at DESC"
+# Hourly reads in the last 3h30m (three or four runs): a name with no good read among them counts its failed ones. A
+# failed login is stored under the source's name (tastytrade), a failed account under the account's (tastytrade_7055).
+BROKER_FAILS = """
+SELECT broker, CASE WHEN bool_and(error IS NOT NULL) THEN count(*) ELSE 0 END AS failed FROM broker_balances
+WHERE read_at > now() - interval '3 hours 30 minutes' GROUP BY broker
+"""
 
 
 def age(now: dt.datetime, t: dt.datetime | None) -> float | None:
@@ -134,6 +140,7 @@ class TraderCollector:
                 funnel = cur.execute(FUNNEL).fetchall()
                 untraced = cur.execute(UNTRACED).fetchall()
                 brokers = cur.execute(BROKERS).fetchall()
+                broker_fails = cur.execute(BROKER_FAILS).fetchall()
                 rec = cur.execute(RECONCILE).fetchall()
                 newest = {r["input"]: r["newest"] for r in cur.execute(inputs.NEWEST).fetchall()}
         except Exception:  # noqa: BLE001 - any failure is reported as the db being unreadable
@@ -158,7 +165,7 @@ class TraderCollector:
         yield from market_metrics(now, sweeps, last_sweep, links)
         yield from paper_metrics(now, paper, orders)
         yield from decision_metrics(decisions, funnel, untraced)
-        yield from broker_metrics(now, brokers)
+        yield from broker_metrics(now, brokers, broker_fails)
         yield from reconcile_metrics(rec)
         yield from input_metrics(now, newest)
 
@@ -302,12 +309,14 @@ def paper_metrics(now, paper, orders):
                  ["account"], (([p["account"]], age(now, p["marked_at"])) for p in paper))
 
 
-def broker_metrics(now, brokers):
+def broker_metrics(now, brokers, fails):
     # A real account's balance stays on the signed-in site, out of Prometheus; only its read age is exported.
     yield family("trader_broker_equity", "A broker paper account's equity at its last good read", ["broker"],
                  (([b["broker"]], b["equity"]) for b in brokers if b["paper"]))
     yield family("trader_broker_read_age_seconds", "Seconds since the last good read of a broker account", ["broker"],
                  (([b["broker"]], age(now, b["read_at"])) for b in brokers))
+    yield family("trader_broker_failed_reads", "Failed reads of a broker account or source in the last 3h30m, 0 when it "
+                 "also read well in that time", ["broker"], (([f["broker"]], f["failed"]) for f in fails))
 
 
 def reconcile_metrics(rec):
