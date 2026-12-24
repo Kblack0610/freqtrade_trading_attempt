@@ -168,7 +168,7 @@ def test_main_reads_and_stores_with_keys_set(conn, monkeypatch):
 
 
 def test_a_failed_read_is_an_error_row_and_the_job_still_exits_0(conn, monkeypatch):
-    # one account's fault alerts as TraderBrokerReadStale on its read age (ar-10116: a dead Tastytrade
+    # one source's fault alerts as TraderBrokerReadFailing on its failed reads (ar-10116: a dead Tastytrade
     # grant, a 503 and a Kraken EGeneral each failed the whole job while the other sources read fine)
     monkeypatch.setenv("ALPACA_PAPER_KEY_ID", "key-1")
     monkeypatch.setenv("ALPACA_PAPER_SECRET_KEY", "secret-1")

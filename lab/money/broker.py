@@ -31,9 +31,9 @@ exist before the keys do.
 Every request goes through the one paced client, lab/core/api.py Api, with each platform's pace, retries and
 shared budget in lab/money/broker.toml beside its published limit; a signed request is re-signed on every retry. Errors
 carry the HTTP status and the broker's message, never a key. `read` stores a failed source as an error row and still
-exits 0: a dead key or a provider outage is one account's fault, alerted per account on trader_broker_read_age_seconds
-(home-config TraderBrokerReadStale), so the job fails only when the reader itself does (a crash, the database, the
-deadline). `drill` exits 1 unless the order was seen resting and then canceled (lab/stages/drill.py, writing to
+exits 0: a dead key or a provider outage is one account's or source's fault, alerted by name after three failed reads
+on trader_broker_failed_reads (home-config TraderBrokerReadFailing), so the job fails only when the reader itself does
+(a crash, the database, the deadline). `drill` exits 1 unless the order was seen resting and then canceled (lab/stages/drill.py, writing to
 demo_orders).
 """
 
