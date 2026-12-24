@@ -30,8 +30,11 @@ exist before the keys do.
 
 Every request goes through the one paced client, lab/core/api.py Api, with each platform's pace, retries and
 shared budget in lab/money/broker.toml beside its published limit; a signed request is re-signed on every retry. Errors
-carry the HTTP status and the broker's message, never a key. `read` exits 1 when any read failed; `drill` exits
-1 unless the order was seen resting and then canceled (lab/stages/drill.py, writing to demo_orders).
+carry the HTTP status and the broker's message, never a key. `read` stores a failed source as an error row and still
+exits 0: a dead key or a provider outage is one account's fault, alerted per account on trader_broker_read_age_seconds
+(home-config TraderBrokerReadStale), so the job fails only when the reader itself does (a crash, the database, the
+deadline). `drill` exits 1 unless the order was seen resting and then canceled (lab/stages/drill.py, writing to
+demo_orders).
 """
 
 import argparse
@@ -602,7 +605,6 @@ def main(argv: list[str] | None = None, session=None, sleep=None) -> int:
     if not found:
         print("broker: no broker keys set (Alpaca paper, Robinhood, SnapTrade, Kraken, Polymarket US, Tastytrade)", flush=True)
         return 0
-    failed = False
     for src in found:  # stored source by source: a slow provider that runs the job into its deadline costs only its own rows
         rows = src()
         now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
@@ -611,8 +613,7 @@ def main(argv: list[str] | None = None, session=None, sleep=None) -> int:
                 store(conn, row, now)
         for row in rows:
             print(f"broker: {row['broker']}: equity {row['equity']} {row['currency']}, {row['positions']} positions, error={row['error']}", flush=True)
-            failed = failed or bool(row["error"])
-    return 1 if failed else 0
+    return 0
 
 
 if __name__ == "__main__":
