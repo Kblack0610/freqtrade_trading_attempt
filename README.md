@@ -155,7 +155,7 @@ The listings summary splits work deferred by `UNIVERSE_BUDGET_S` into `first-fil
 
 ## CI
 
-`.forgejo/workflows/image.yml` runs on Forgejo's runners (git.kblab.me) on every pull request and on each push to master: the jobs that build the image (`test`, `publish`) on the `build` label, which has the dind socket, the rest on `docker`. `secrets` runs gitleaks v8.28.0 as a pinned binary over the commits the PR or push adds and fails on any finding. It does not scan all history: one full scan on 2026-11-06 found 801 hits in 94 commits, all freqtrade API JWTs in logs committed in 2023-2025 and an old `jwt_secret_key` and `ws_token` in old config files, none of them still in HEAD. To repeat that scan:
+`.forgejo/workflows/image.yml` runs on Forgejo's runners (git.kblab.me) on every pull request and on each push to master: the jobs that use docker (`build`, `test`, `publish`) on the `build` label, which has the dind socket, the rest on `docker`. `secrets` runs gitleaks v8.28.0 as a pinned binary over the commits the PR or push adds and fails on any finding. It does not scan all history: one full scan on 2026-11-06 found 801 hits in 94 commits, all freqtrade API JWTs in logs committed in 2023-2025 and an old `jwt_secret_key` and `ws_token` in old config files, none of them still in HEAD. To repeat that scan:
 
 ```sh
 docker run --rm -v "$PWD:/repo:ro" zricethezav/gitleaks:v8.28.0 git /repo --redact --no-banner
@@ -174,7 +174,7 @@ npm run lint
 
 `npm test` runs pytest using the active Python environment. The Docker commands under [Run locally](#run-locally) supply the runtime dependencies and disposable database for the full suite. An unset `DATABASE_URL` skips database tests.
 
-`secrets` and the migrate-and-test step each stop after 10 minutes (`timeout-minutes`), so a hung test fails the run instead of holding a runner for six hours. `test` is 4 parallel shards (`TEST_SHARD` and `TEST_SHARDS` in `lab/tests/conftest.py` keep every 4th collected test; the suite took 395 to 596s as one job against its 10-minute guard). Each shard builds the image, runs the migrations twice and its tests against its own Postgres 17 service; the second run must report `0 new`, which proves a migration applies once and a rerun is a no-op:
+`secrets` and the migrate-and-test step each stop after 10 minutes (`timeout-minutes`), so a hung test fails the run instead of holding a runner for six hours. `test` is 4 parallel shards (`TEST_SHARD` and `TEST_SHARDS` in `lab/tests/conftest.py` keep every 4th collected test; the suite took 395 to 596s as one job against its 10-minute guard). `build` builds the image once per run and pushes it as `ci-<sha>`, fetching the web-kit from Forgejo's dotfiles mirror (raw.githubusercontent.com served wrong bytes inside the runners' BuildKit); each shard pulls it, runs the migrations twice and its tests against its own Postgres 17 service; the second run must report `0 new`, which proves a migration applies once and a rerun is a no-op:
 
 ```sh
 python lab/migrate.py && python lab/migrate.py | grep -q "0 new" && python -m pytest -q -p no:cacheprovider lab/tests
@@ -189,7 +189,7 @@ freqtrade list-strategies --recursive-strategy-search \
 ! grep -E 'LOAD FAILED|DUPLICATE' strategies.txt
 ```
 
-`publish` runs only on a push to master, after `secrets`, `quality` and `test` pass, and pushes `git.kblab.me/kblack0610/trader` as `sha-<7>` and `latest`, with no build cache.
+`publish` runs only on a push to master, after `secrets`, `quality` and `test` pass, and pushes the tested `ci-<sha>` image of `git.kblab.me/kblack0610/trader` again as `sha-<7>` and `latest`, with no build cache.
 
 `bump-home-config` then runs `ci/bump_home_config.py`: it sets the `trader` entry in home-config `apps/freqtrade/kustomization.yaml` (`images:`) to the name and digest just pushed, both in one commit, opens that change on Forgejo as PR `trader-sha-<7>` through the public API at git.kennethblack.me, closes the older open `trader-sha-*` PRs it supersedes, then squash-merges its own once Forgejo lets it: home-config's master branch protection requires its PR checks (p50 about 5 min, 19 min seen on a busy runner pool), and the merge call's 405 until then is retried for up to 15 min, as is a merge-step call that times out, drops or gets a 5xx. The first refused merge also schedules Forgejo auto-merge, so checks that outlast those 15 min still merge the PR, and the job ends green. A 409 on the merge call whose body says the PR has already merged (auto-merge got there first) is read back as merged, not failed; any other 409, such as a conflict, fails the job at once. That merge is the deploy: Flux rolls the bots onto the new digest. At the deadline the job passes only while the PR is open, mergeable and its checks still read pending; any other state (red checks, an approval rule, auto-merge never scheduled) fails the job and leaves the PR open for a person. It skips when master has already moved past the commit (the newer build opens the bump) and warns and skips when the repo secret `DEPLOY_TOKEN` is unset. That secret is a Forgejo token with write on home-config, the same one the Forgejo deploy workflows use:
 

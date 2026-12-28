@@ -87,7 +87,35 @@ jobs:
           "$bin/jscpd" --fail-on-new-clones=0 --fail-on-empty \
             --baseline-from-ref "$base" --no-colors .
 
+  # The one image build of a run, pushed as ci-<sha>: the test shards and publish pull it, so the
+  # image that ships is the one the shards tested.
+  build:
+    needs: secrets  # no image of a commit gitleaks flagged reaches the registry
+    runs-on: build
+    container:
+      image: node:22-alpine
+    steps:
+      - name: Install git, bash and the docker CLI with buildx (the Dockerfile needs BuildKit)
+        shell: sh
+        run: apk add --no-cache git bash docker-cli docker-cli-buildx
+      - uses: actions/checkout@v4
+      - name: Log in to the Forgejo registry
+        env:
+          REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: printf '%s' "$REGISTRY_TOKEN" | docker login "${IMAGE%%/*}" -u "$REGISTRY_USER" --password-stdin
+      - name: Build and push ci-<sha>
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build --build-arg "REVISION=$GITHUB_SHA" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            -t "$IMAGE:ci-$GITHUB_SHA" .
+          docker push "$IMAGE:ci-$GITHUB_SHA"
+
   test:
+    needs: build
     runs-on: build
     container:
       image: node:22-alpine
@@ -106,12 +134,18 @@ jobs:
         options: >-
           --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
-      - name: Install git, bash and the docker CLI with buildx (the Dockerfile needs BuildKit)
+      - name: Install git, bash and the docker CLI
         shell: sh
-        run: apk add --no-cache git bash docker-cli docker-cli-buildx
+        run: apk add --no-cache git bash docker-cli
       - uses: actions/checkout@v4
-      - name: Build
-        run: docker build -t trader:ci .
+      - name: Pull this run's image
+        env:
+          REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          printf '%s' "$REGISTRY_TOKEN" | docker login "${IMAGE%%/*}" -u "$REGISTRY_USER" --password-stdin
+          docker pull "$IMAGE:ci-$GITHUB_SHA"
+          docker tag "$IMAGE:ci-$GITHUB_SHA" trader:ci
       # The test container is a sibling on the dind daemon, so it joins this job's network, where
       # the service answers as `postgres`. The job container's hostname is its container id.
       - name: Migrate twice, then this shard's unit and database tests (lab/tests/conftest.py)
@@ -145,25 +179,23 @@ jobs:
     outputs:
       digest: ${{ steps.build.outputs.digest }}
     steps:
-      - name: Install git, bash and the docker CLI with buildx (the Dockerfile needs BuildKit)
+      - name: Install bash and the docker CLI
         shell: sh
-        run: apk add --no-cache git bash docker-cli docker-cli-buildx
-      - uses: actions/checkout@v4
+        run: apk add --no-cache bash docker-cli
       - name: Log in to the Forgejo registry
         env:
           REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
           REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
         run: printf '%s' "$REGISTRY_TOKEN" | docker login "${IMAGE%%/*}" -u "$REGISTRY_USER" --password-stdin
       - id: build
-        name: Build and push sha-<7> and latest
+        name: Push the tested ci-<sha> image as sha-<7> and latest
         shell: bash
         run: |
           set -euo pipefail
           tag="sha-${GITHUB_SHA:0:7}"
-          docker build --build-arg "REVISION=$GITHUB_SHA" \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-            -t "$IMAGE:$tag" -t "$IMAGE:latest" .
+          docker pull "$IMAGE:ci-$GITHUB_SHA"
+          docker tag "$IMAGE:ci-$GITHUB_SHA" "$IMAGE:$tag"
+          docker tag "$IMAGE:ci-$GITHUB_SHA" "$IMAGE:latest"
           docker push "$IMAGE:$tag"
           docker push "$IMAGE:latest"
           digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$tag")
