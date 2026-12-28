@@ -33,6 +33,6 @@ RUN python /tmp/fetch-kit.py web/kit.lock web/static/kit
 # neither port, so it shows unhealthy under docker until it exits.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 CMD ["python", "/repo/lab/healthcheck.py"]
 # The commit this image was built from, stored on every backtest chunk and walk-forward fold as their revision
-# (CI passes it; GHCR tags the image sha-<first 7>). Last, so a new commit does not bust the layers above.
+# (CI passes it; the registry tags the image sha-<first 7>). Last, so a new commit does not bust the layers above.
 ARG REVISION=dev
 ENV TRADER_REVISION=${REVISION}

@@ -1,12 +1,14 @@
 # The one door to a trader release (README "CI", "Releases"): tag a tested commit of master as
-# v<version> and publish its GitHub release. The dotfiles release-cut lane dispatches it when the
+# v<version> and publish its Forgejo release. The dotfiles release-cut lane dispatches it when the
 # trader window says so; no session or person pushes a v* tag (dotfiles docs/release.md).
-#   gh workflow run cut.yml --ref master -f version=0.2.1 -f sha=<commit of master>
+#   POST /api/v1/repos/kblack0610/freqtrade_trading_attempt/actions/workflows/cut.yml/dispatches
+#   {"ref": "master", "inputs": {"version": "0.2.3", "sha": "<commit of master>"}}
 # It re-checks what the lane checked, so a wrong dispatch can only make a valid cut: the commit is
 # on master and has a green image.yml push run, and the version is not older than the newest tag.
 # A version already tagged is a no-op. version 0.0.0-test proves the door: the same checks, and a
 # prerelease v0.0.0-test, which the lane never cuts.
 name: Cut
+run-name: Cut v${{ inputs.version }}
 
 on:
   workflow_dispatch:
@@ -22,37 +24,41 @@ concurrency:
   group: cut
   cancel-in-progress: false
 
-permissions:
-  contents: write
-  # The check reads the commit's image.yml runs.
-  actions: read
-
 jobs:
   cut:
-    name: Cut v${{ inputs.version }}
-    runs-on: ubuntu-latest
+    name: Cut
+    runs-on: docker
     # Hang guard, about 2x the p90 in config/ci/ci-budgets.json (ci.md, Budgets).
     timeout-minutes: 6
+    # alpine has no node for actions/checkout, so the job clones by hand.
+    container:
+      image: alpine:3.20
     env:
       VERSION: ${{ inputs.version }}
       INPUT_SHA: ${{ inputs.sha }}
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
+      # The job token can write to this repo: it creates the release, and with it the tag.
+      JOB_TOKEN: ${{ github.token }}
+      API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
+      # The clone sends the job token, so it works on a private repo too. git reads the header from
+      # its environment, not argv, so ps never shows the token.
+      GIT_CONFIG_COUNT: '1'
+      GIT_CONFIG_KEY_0: http.extraHeader
+      GIT_CONFIG_VALUE_0: 'Authorization: token ${{ github.token }}'
     steps:
-      # Every commit and tag, no blobs: the cut checks ancestry and old tags only.
-      - uses: actions/checkout@v4
-        with:
-          ref: master
-          fetch-depth: 0
-          fetch-tags: true
-          filter: blob:none
-          sparse-checkout: .github
-          persist-credentials: false
+      - name: Install git, curl, jq and bash
+        shell: sh
+        run: apk add --no-cache git curl jq bash
 
       - name: Check the version and the commit
         id: plan
+        shell: bash
         run: |
+          set -euo pipefail
           [ "$GITHUB_REF" = refs/heads/master ] || { echo "::error::cut.yml runs from master only, not $GITHUB_REF"; exit 1; }
+          # Every commit and tag, no blobs: the cut checks ancestry and old tags only.
+          git clone -q --filter=blob:none --no-checkout "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" repo
+          cd repo
+          git fetch -q --tags origin
           # Before the order check, so a re-send of any version already cut stays a no-op.
           if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
             echo "::notice::v$VERSION is already cut at $(git rev-list -n 1 "v$VERSION"); nothing to do"
@@ -68,8 +74,11 @@ jobs:
           fi
           sha="$(git rev-parse -q --verify "$INPUT_SHA^{commit}")" || { echo "::error::$INPUT_SHA is not a commit here"; exit 1; }
           git merge-base --is-ancestor "$sha" origin/master || { echo "::error::$sha is not on master"; exit 1; }
-          green="$(gh api "repos/$GH_REPO/actions/workflows/image.yml/runs?head_sha=$sha&event=push&status=success" --jq '.total_count')" \
-            || { echo "::error::GitHub did not answer for the image.yml runs of $sha"; exit 1; }
+          # The select repeats the server-side filters, so a server that ignored one cannot pass another run.
+          green="$(curl -sfS -H "Authorization: token $JOB_TOKEN" \
+            "$API/actions/runs?workflow_id=image.yml&event=push&status=success&head_sha=$sha" |
+            jq --arg s "$sha" '[.workflow_runs[] | select(.workflow_id == "image.yml" and .commit_sha == $s and .event == "push" and .status == "success")] | length')" \
+            || { echo "::error::Forgejo did not answer for the image.yml runs of $sha"; exit 1; }
           [ "$green" -gt 0 ] || { echo "::error::$sha has no green image.yml push run"; exit 1; }
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "Cut $sha, $(git rev-list --count "$sha..origin/master") commit(s) behind master, as v$VERSION"
@@ -77,11 +86,15 @@ jobs:
       # The release creates the tag at the commit, so tag and release go up together.
       - name: Tag and release
         if: steps.plan.outputs.skip != 'true'
+        shell: bash
         env:
           SHA: ${{ steps.plan.outputs.sha }}
         run: |
-          pre=()
-          [ "$VERSION" != 0.0.0-test ] || pre=(--prerelease)
-          gh release create "v$VERSION" "${pre[@]}" --target "$SHA" --title "v$VERSION" \
-            --notes "Cut from master at $SHA by run $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID."
-          { echo "### Cut v$VERSION"; echo "Commit $SHA"; } >> "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
+          pre=false
+          [ "$VERSION" != 0.0.0-test ] || pre=true
+          body="$(jq -nc --arg t "v$VERSION" --arg s "$SHA" --argjson p "$pre" \
+            --arg n "Cut from master at $SHA by run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_NUMBER." \
+            '{tag_name: $t, target_commitish: $s, name: $t, body: $n, prerelease: $p}')"
+          curl -sfS -X POST -H "Authorization: token $JOB_TOKEN" -H 'Content-Type: application/json' \
+            -d "$body" "$API/releases" | jq -r '"Released \(.tag_name) at \(.html_url)"'

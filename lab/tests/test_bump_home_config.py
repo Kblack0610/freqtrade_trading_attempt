@@ -30,23 +30,45 @@ images:
 """
 
 
-def test_bump_sets_only_the_trader_digest():
-    out = bump(KUSTOMIZATION, NEW, "sha-2222222")
-    assert f"    digest: {NEW}  # sha-2222222" in out.split("\n")
+IMAGE = "git.kblab.me/kblack0610/trader"
+
+
+def test_bump_sets_only_the_trader_image_and_digest():
+    out = bump(KUSTOMIZATION, NEW, "sha-2222222", IMAGE)
+    lines = out.split("\n")
+    assert f"    newName: {IMAGE}" in lines
+    assert f"    digest: {NEW}  # sha-2222222" in lines
     assert out.count(OLD) == 2
-    assert out.replace(f"{NEW}  # sha-2222222", f"{OLD}  # sha-1111111") == KUSTOMIZATION
+    assert "newName: ghcr.io/x/other" in out
+    back = out.replace(f"{NEW}  # sha-2222222", f"{OLD}  # sha-1111111").replace(IMAGE, "ghcr.io/kblack0610/trader")
+    assert back == KUSTOMIZATION
+
+
+def test_bump_adds_a_missing_new_name_above_the_digest():
+    text = KUSTOMIZATION.replace("    newName: ghcr.io/kblack0610/trader\n", "")
+    out = bump(text, NEW, "sha-2222222", IMAGE)
+    lines = out.split("\n")
+    at = lines.index(f"    digest: {NEW}  # sha-2222222")
+    assert lines[at - 1] == f"    newName: {IMAGE}"
+    assert lines[at - 2] == "  - name: trader"
 
 
 def test_bump_is_a_no_op_when_already_pinned():
-    once = bump(KUSTOMIZATION, NEW, "sha-2222222")
-    assert bump(once, NEW, "sha-2222222") == once
+    once = bump(KUSTOMIZATION, NEW, "sha-2222222", IMAGE)
+    assert bump(once, NEW, "sha-2222222", IMAGE) == once
 
 
-def test_bump_refuses_a_bad_digest_or_a_missing_entry():
+def test_bump_refuses_a_bad_digest_image_or_a_missing_entry():
     with pytest.raises(ValueError):
-        bump(KUSTOMIZATION, "latest", "sha-2222222")
+        bump(KUSTOMIZATION, "latest", "sha-2222222", IMAGE)
     with pytest.raises(ValueError):
-        bump(KUSTOMIZATION.replace("name: trader\n", "name: trader-x\n"), NEW, "sha-2222222")
+        bump(KUSTOMIZATION, NEW, "sha-2222222", "")
+    with pytest.raises(ValueError):
+        bump(KUSTOMIZATION, NEW, "sha-2222222", IMAGE + "\n")
+    with pytest.raises(ValueError):
+        bump(KUSTOMIZATION, NEW, "sha-2222222", IMAGE + ":latest")
+    with pytest.raises(ValueError):
+        bump(KUSTOMIZATION.replace("name: trader\n", "name: trader-x\n"), NEW, "sha-2222222", IMAGE)
 
 
 def test_superseded_prs_close_with_a_note_and_no_issue_comment(monkeypatch):

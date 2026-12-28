@@ -1,0 +1,207 @@
+name: image
+
+# Runs on Forgejo (git.kblab.me) runners. Labels (home-config apps/actions-runner-controller): `docker`
+# jobs run in a container with no docker socket; `build` jobs get the pod's dind socket, so the
+# jobs that build the image run there. A `docker run` on `build` starts a sibling container on the
+# dind daemon: it sees the job network but not the job's checkout, so nothing here bind-mounts $PWD.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+env:
+  IMAGE: git.kblab.me/kblack0610/trader
+
+jobs:
+  # gitleaks over the commits this push or PR adds. History before 2026-11 holds freqtrade API
+  # JWTs in old committed logs and a retired jwt_secret_key, none of it in HEAD (README, CI), so
+  # a full-history scan here would always be red. gitleaks runs as a pinned binary in the job
+  # container, so it scans this checkout.
+  secrets:
+    runs-on: docker
+    container:
+      image: node:22
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: gitleaks over the new commits
+        env:
+          RANGE: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || format('{0}..{1}', github.event.before, github.sha) }}
+          GITLEAKS_URL: https://github.com/gitleaks/gitleaks/releases/download/v8.28.0/gitleaks_8.28.0_linux_x64.tar.gz
+          GITLEAKS_SHA256: a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb
+        run: |
+          bin=$(mktemp -d)
+          curl -fsSL --retry 3 -o "$bin/gitleaks.tgz" "$GITLEAKS_URL"
+          echo "$GITLEAKS_SHA256  $bin/gitleaks.tgz" | sha256sum -c -
+          tar -xzf "$bin/gitleaks.tgz" -C "$bin" gitleaks
+          case "$RANGE" in 0000000000000000000000000000000000000000..*) RANGE="-1 $GITHUB_SHA";; esac
+          "$bin/gitleaks" git . --log-opts="$RANGE" --redact --no-banner
+
+  quality:
+    runs-on: docker
+    container:
+      image: node:22
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: https://github.com/astral-sh/setup-uv@v6
+        with:
+          version: '0.9.21'
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+      - name: Research setup validation
+        run: npm run test:web
+
+  # A PR may not add a copy of code that already exists (jscpd 5.4.3, pinned by sha256;
+  # .jscpd.json): jscpd scans the merge base and the PR with the same config and fails on a clone
+  # only the PR has, so old copies pass. Forgejo checks out the PR head, not a merge commit, so the
+  # baseline is the merge base of the head with the PR's base. minTokens 70 replayed over the last
+  # 40 master merges (2026-11-30, ar-5454) reds 3, each a copy of 149 tokens or more; the default 50
+  # reds 6. A copy that has to stay goes between "# jscpd:ignore-start" and "# jscpd:ignore-end".
+  copies:
+    if: github.event_name == 'pull_request'
+    runs-on: docker
+    container:
+      image: node:22
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: No new copy (jscpd)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          JSCPD_URL: https://github.com/kucherenko/jscpd/releases/download/v5.4.3/jscpd-linux-x64-musl.tar.gz
+          JSCPD_SHA256: 291452d6005e3fa17b531552bf76f87ff85bc4ae31533e0c17a7997f84079868
+        run: |
+          bin=$(mktemp -d)
+          curl -fsSL --retry 3 -o "$bin/jscpd.tgz" "$JSCPD_URL"
+          echo "$JSCPD_SHA256  $bin/jscpd.tgz" | sha256sum -c -
+          tar -xzf "$bin/jscpd.tgz" -C "$bin" jscpd
+          base=$(git merge-base "$BASE_SHA" HEAD)
+          "$bin/jscpd" --fail-on-new-clones=0 --fail-on-empty \
+            --baseline-from-ref "$base" --no-colors .
+
+  test:
+    runs-on: build
+    container:
+      image: node:22-alpine
+    strategy:
+      fail-fast: false
+      matrix:
+        # Forgejo leaves strategy.job-total empty, so the count sits next to the shard list.
+        shard: [0, 1, 2, 3]
+        shards: [4]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: trader
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - name: Install git, bash and the docker CLI with buildx (the Dockerfile needs BuildKit)
+        shell: sh
+        run: apk add --no-cache git bash docker-cli docker-cli-buildx
+      - uses: actions/checkout@v4
+      - name: Build
+        run: docker build -t trader:ci .
+      # The test container is a sibling on the dind daemon, so it joins this job's network, where
+      # the service answers as `postgres`. The job container's hostname is its container id.
+      - name: Migrate twice, then this shard's unit and database tests (lab/tests/conftest.py)
+        timeout-minutes: 10
+        shell: bash
+        env:
+          TEST_SHARDS: ${{ matrix.shards }}
+        run: |
+          set -euo pipefail
+          net=$(docker inspect --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}' "$(cat /etc/hostname)" | head -n 1)
+          [ -n "$net" ] || { echo "::error::no job network found for container $(cat /etc/hostname)"; exit 1; }
+          test_command=$(node -p 'require("./package.json").scripts.test')
+          docker run --rm --network "$net" --entrypoint bash -e TEST_SHARD=${{ matrix.shard }} -e TEST_SHARDS=$TEST_SHARDS \
+            -e DATABASE_URL=postgresql://postgres:test@postgres:5432/trader trader:ci \
+            -c "python lab/migrate.py && python lab/migrate.py | grep -q '0 new' && $test_command"
+      - name: Every strategy loads
+        if: matrix.shard == 0
+        shell: bash
+        run: |
+          docker run --rm --entrypoint freqtrade trader:ci list-strategies --recursive-strategy-search \
+            --userdir /repo/user_data -c /repo/user_data/config.base.json -c /repo/user_data/exchanges/binanceus.json \
+            | tee strategies.txt
+          ! grep -E 'LOAD FAILED|DUPLICATE' strategies.txt
+
+  publish:
+    needs: [secrets, quality, test]
+    if: github.event_name == 'push'
+    runs-on: build
+    container:
+      image: node:22-alpine
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - name: Install git, bash and the docker CLI with buildx (the Dockerfile needs BuildKit)
+        shell: sh
+        run: apk add --no-cache git bash docker-cli docker-cli-buildx
+      - uses: actions/checkout@v4
+      - name: Log in to the Forgejo registry
+        env:
+          REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: printf '%s' "$REGISTRY_TOKEN" | docker login "${IMAGE%%/*}" -u "$REGISTRY_USER" --password-stdin
+      - id: build
+        name: Build and push sha-<7> and latest
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="sha-${GITHUB_SHA:0:7}"
+          docker build --build-arg "REVISION=$GITHUB_SHA" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            -t "$IMAGE:$tag" -t "$IMAGE:latest" .
+          docker push "$IMAGE:$tag"
+          docker push "$IMAGE:latest"
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$tag")
+          digest=${digest#*@}
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no pushed digest for $IMAGE:$tag"; exit 1; }
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Pushed $IMAGE:$tag at $digest"
+
+  # Opens the home-config PR that pins this build's trader image and digest
+  # (apps/freqtrade/kustomization.yaml, images: trader) and closes the one it
+  # supersedes. Merging that PR on Forgejo is the deploy.
+  bump-home-config:
+    needs: publish
+    if: github.event_name == 'push'
+    runs-on: docker
+    container:
+      image: node:22
+    concurrency: home-config-bump
+    timeout-minutes: 20  # the bump's merge waits at most MERGE_TIMEOUT_S (15 min) for home-config's checks
+    steps:
+      - uses: actions/checkout@v4
+      - name: Open the image-bump PR on home-config
+        env:
+          FORGEJO_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+          SUBJECT: ${{ github.event.head_commit.message }}
+          # The tip check sends the job token, so it works on a private repo too.
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: http.extraHeader
+          GIT_CONFIG_VALUE_0: 'Authorization: token ${{ github.token }}'
+        run: |
+          if [ -z "$FORGEJO_TOKEN" ]; then
+            echo "::warning::DEPLOY_TOKEN is not set, so no home-config bump PR was opened (README, CI)"
+            exit 0
+          fi
+          tip=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/master | cut -f1)
+          if [ "$tip" != "$GITHUB_SHA" ]; then
+            echo "master moved on to $(printf %.7s "$tip"); that build opens the bump"
+            exit 0
+          fi
+          python3 ci/bump_home_config.py

@@ -4,7 +4,7 @@ Implements the [PRD](prd.md). The component map is [architecture](../../architec
 
 ## Architecture
 
-One image, `ghcr.io/kblack0610/trader`, runs every part: bot pods, nightly and hourly jobs, and the site. Deploy manifests live in home-config `apps/freqtrade/`; a change goes live when home-config bumps the image digest (`docs/operations/deploy.md`).
+One image, `git.kblab.me/kblack0610/trader`, runs every part: bot pods, nightly and hourly jobs, and the site. Deploy manifests live in home-config `apps/freqtrade/`; a change goes live when home-config bumps the image digest (`docs/operations/deploy.md`).
 
 - Bots: `lab/crypto/bot.py` picks a roster row by pod ordinal and starts `freqtrade trade` in dry run (job name `league`).
 - Data: `lab/crypto/backfill.py` writes candles to the lab PVC; `lab/crypto/ingest.py` reads bot APIs; `lab/events/` records venue quotes to MinIO parquet and metadata to Postgres.

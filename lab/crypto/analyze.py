@@ -76,7 +76,7 @@ from lab.crypto import book, bot, confidence, diagnostics, diversity, mixtures, 
 from lab.core.db import Reconnecting, close_shard
 from lab.core.util import finite, utc
 
-REVISION = os.environ.get("TRADER_REVISION", "dev")  # the commit the image was built from; its GHCR tag is sha-<7 chars>
+REVISION = os.environ.get("TRADER_REVISION", "dev")  # the commit the image was built from; its registry tag is sha-<7 chars>
 USER_DATA = REPO / "user_data"
 EXCHANGES = os.environ.get("ANALYZE_EXCHANGES", "binanceus coinbase").split()
 ONLY = set(os.environ.get("ANALYZE_STRATEGIES", "").split())

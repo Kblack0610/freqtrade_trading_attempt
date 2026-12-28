@@ -2,17 +2,18 @@
 """Open the home-config PR that pins a new trader image digest.
 
 CI runs this after `publish` on each master push. It rewrites the `trader`
-entry under `images:` in apps/freqtrade/kustomization.yaml through the Forgejo
-API (no clone), pushes it as branch trader-sha-<7>, opens the PR, and closes
-any older open trader-sha-* PR it supersedes, then squash-merges it once Forgejo
-lets it. That merge is the deploy: Flux rolls the bots onto the new digest.
+entry under `images:` in apps/freqtrade/kustomization.yaml (its newName and
+digest) through the Forgejo API (no clone), pushes it as branch
+trader-sha-<7>, opens the PR, and closes any older open trader-sha-* PR it
+supersedes, then squash-merges it once Forgejo lets it. That merge is the deploy: Flux rolls the bots onto the new digest.
 home-config's master branch protection requires its PR checks, and Forgejo
 answers the merge call 405 until they pass, so a 405 is read as "not yet" and
 the merge is tried again until MERGE_TIMEOUT_S; Forgejo stays the one judge of
 which checks are required (ar-5150). The PR is also handed to Forgejo
 auto-merge, so checks that outlast MERGE_TIMEOUT_S still merge it (tr-659).
 
-Env: DIGEST (sha256:...), GITHUB_SHA, SUBJECT (commit message),
+Env: DIGEST (sha256:...), IMAGE (the registry name it was pushed to),
+GITHUB_SHA, SUBJECT (commit message),
 FORGEJO_TOKEN (write:repository on home-config; no issue scope needed), DRY_RUN=1 to print only.
 """
 import base64
@@ -51,21 +52,35 @@ ON_BASE_POLL_S = 2
 BASE_COMMITS_CHECKED = 50
 ON_BASE_TRIES = 3
 DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+IMAGE_RE = re.compile(r"[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+")
 
 
-def bump(text, digest, tag, name="trader"):
-    """Return text with image name's digest line set to digest  # tag."""
+def bump(text, digest, tag, image, name="trader"):
+    """Return text with image name's entry set to newName image and digest digest  # tag.
+
+    Both lines change in one edit, so a registry move lands in the same home-config commit as the
+    digest it pushed. An entry with no newName line gets one, above its digest line.
+    """
     if not DIGEST_RE.match(digest):
         raise ValueError(f"not a digest: {digest!r}")
+    if not IMAGE_RE.fullmatch(image):
+        raise ValueError(f"not an image name: {image!r}")
     lines = text.split("\n")
     in_entry = False
+    new_name_at = None
     for i, line in enumerate(lines):
         stripped = line.strip()
         if stripped.startswith("- name:"):
             in_entry = stripped == f"- name: {name}"
+        elif in_entry and stripped.startswith("newName:"):
+            new_name_at = i
         elif in_entry and stripped.startswith("digest:"):
             indent = line[: len(line) - len(line.lstrip())]
             lines[i] = f"{indent}digest: {digest}  # {tag}"
+            if new_name_at is None:
+                lines.insert(i, f"{indent}newName: {image}")
+            else:
+                lines[new_name_at] = f"{indent}newName: {image}"
             return "\n".join(lines)
     raise ValueError(f"no digest line under '- name: {name}' in {FILE}")
 
@@ -108,6 +123,7 @@ def call(method, path, body=None, ok_404=False, ok_405=False, ok_409=False):
 
 def main():
     digest = os.environ["DIGEST"]
+    image = os.environ["IMAGE"]
     tag = "sha-" + os.environ["GITHUB_SHA"][:7]
     subject = (os.environ.get("SUBJECT", "").strip().splitlines() or [tag])[0]
     branch = PREFIX + tag.removeprefix("sha-")
@@ -115,9 +131,9 @@ def main():
 
     current = call("GET", f"/repos/{REPO}/contents/{FILE}?ref={BASE}")
     old = base64.b64decode(current["content"]).decode()
-    new = bump(old, digest, tag)
+    new = bump(old, digest, tag, image)
     if new == old:
-        print(f"{FILE} already pins {digest}; nothing to do")
+        print(f"{FILE} already pins {image}@{digest}; nothing to do")
         return
     if os.environ.get("DRY_RUN") == "1":
         print(f"would open {branch}: {title}")
@@ -143,8 +159,8 @@ def main():
             "head": branch,
             "title": title,
             "body": (
-                f"Pins `ghcr.io/kblack0610/trader` to `{digest}` ({tag}), built from "
-                f"Kblack0610/freqtrade_trading_attempt@{tag.removeprefix('sha-')}. "
+                f"Pins `{image}` to `{digest}` ({tag}), built from "
+                f"kblack0610/freqtrade_trading_attempt@{tag.removeprefix('sha-')}. "
                 "Opened by that repo's image workflow; it merges this PR itself, which restarts the bots on the new image."
             ),
         })
@@ -272,7 +288,7 @@ def close_superseded(open_prs, branch, number, tag):
     """Close every other open trader-sha-* PR, noting its successor in the body.
 
     The note goes in the closing PATCH, not a comment: comments need the
-    write:issue scope and FORGEJO_DEPLOY_TOKEN carries write:repository only.
+    write:issue scope and DEPLOY_TOKEN carries write:repository only.
     """
     for p in open_prs:
         ref = p["head"]["ref"]

@@ -55,4 +55,4 @@ Postgres holds research, snapshots and market records; Freqtrade uses per-bot sq
 
 ## Delivery
 
-[image.yml](../.github/workflows/image.yml) runs secret scanning, static checks, database tests, strategy loading and ML tests. Master builds publish image digests and invoke `ci/bump_home_config.py`. Home-config owns workload commands, schedules, volumes, ingress, roles and secrets. See [deployment](operations/deploy.md) for that handoff and [standards](standards.md) for the check scope.
+[image.yml](../.forgejo/workflows/image.yml) runs secret scanning, static checks, database tests, strategy loading and ML tests. Master builds publish image digests and invoke `ci/bump_home_config.py`. Home-config owns workload commands, schedules, volumes, ingress, roles and secrets. See [deployment](operations/deploy.md) for that handoff and [standards](standards.md) for the check scope.
