@@ -116,9 +116,17 @@ def test_the_drill_rests_one_contract_then_cancels_it(conn):
     assert s.calls[3][2] == {"market_ticker": "T-OK"}
 
 
-def test_the_drill_pages_past_empty_books_to_find_a_market(conn):
-    """Most demo markets ask 1.00 (no sellers), so the first page can hold none the drill can rest under."""
-    pages = {None: {"markets": [{"ticker": "T-EMPTY", "yes_ask_dollars": "1.0000", "exchange_index": 0}], "cursor": "c2"},
+@pytest.mark.parametrize("ask", ["0.0000", "1.0000"])
+def test_an_empty_yes_side_is_picked(ask):
+    """The demo shows an empty yes side as an ask of 0 or 1 with size 0; a post-only 1c bid rests there."""
+    page = [{"ticker": "T-THIN", "yes_ask_dollars": "0.0100", "exchange_index": 0},
+            {"ticker": "T-EMPTY", "yes_ask_dollars": ask, "yes_ask_size_fp": "0.00", "exchange_index": 0}]
+    assert kalshi_trade.pick(page, 0.01, 0) == "T-EMPTY"
+
+
+def test_the_drill_pages_past_markets_asking_its_price(conn):
+    """A yes ask at the bid's price would take a post-only bid, so the first page can hold none it can rest on."""
+    pages = {None: {"markets": [{"ticker": "T-THIN", "yes_ask_dollars": "0.0100", "exchange_index": 0}], "cursor": "c2"},
              "c2": {"markets": [{"ticker": "T-OK", "yes_ask_dollars": "0.4200", "exchange_index": 0}], "cursor": "c3"}}
 
     class Paged(Demo):
@@ -138,7 +146,9 @@ def test_no_restable_market_in_market_pages_fails_the_drill(conn):
     class Empty(Demo):
         def request(self, method, url, params=None, json=None, headers=None, timeout=None):
             self.calls.append((method, "/markets", params, json, headers))
-            return Resp(200, {"markets": [{"ticker": "T-EMPTY", "yes_ask_dollars": "1.0000", "exchange_index": 0}], "cursor": "more"})
+            return Resp(200, {"markets": [{"ticker": "T-THIN", "yes_ask_dollars": "0.0100", "exchange_index": 0},
+                                          {"ticker": "T-SHARD3", "yes_ask_dollars": "0.0000", "exchange_index": 3}],
+                              "cursor": "more"})
 
     s = Empty()
     with pytest.raises(RuntimeError, match="in 2 pages"):

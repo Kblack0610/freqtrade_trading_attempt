@@ -16,7 +16,7 @@ within `read_polls` x `read_poll_s`. Every request goes through lab/core/api.py 
 budget, signed afresh on every attempt; a place (POST) is retried on a 429 only, never after a 5xx or a timeout.
 
 The drill (lab/stages/drill.py) picks an open demo market on exchange index `drill_exchange_index`, the shard the
-mock funds sit on, with an ask above `drill_price` (or takes --ticker), rests
+mock funds sit on, with no yes ask at or below `drill_price` (or takes --ticker), rests
 one yes contract at `drill_price`, post only, then cancels it. It exits 1 unless the order was seen resting and then
 canceled.
 """
@@ -135,10 +135,12 @@ class KalshiDemo:
 
 
 def pick(markets: list[dict], price: float, shard: int) -> str | None:
-    """The first market on exchange index `shard` whose yes ask sits above `price`, so a post-only bid there rests."""
+    """The first market on exchange index `shard` where a post-only yes bid at `price` rests: no yes ask at or below
+    `price`. Kalshi quotes 0.01 to 0.99, so a yes ask of 0 or 1 is an empty side (the demo shows both, size 0), and a
+    1c bid rests on it as on any ask above it (demo_orders row 131, 2026-12-29)."""
     for m in markets:
         ask = num(m.get("yes_ask_dollars"))
-        if m.get("exchange_index") == shard and ask is not None and price < ask < 1:
+        if m.get("exchange_index") == shard and ask is not None and not 0 < ask <= price:
             return m["ticker"]
     return None
 
@@ -148,7 +150,7 @@ def drill(conn, client: KalshiDemo, price: float, shard: int, ticker: str | None
     the demo_orders row."""
     ticker = ticker or next((t for page in client.open_markets() if (t := pick(page, price, shard))), None)
     if ticker is None:
-        raise RuntimeError(f"no open demo market on exchange index {shard} with an ask above {price} "
+        raise RuntimeError(f"no open demo market on exchange index {shard} without a yes ask at or below {price} "
                            f"in {client.market_pages} pages")
     return rest_and_cancel(conn, client, ticker, price, now)
 

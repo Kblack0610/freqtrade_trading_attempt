@@ -23,6 +23,7 @@ Notable changes to the trader strategy repo, newest first. The image is built on
 
 ### Fixed
 
+- Markets: the Kalshi demo drill rests its 1c bid on a market with an empty yes side, as most demo markets are, instead of only under a quoted ask above 1c; on a sparse demo book it found none in 2,000 markets and failed (ar-11744).
 - Markets: the Kalshi demo drill calls the shared demo host `demo-api.kalshi.co`; the trading host `external-api.demo.kalshi.co` rejects every GET from 2026-12-28 (HTTP 410 `read_endpoint_moved`), which failed the drill's market read (ar-11744).
 - Walk-forward: the detail replay's coverage rule (tr-646: one whitelist pair with whole 1m candles is enough) now changes `robustness.IMPLEMENTATION` (`tr-646 detail coverage`), so every stored fold reruns once instead of serving results the old rule made; the nightly reproduce flagged one (ar-10091). `test_robustness` now pins `analyze.detail_coverage` with the scenario code, and its message names the first incomplete pair, not the last.
 - Walk-forward: the candle snapshot publish hashes and uploads each file from one open, so a file the hourly backfill replaces mid-publish is stored under the sha of the bytes sent. It had stored one under its old sha, and every shard of the 2026-12-15 walk-forward failed its fetch. An upload that fails partway now deletes its blob instead of leaving a short one that later publishes skip (ar-9696).
