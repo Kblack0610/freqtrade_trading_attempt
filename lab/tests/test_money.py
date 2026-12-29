@@ -239,7 +239,7 @@ MONEY_MAP = {
         _broker("tastytrade_sandbox"), lambda cfg, s: broker.TastytradeSandbox(cfg, "c", "s", "r", s, sleep=lambda _: None),
         lambda c, conn: broker.rest_and_cancel(conn, c, "TK", 1.0), Sandbox),
     ("lab/events/kalshi_trade.py", "KalshiDemo"): Client(
-        "paper", frozenset({"external-api.demo.kalshi.co", "demo-api.kalshi.co"}), lambda: kalshi_trade.DEMO_HOSTS,
+        "paper", frozenset({"demo-api.kalshi.co"}), lambda: kalshi_trade.DEMO_HOSTS,
         _demo("kalshi"), lambda cfg, s: kalshi_trade.KalshiDemo(cfg, "k", pem(RSA), s, sleep=lambda _: None),
         lambda c, conn: kalshi_trade.drill(conn, c, 0.01, 0), Demo),
     ("lab/events/manifold_trade.py", "ManifoldBets"): Client(

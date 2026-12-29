@@ -34,7 +34,9 @@ from lab.core.api import Api, num, when
 from lab.stages.drill import await_terminal, cli, rest_and_cancel
 from lab.market import Fill, Position
 
-DEMO_HOSTS = frozenset({"external-api.demo.kalshi.co", "demo-api.kalshi.co"})
+# The shared demo host only: the client sends reads and writes through one base URL, and the demo trading host
+# external-api.demo.kalshi.co rejects every GET from 2026-12-28 (docs.kalshi.com getting_started/api_environments).
+DEMO_HOSTS = frozenset({"demo-api.kalshi.co"})
 
 
 class NotDemo(ValueError):

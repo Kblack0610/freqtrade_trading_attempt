@@ -374,7 +374,7 @@ Data facts, fees as backtested, and adapter notes are in [markets.md](markets.md
   - Any member may trade by API (doc).
   - Requests are signed with Ed25519 (the default) or RSA-PSS (doc).
   - Basic tier: 200 reads/s and 100 writes/s; Advanced 300/300 on request; higher tiers by volume share (doc).
-  - Demo at `external-api.demo.kalshi.co`, with mock funds and separate credentials (doc).
+  - Demo at `demo-api.kalshi.co` (reads and writes; the trading host `external-api.demo.kalshi.co` rejects GET from 2026-12-28), with mock funds and separate credentials (doc).
 - Agent machine: not needed. The Developer Agreement limits API use to "facilitating a members own trading", requires backoff and bounded retries, and lets Kalshi cut access without notice (doc). Browser automation: Not verified.
 - The person: account, funding, keys, and any caps set on the account.
 - Sign-in and 2FA: SMS or an authenticator app (TOTP), asked about every 30 days (snippet). TOTP fits rbw.

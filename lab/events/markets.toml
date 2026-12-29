@@ -440,7 +440,9 @@ quiet_after_h = 24
 [demo.kalshi]
 # lab/events/kalshi_trade.py, mock funds only: the client refuses any host but the demo's (docs/markets.md, Kalshi).
 # Keys are the demo account's, apart from production: KALSHI_DEMO_KEY_ID and KALSHI_DEMO_KEY_FILE (a PEM).
-base_url = "https://external-api.demo.kalshi.co/trade-api/v2"
+# The shared demo host takes reads and writes at one base URL; the trading host external-api.demo.kalshi.co rejects
+# every GET from 2026-12-28 (https://docs.kalshi.com/getting_started/api_environments, ar-11744).
+base_url = "https://demo-api.kalshi.co/trade-api/v2"
 timeout_s = 30
 # Basic tier: 200 read and 100 write tokens a second, 10 tokens a request, so 20 reads or 10 writes a second (read
 # 2026-11-11, https://docs.kalshi.com/getting_started/rate_limits); the page does not say the demo differs. One budget

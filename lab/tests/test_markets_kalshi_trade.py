@@ -8,7 +8,7 @@ from lab.events import kalshi_trade
 from lab.stages.recorder import load_config
 from lab.events.kalshi_trade import KalshiDemo, NotDemo
 
-DEMO = {"base_url": "https://external-api.demo.kalshi.co/trade-api/v2", "timeout_s": 5, "page_gap_s": 0, "retries": 2, "read_polls": 3, "read_poll_s": 0.25}
+DEMO = {"base_url": "https://demo-api.kalshi.co/trade-api/v2", "timeout_s": 5, "page_gap_s": 0, "retries": 2, "read_polls": 3, "read_poll_s": 0.25}
 
 
 def pem(key) -> bytes:
@@ -73,8 +73,9 @@ class Demo:
 
 @pytest.mark.parametrize("url", ["https://api.elections.kalshi.com/trade-api/v2",
                                  "https://external-api.kalshi.com/trade-api/v2",
-                                 "http://external-api.demo.kalshi.co/trade-api/v2",
-                                 "https://external-api.demo.kalshi.co.evil.example/trade-api/v2"])
+                                 "http://demo-api.kalshi.co/trade-api/v2",
+                                 "https://demo-api.kalshi.co.evil.example/trade-api/v2",
+                                 "https://external-api.demo.kalshi.co/trade-api/v2"])
 def test_anything_but_the_demo_exchange_is_refused(url):
     with pytest.raises(NotDemo):
         KalshiDemo({"base_url": url}, "k", pem(RSA))
