@@ -199,6 +199,10 @@ jq -n --arg v "$(rbw get forgejo_deploy)" '{data:$v}' | curl -sf -X PUT -H "Auth
   https://git.kblab.me/api/v1/repos/kblack0610/freqtrade_trading_attempt/actions/secrets/DEPLOY_TOKEN
 ```
 
+### GitHub mirror
+
+github.com/Kblack0610/freqtrade_trading_attempt is a passive recovery copy. `.forgejo/workflows/mirror-to-github.yaml` pushes master and the tags there on every master push, fast-forward only and never forced, with the Forgejo secret `MIRROR_DEPLOY_KEY` (a write deploy key on that one GitHub repo, made with home-config `scripts/forgejo/mirror-deploy-key.sh`). A red run means GitHub holds a commit Forgejo lacks. After a failover, `forge-failover off trader` (dotfiles) fast-forwards Forgejo; with failover off it does nothing, so push GitHub's master to a Forgejo branch and land it as a PR there. Then re-run the mirror. `.github/workflows/reject-pull-requests.yml` closes any PR opened on GitHub unless `forge-failover on trader` set `FORGE_FAILOVER=1`.
+
 ### Releases
 
 `.forgejo/workflows/cut.yml` is the only way a `v*` tag is made. The dotfiles release-cut lane dispatches it with `version` (the open version, `notes projects --version-of trader`) and `sha` (the newest master commit with a green `image.yml` push run) when the trader window is due. It checks again that the commit is on master with a green `image.yml` push run and that the version is not older than the newest tag, then creates the tag and its Forgejo release at that commit; a version already tagged is a no-op. Its budget is `config/ci/ci-budgets.json` (`workflows.cut`, p90 in minutes), which the lane reads to bound its wait on the run; the job's `timeout-minutes` is about twice that. `version` `0.0.0-test` proves the workflow with a prerelease the lane never cuts.

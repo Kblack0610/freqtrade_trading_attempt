@@ -1,0 +1,74 @@
+name: mirror-to-github
+
+# Forgejo (git.kblab.me) is the canonical remote; agents and humans push to it. GitHub is a
+# passive disaster-recovery mirror. This workflow keeps GitHub up to date on every push to master.
+# This file is also the marker that tells the fleet's tools Forgejo is canonical
+# (dotfiles .local/lib/origin-repo.sh forge_marked).
+#
+# Forgejo read side: the clone uses the job token (github.token), so it works if the repo goes private.
+# Auth: a GitHub SSH deploy key with write access, scoped to this one repo, stored as the Forgejo
+# Actions secret MIRROR_DEPLOY_KEY. Create or rotate both with home-config
+# scripts/forgejo/mirror-deploy-key.sh kblack0610/freqtrade_trading_attempt Kblack0610/freqtrade_trading_attempt
+# (human-run; home-config docs/gitops.md "Mirror deploy key").
+#
+# A tag cut.yml creates with the job token starts no workflow, so it reaches GitHub with the next
+# master push (or a workflow_dispatch of this file).
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: mirror-to-github
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: docker
+    container:
+      image: alpine/git:2.45.2
+    steps:
+      - name: Install openssh-client
+        run: apk add --no-cache openssh-client
+
+      - name: Load github deploy key
+        env:
+          DEPLOY_KEY: ${{ secrets.MIRROR_DEPLOY_KEY }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          # GitHub's published host keys (https://api.github.com/meta ssh_keys), pinned: a keyscan
+          # trusts whatever host answers.
+          cat >> ~/.ssh/known_hosts <<'KEYS'
+          github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+          github.com ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=
+          github.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsmerOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxkxCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTwvqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp+S5hpQs+p1vN1/wsjk=
+          KEYS
+          umask 077
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh -o BatchMode=yes -T git@github.com 2>&1 | head -1 || true
+
+      - name: Clone full history from Forgejo
+        env:
+          JOB_TOKEN: ${{ github.token }}
+        run: |
+          # The header travels in git's environment, not argv, so ps never shows the token.
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader
+          export GIT_CONFIG_VALUE_0="Authorization: token $JOB_TOKEN"
+          git clone --mirror "${{ github.server_url }}/${{ github.repository }}.git" repo.git
+
+      - name: Push master to github mirror via SSH, fast-forward only
+        # No --force: if github's master holds a commit Forgejo's lacks (a clone still pushing to
+        # github, or a merge landed there during `forge-failover on trader`), git refuses
+        # and this job goes red instead of erasing it. Fix: after a failover, `forge-failover off trader`
+        # (dotfiles) fast-forwards Forgejo; otherwise land github's master on Forgejo as a PR. Then re-run.
+        run: |
+          cd repo.git
+          git push "git@github.com:Kblack0610/freqtrade_trading_attempt.git" 'refs/heads/master:refs/heads/master'
+
+      - name: Push the tags
+        # No --force, as for master: a tag moved on Forgejo fails here instead of rewriting GitHub's.
+        # Only master and the tags mirror: GitHub is a recovery copy, and feature branches stay on Forgejo.
+        run: |
+          cd repo.git
+          git push "git@github.com:Kblack0610/freqtrade_trading_attempt.git" 'refs/tags/*:refs/tags/*'
