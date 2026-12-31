@@ -1,9 +1,11 @@
 import datetime as dt
 import io
 import json
+import os
 import runpy
 import subprocess
 import sys
+import time
 import zipfile
 from pathlib import Path
 
@@ -14,7 +16,7 @@ from freqtrade import main as freqtrade_main
 from freqtrade.data.history.datahandlers.featherdatahandler import FeatherDataHandler
 from freqtrade.exchange.common import API_RETRY_COUNT, calculate_backoff
 
-from lab.crypto import archive, backfill
+from lab.crypto import archive, backfill, freqtrade_atomic
 
 UTC = dt.timezone.utc
 LISTED = dt.datetime(2026, 1, 1, tzinfo=UTC)
@@ -457,6 +459,40 @@ def test_download_data_runs_with_atomic_writes(monkeypatch):
     monkeypatch.setattr(freqtrade_main, "main", lambda: seen.append(getattr(FeatherDataHandler._store_dataframe, "atomic", False)))
     runpy.run_module("lab.crypto.freqtrade_atomic", run_name="__main__")
     assert seen == [True]
+
+
+def test_two_pods_with_one_pid_keep_their_own_temp_file(monkeypatch, tmp_path):
+    """backfill and backfill-research both run the binanceus listings step on the lab PVC, each as PID 1 of its pod,
+    so a pid-named temp file was shared and one rename took the other's: FileNotFoundError on os.replace (ar-11836).
+    A second write of the same series, from another pod name and started inside the first, stands in for the other pod."""
+    target = tmp_path / "SKY_USDT-5m.feather"
+    first, second = pd.DataFrame({"v": [1]}), pd.DataFrame({"v": [2]})
+    pod = ["freqtrade-backfill-a"]
+    monkeypatch.setattr(freqtrade_atomic.socket, "gethostname", lambda: pod[0])
+
+    def store(self, data, filename):
+        data.to_feather(filename)
+        if data is first:
+            pod[0] = "freqtrade-backfill-research-b"
+            FeatherDataHandler._store_dataframe(self, second, target)
+
+    monkeypatch.setattr(FeatherDataHandler, "_store_dataframe", store)
+    freqtrade_atomic.atomic_feather()
+    FeatherDataHandler._store_dataframe(None, first, target)
+    assert pd.read_feather(target)["v"].tolist() == [1], "the outer write renames last"
+    assert [f.name for f in tmp_path.iterdir()] == [target.name], "no temp file left behind"
+
+
+def test_a_killed_writers_temp_file_is_swept_and_a_live_one_kept(tmp_path):
+    """A pod-named temp file is never reused, so one a SIGKILL left would stay on the PVC for good."""
+    target = tmp_path / "SKY_USDT-5m.feather"
+    dead, live = tmp_path / f"{target.name}.old-pod.1.tmp", tmp_path / f"{target.name}.other-pod.1.tmp"
+    dead.write_bytes(b"x")
+    live.write_bytes(b"x")
+    old = time.time() - freqtrade_atomic.STALE_TMP_S - 60
+    os.utime(dead, (old, old))
+    freqtrade_atomic.sweep_stale(target)
+    assert not dead.exists() and live.exists()
 
 
 def test_a_halted_market_is_a_gap_and_a_quiet_one_is_kept(conn, lab):

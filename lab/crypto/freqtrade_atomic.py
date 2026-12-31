@@ -9,10 +9,27 @@ truncated file (tr-490). backfill.handler writes through atomic_feather, and bac
 """
 
 import os
+import socket
+import time
 from pathlib import Path
 
 from freqtrade.data.history.datahandlers.featherdatahandler import FeatherDataHandler
 from pandas import DataFrame
+
+# A temp file older than this belongs to a writer that died before its except ran (SIGKILL, OOM, deadline): no pod
+# that writes the lab PVC lives longer (activeDeadlineSeconds: backfill and backfill-research 6 h, walkforward 8 h).
+STALE_TMP_S = 12 * 3600
+
+
+def sweep_stale(filename: Path) -> None:
+    """Delete the temp files a killed writer left beside filename; a pod-named one is never reused by a later run."""
+    cutoff = time.time() - STALE_TMP_S
+    for left in filename.parent.glob(f"{filename.name}.*.tmp"):
+        try:
+            if left.stat().st_mtime < cutoff:
+                left.unlink()
+        except FileNotFoundError:  # another writer swept it first
+            pass
 
 
 def atomic_feather() -> None:
@@ -23,7 +40,10 @@ def atomic_feather() -> None:
         return
 
     def store_atomic(self, data: DataFrame, filename: Path) -> None:
-        tmp = filename.with_name(f"{filename.name}.{os.getpid()}.tmp")  # one per writer, so two never share it
+        # One name per writer: every pod's writer is PID 1, so a pid alone collided when backfill and
+        # backfill-research both ran the binanceus listings step on the shared PVC (ar-11836); the pod name parts them.
+        tmp = filename.with_name(f"{filename.name}.{socket.gethostname()}.{os.getpid()}.tmp")
+        sweep_stale(filename)
         try:
             store(self, data, tmp)
             os.replace(tmp, filename)
