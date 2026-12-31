@@ -44,8 +44,7 @@ than `max_spread`.
   push, their over-rate, the last five's, the mean total less the line), from Meetings, which shows only games
   settled before the row and raises Lookahead on a read of any other score. The over-rate shrunk by `prior`
   games toward the no-vig fair (RefBook.fairs) is the probability; buy the over or under when it beats the best
-  book by `edge` and the last five and the mean agree. Its venue needs a totals adapter writing odds.py's shape;
-  table tennis's is lab/sports/oddspapi.py, not swept until its key lands (docs/markets.md, Table tennis data).
+  book by `edge` and the last five and the mean agree. Its venue needs a totals adapter writing odds.py's shape.
 - weather (NWS forecast): a Kalshi daily high market (a series of lab/inputs/inputs.toml nws_high, its range from the
   subtitle and its day from the event) against the station's NWS forecast high, the newest one read at or before the
   row and no older than its fresh_min (input_readings, lab/inputs/nws.py). The high is read as normal around the forecast
