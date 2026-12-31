@@ -7,7 +7,7 @@ expectancy and its interval, gates). An event-contract strategy is 'family/varia
 params for the paper pass."""
 from psycopg.types.json import Jsonb
 
-CRYPTO, EVENTS = "crypto", "events"
+CRYPTO, EVENTS, SYSTEM = "crypto", "events", "system"
 
 # Crypto rows under the names its readers use: exchange, oos_trades and oos_expectancy.
 CRYPTO_ROWS = ("SELECT strategy, venue AS exchange, score, ready, passed, trades AS oos_trades, expectancy AS oos_expectancy, "

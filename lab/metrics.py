@@ -650,3 +650,34 @@ def confidence_sequence(x, lo: float, hi: float, alpha: float, grid: int = 400) 
         var = (0.25 + ((y[: t + 1] - mean) ** 2).sum()) / (t + 2)
     out_lo, out_hi = np.maximum.accumulate(out_lo), np.minimum.accumulate(out_hi)
     return lo + (hi - lo) * out_lo, lo + (hi - lo) * np.maximum(out_hi, out_lo)
+
+
+def bucket_spread(r: pd.Series, trend: pd.Series, c: dict) -> tuple[str | None, bool]:
+    """Each BTC trend bucket's summed return: all three have enough days, at most max_negative_regimes lose, and none
+    earns over max_regime_share of the profit."""
+    by = r.groupby(trend.reindex(r.index)).agg(["sum", "count"])
+    by = by[by["count"] >= c["min_regime_days"]]["sum"]
+    gain = by[by > 0].sum()
+    ok = (len(by) == 3 and int((by < 0).sum()) <= c["max_negative_regimes"]
+          and gain > 0 and by.max() / gain <= c["max_regime_share"])
+    return ", ".join(f"{k} {v:+.0%}" for k, v in by.items()) or None, bool(ok)
+
+
+def cusum_decay(live, base, lo: float | None, c: dict) -> dict | None:
+    """CUSUM of the log-likelihood ratio, no edge against the base sample's interval low end, over `live` in order:
+    normal steps with the base sample's variance, H0 mean `lo`, H1 mean zero. The statistic floors at zero, so old good
+    steps bank nothing; the bar is ln(decay_false_alarm_trades), Lorden's bound. None with nothing live or no edge to
+    decay from."""
+    x, r = np.asarray(live, dtype=float), np.asarray(base, dtype=float)
+    if not len(x) or lo is None or lo <= 0 or len(r) < c["min_member_trades"] or not r.std(ddof=1):
+        return None
+    var = r.var(ddof=1)
+    bar = float(np.log(c["decay_false_alarm_trades"]))
+    stat = peak = 0.0
+    at = None
+    for i, v in enumerate((lo / var) * (lo / 2 - x), 1):
+        stat = max(0.0, stat + v)
+        peak = max(peak, stat)
+        if at is None and stat >= bar:
+            at = i
+    return {"stat": stat, "peak": peak, "bar": bar, "n": len(x), "at": at}

@@ -262,13 +262,7 @@ def longevity_gates(pair: tuple, facts: dict, c: dict) -> list[dict]:
 def regime_spread(daily: pd.Series | None, trend: pd.Series, cfg: dict) -> tuple[str | None, bool]:
     if daily is None or trend.empty:
         return None, False
-    bucket = trend.reindex(daily.index)
-    by = daily.groupby(bucket).agg(["sum", "count"])
-    by = by[by["count"] >= cfg["min_regime_days"]]["sum"]
-    gain = by[by > 0].sum()
-    ok = (len(by) == 3 and int((by < 0).sum()) <= cfg["max_negative_regimes"]
-          and gain > 0 and by.max() / gain <= cfg["max_regime_share"])
-    return ", ".join(f"{k} {v:+.0%}" for k, v in by.items()) or None, bool(ok)
+    return metrics.bucket_spread(daily, trend, cfg)
 
 
 def league_alpha(facts: dict, c: dict) -> float:
@@ -314,26 +308,10 @@ def drift_gate(d: dict | None, width: float | None, alpha: float, c: dict) -> di
 
 
 def decay(live, ev: dict, c: dict) -> dict | None:
-    """CUSUM of the log-likelihood ratio, no edge against the out-of-sample low end, over live trades in close order.
-
-    Normal trades with the pooled out-of-sample standard deviation: H0 mean is the interval's low end (the worst edge
-    the walk-forward still supports), H1 mean is zero. The statistic floors at zero, so old good trades bank nothing.
-    The bar is ln(decay_false_alarm_trades), Lorden's bound: if the edge is at least the low end, one false alarm
-    takes that many trades on average. None when there is no edge to decay from or no live trade."""
-    x = np.asarray(live, dtype=float)
-    r = np.asarray(ev["returns"], dtype=float)
-    if not len(x) or ev["lo"] is None or ev["lo"] <= 0 or len(r) < c["min_member_trades"] or not r.std(ddof=1):
-        return None
-    mu0, var = ev["lo"], r.var(ddof=1)
-    step = (mu0 / var) * (mu0 / 2 - x)
-    stat, peak, at = 0.0, 0.0, None
-    bar = float(np.log(c["decay_false_alarm_trades"]))
-    for i, v in enumerate(step, 1):
-        stat = max(0.0, stat + v)
-        peak = max(peak, stat)
-        if at is None and stat >= bar:
-            at = i
-    return {"stat": stat, "peak": peak, "bar": bar, "trades": len(x), "at": at}
+    """The CUSUM of `metrics.cusum_decay` over live trades in close order, against the out-of-sample returns and the
+    low end of their interval."""
+    d = metrics.cusum_decay(live, ev["returns"], ev["lo"], c)
+    return None if d is None else {**{k: v for k, v in d.items() if k != "n"}, "trades": d["n"]}
 
 
 def decay_gate(d: dict | None, c: dict) -> dict:

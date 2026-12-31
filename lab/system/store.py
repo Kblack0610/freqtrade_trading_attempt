@@ -96,6 +96,23 @@ def write_result(conn, book: str, result: Result, replace: bool = False) -> None
                     cp.write_row(row)
 
 
+def read_book(conn, book: str) -> dict[str, pd.DataFrame]:
+    """A book's stored rows as frames, for lab/system/gates.py: daily (a row per day), held (units at the end of each
+    day, one column per instrument) and fills."""
+    daily = pd.DataFrame(conn.execute("SELECT day, equity, pnl, cost, funding, gross, borrow FROM system_daily "
+                                      "WHERE book = %s ORDER BY day", (book,)).fetchall(),
+                         columns=["day", "equity", "pnl", "cost", "funding", "gross", "borrow"])
+    held = pd.DataFrame(conn.execute("SELECT day, instrument, held FROM system_positions WHERE book = %s", (book,)).fetchall(),
+                        columns=["day", "instrument", "held"])
+    fills = pd.DataFrame(conn.execute("SELECT day, instrument, qty, price FROM system_fills WHERE book = %s ORDER BY day, "
+                                      "instrument", (book,)).fetchall(), columns=["day", "instrument", "qty", "price"])
+    for f in (daily, held, fills):
+        f["day"] = pd.to_datetime(f["day"])
+    return {"daily": daily.set_index("day").astype(float), "held": held.pivot(index="day", columns="instrument",
+                                                                              values="held").astype(float),
+            "fills": fills.astype({"qty": float, "price": float})}
+
+
 def rule_set_variant(path=rules_mod.RULES) -> str:
     """A name for the rule set as written: the hash of its rules, weights and correlations, so a change to a weight is
     another variant."""
