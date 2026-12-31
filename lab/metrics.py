@@ -44,11 +44,15 @@ def daily_returns(trades: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp, 
     return pd.DataFrame({"day": days.date, "ret": ret.to_numpy(), "pnl": pnl.to_numpy(), "trades": count.to_numpy()})
 
 
+HELD = 1e-6  # coins left after a trade's last order, as a share of those bought, above which it is still open, not dust
+
+
 def marked_returns(trades: pd.DataFrame, closes: dict[str, pd.Series], start: pd.Timestamp, end: pd.Timestamp,
                    wallet: float) -> pd.DataFrame:
     """One backtest's days marked to market: equity is cash plus every open position at the day's close, and a day's
     return is its change in equity over the equity it started with. Days run from start to end, end exclusive; an order
-    filled at or after `end` (the backtest closing what is still open) belongs to the last day.
+    filled at or after `end` (the backtest closing what is still open) belongs to the last day. A trade whose orders
+    leave coins held (no closing order: the walk-forward drops a force exit) is held to the last day, valued at its close.
 
     trades: pair, close_date, fee_open, fee_close and orders (backtest_trades.orders). closes: pair -> close by UTC day.
     Three more columns, each a share of the equity the day started with: cost (fees paid), traded (value bought and
@@ -74,7 +78,11 @@ def marked_returns(trades: pd.DataFrame, closes: dict[str, pd.Series], start: pd
                 traded[i] += notional
             first, last = min(int(min(at)), n - 1), min(int(max(at)), n - 1)
             coins = np.cumsum(units)
-            coins[last:] = 0.0  # the last order closes the trade; what the sum leaves is float dust
+            bought = sum(o["amount"] for o in t.orders if o["entry"])
+            if coins[-1] > HELD * bought:  # still held at the end: marked through the last day
+                last = n - 1
+            else:
+                coins[last:] = 0.0  # the last order closes the trade; what the sum leaves is float dust
             span = slice(first, last + 1)
             if np.isnan(price[span]).any():
                 raise ValueError(f"{pair}: no daily close to mark a position held from {days[first]:%Y-%m-%d}")

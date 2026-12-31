@@ -7,8 +7,7 @@ WF_EXCHANGES whose candles for its timeframe are fully backfilled (coinbase is l
 leaves nothing to tune). A strategy past the pre-registered ones that the `strategies` table still lists but whose file this image no longer has (deleted
 since the analysis job last synced the table, which it does after this job) is skipped, not run as a failure that
 would overwrite its stored folds. For every whole calendar month before the lockbox whose WF_TRAIN_DAYS training span starts on
-or after the venue's first candle, or only the last WF_FOLDS of them when that is set (a trade the backtest force-closes
-at a span's end straddles the fold boundary, so `stats` purges it from every span's result):
+or after the venue's first candle, or only the last WF_FOLDS of them when that is set:
 - the month is backtested with the strategy as it is (base);
 - hyperopt tunes it on the WF_TRAIN_DAYS before the month, with a seeded random state, stopping WF_EMBARGO_DAYS
   short of the month so no training trade is still open when the test begins (embargo);
@@ -36,7 +35,9 @@ detail_chunk_days pieces, each holding only its own estimate.
 Hyperopt runs on a copy of the strategy's folder in a temporary userdir, so its params file never lands
 next to the real strategy, where every nightly backtest would load it.
 
-Rows go to `walkforward`, and each test-month trade, dated, to `walkforward_trades`; lab/crypto/confidence.py scores them at the end.
+Rows go to `walkforward`, each test-month trade, dated, to `walkforward_trades`, and each test-month day marked to market
+(`marked`) to `walkforward_daily`; lab/crypto/confidence.py scores them at the end. A trade still open at the month's end
+is in both: the backtest's force exit gives the trade its return, and the day series values the position at that day's close.
 Each fold replays its tuned test month on detail candles only (FOLD_KINDS). After its folds, a shard replays entry delay
 and parameter nudges (REPLAY_KINDS) on the stored current folds of the pairs that clear every gate in lab/core/gates.toml
 [confidence] replay_after (confidence.cleared_pairs), merged into each fold's `robustness` without touching its cache_key;
@@ -101,6 +102,7 @@ FAIL_SHARE = analyze.FAIL_SHARE
 LONE_FAILURES = 1  # failures one shard tolerates when it ran more than one fold: a failed fold retries next run
 FOLD_KINDS = {"detail"}  # robustness scenarios each fold runs inline
 REPLAY_KINDS = {"delay", "nudge"}  # the rest, replayed by replay_folds for pairs confidence.cleared_pairs names
+SCORING = "tr-670 marked days"  # in every fold key: change it when stats or marked scores a stored backtest differently
 
 
 def folds(today: dt.date, n: int | None = None, train_days: int | None = None, lockbox: dt.date | None = None,
@@ -182,7 +184,7 @@ def tuning(strategy: str, file: str, seed: int) -> dict:
 
 def fold_key(file_hash: str, exchange: str, fold: tuple, ft_version: str, candles: str, tune: dict) -> str:
     return analyze.sha256(json.dumps([file_hash, analyze.config_digest(exchange), ft_version, exchange,
-                                      [str(d) for d in fold], tune, LOSS, MIN_TRADES, EMBARGO_DAYS, candles,
+                                      [str(d) for d in fold], tune, LOSS, MIN_TRADES, EMBARGO_DAYS, candles, SCORING,
                                       robustness.settings(core_config.load_config()["confidence"])]
                                      + analyze.pair_part(exchange)).encode())
 
@@ -213,17 +215,28 @@ class Runner(Protocol):
 
 
 def stats(res: dict) -> dict:
-    """A backtest result as the trades, total return and per-trade profit ratios a fold row keeps. Trades the
-    backtest force-closed at the span's end are dropped: they straddle the fold boundary."""
+    """A backtest result as the trades, total return and per-trade profit ratios a fold row keeps. A trade the backtest
+    force-closed at the span's end counts at that exit: dropping it scored the quick losers and threw away the positions
+    still held, most of a system that holds for months."""
     t = res["trades"]
-    if len(t) and "exit_reason" in t:
-        t = t[t["exit_reason"] != "force_exit"]
     ret = [float(x) for x in t["profit_ratio"]] if len(t) else []
     profit = float(t["profit_abs"].sum()) / res["start_balance"] if len(t) else 0.0
     dated = [(str(r.pair), r.open_date.to_pydatetime(), r.close_date.to_pydatetime(), float(r.profit_ratio))
              for r in t.itertuples()] if len(t) and "pair" in t else []
     return {"trades": len(ret), "profit": profit,
             "expectancy": sum(ret) / len(ret) if ret else None, "returns": ret, "dated": dated}
+
+
+def marked(res: dict, exchange: str, start: dt.date, end: dt.date) -> list[tuple[dt.date, float, int]]:
+    """A test month's days marked to market (metrics.marked_returns) as (day, return, trades closed). A position the
+    backtest force-closed at the end is still held: its force exit order goes, so it is valued at the last day's close
+    and pays no exit fee it would not have paid."""
+    t = res["trades"]
+    if len(t):
+        t = t.assign(orders=[o[:-1] if why == "force_exit" else o for o, why in zip(t["orders"], t["exit_reason"])])
+    d = metrics.marked_returns(t, analyze.daily_closes(exchange, t["pair"].unique()) if len(t) else {},
+                               start, end, res["start_balance"])
+    return [(day, float(ret), int(n)) for day, ret, n in zip(d["day"], d["ret"], d["trades"])]
 
 
 EARLY_STOPPED = re.compile(r"Early stopping after (\d+) epochs")
@@ -262,13 +275,16 @@ class Cli:
             else:
                 with open(strat / Path(file).name, "a") as f:
                     f.write(sampler_override(strategy, tune["sampler"]))
+            def scored(r: dict) -> dict:
+                return {**stats(r), "daily": marked(r, exchange, test_start, test_end)}
+
             with hold("native"):
                 base = self.bt.backtest(strategy, exchange, test_start, test_end, strategy_path=strat)
                 if not base["ok"]:
                     return took({"ok": False, "no_data": base.get("no_data", False), "error": f"base: {base['error']}"})
                 if fixed:
-                    out = {"ok": True, "error": None, "base": stats(base), "params": params, "epochs_run": 0,
-                           "tuned": stats(base)}
+                    out = {"ok": True, "error": None, "base": scored(base), "params": params, "epochs_run": 0}
+                    out["tuned"] = out["base"]
                 else:
                     before = params_file.stat().st_mtime_ns if params_file.exists() else None
                     cmd = ["freqtrade", "hyperopt", "--userdir", d,
@@ -299,7 +315,7 @@ class Cli:
                     else:
                         stopped = EARLY_STOPPED.search(p.stdout + p.stderr)
                         epochs_run = int(stopped.group(1)) if stopped else tune["epochs"]
-                    out = {"ok": True, "error": note, "base": stats(base), "params": None, "epochs_run": epochs_run}
+                    out = {"ok": True, "error": note, "base": scored(base), "params": None, "epochs_run": epochs_run}
                     if not params_file.exists() or params_file.stat().st_mtime_ns == before:
                         return took({**out, "error": f"no hyperopt epoch reached {MIN_TRADES} training trades"})
                     out["params"] = json.loads(params_file.read_text())["params"]
@@ -309,7 +325,7 @@ class Cli:
                     r = self.bt.backtest(strategy, exchange, a, b, strategy_path=strat)
                     if not r["ok"]:
                         return took({"ok": False, "no_data": r.get("no_data", False), "error": f"{side}: {r['error']}"})
-                    out[side] = stats(r)
+                    out[side] = scored(r) if side == "tuned" else stats(r)
             out["robustness"] = robustness.run(self.bt, strategy, strat, params_file, exchange, test_start, test_end,
                                                core_config.load_config()["confidence"], stats, FOLD_KINDS, hold)
         return took(out)
@@ -463,6 +479,13 @@ def store(conn, task: dict, res: dict) -> None:
         with conn.cursor() as cur:
             cur.executemany("INSERT INTO walkforward_trades (strategy, exchange, variant, fold_start, pair, open_date, "
                             "close_date, profit_ratio) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)", rows)
+    conn.execute("DELETE FROM walkforward_daily WHERE strategy = %s AND exchange = %s AND fold_start = %s",
+                 (task["name"], task["exchange"], fold_start))
+    days = [(task["name"], task["exchange"], v, fold_start, *d) for v in ("base", "tuned") for d in side(v).get("daily", [])]
+    if days:
+        with conn.cursor() as cur:
+            cur.executemany("INSERT INTO walkforward_daily (strategy, exchange, variant, fold_start, day, ret, trades) "
+                            "VALUES (%s, %s, %s, %s, %s, %s, %s)", days)
 
 
 def arms(conn) -> list[dict]:

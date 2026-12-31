@@ -8,7 +8,7 @@ delisted ones included. Coverage is the share of those pairs' candles, over the 
 on disk at the strategy's timeframe. A fold under survivorship_min_coverage stores its coverage alone; the rest are
 backtested with the fold's tuned parameters on that universe (`overlay`: the universe's quote as stake currency,
 StaticPairList allow_inactive so a delisted pair stays in). A trade still open when its pair's candles end inside the
-month is kept, at its last candle, where `walkforward.stats` drops a force exit: that loss is what the rerun measures.
+month is kept at its last candle, as `walkforward.stats` keeps every force exit: that loss is what the rerun measures.
 
 Results go to walkforward.survivorship, keyed to the fold's cache_key; a fold whose candles over its universe have not
 changed is not rerun unless its backtest failed. Strategies absent from this image are left out. confidence.py's survivorship gate pools them. Runs as the analysis job's first step, on the lab
@@ -35,7 +35,7 @@ from lab.core import config as core_config
 from lab.crypto import analyze, backfill
 
 # Change when an edit changes a stored rerun's result, so every fold reruns once.
-IMPLEMENTATION = "tr-600"  # tr-600: keeps each trade's pair (dated)
+IMPLEMENTATION = "tr-670"  # tr-600: keeps each trade's pair (dated); tr-670: keeps every force exit
 BUDGET_S = float(os.environ.get("SURVIVORSHIP_BUDGET_S", "3600"))
 
 FOLDS = """
@@ -115,11 +115,9 @@ def overlay(pairs: list[str]) -> dict:
 
 def summarize(res: dict, ended: set[str]) -> dict:
     """A rerun's trades in close order, each also dated with its pair (lab/crypto/survivorship_bands.py splits them by
-    the pair's liquidity). Force exits are dropped as walkforward.stats drops them, except on a pair in
-    `ended`, whose candles stop inside the month: that exit is the delisting."""
+    the pair's liquidity). Every force exit counts, as walkforward.stats counts it; one on a pair in `ended`, whose
+    candles stop inside the month, is the delisting, counted in delisting_exits."""
     t = res["trades"]
-    if len(t) and "exit_reason" in t:
-        t = t[(t["exit_reason"] != "force_exit") | t["pair"].isin(ended)]
     if len(t) and "close_date" in t:
         t = t.sort_values("close_date", kind="stable")
     returns = [float(x) for x in t["profit_ratio"]] if len(t) else []

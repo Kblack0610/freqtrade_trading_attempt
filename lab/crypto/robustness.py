@@ -14,9 +14,9 @@ import pandas as pd
 
 # The replay version every stored fold cache key and robustness result carries. It was this file's sha256 until
 # tr-412, so stored folds kept their keys; tr-413 changed it for the detail replay in pieces, tr-646 for the detail
-# coverage rule (analyze.detail_coverage). Change it when an edit changes any scenario's result; a refactor or the
+# coverage rule (analyze.detail_coverage), tr-670 for walkforward.stats keeping force exits. Change it when an edit changes any scenario's result; a refactor or the
 # kinds filter does not. test_robustness pins the scenario code, so an edit there has to decide.
-IMPLEMENTATION = "tr-646 detail coverage"
+IMPLEMENTATION = "tr-670 force exits kept"
 
 
 def settings(cfg: dict) -> dict:
@@ -84,17 +84,14 @@ def join(results: list[dict]) -> dict:
     balance, so its return compounds on the balance the pieces before it left, and its trades' profit_abs scale by the
     same factor. max_drawdown is the worst piece's, an approximation: a drawdown that spans a boundary is not seen.
 
-    A trade still open at an inner boundary is force-exited there by freqtrade. It is kept as a boundary_exit at the
-    boundary's price, since stats() drops force exits and dropping these would remove the longest trades from the sample
-    most often; boundary_exits counts them. Only the last piece's force exits are the span's own end."""
+    A trade still open at an inner boundary is force-exited there by freqtrade, at the boundary's price, where one whole
+    run would have held it on; boundary_exits counts them. Only the last piece's force exits are the span's own end."""
     start = balance = results[0]["start_balance"]
     frames, boundary = [], 0
     for i, r in enumerate(results):
         trades = r["trades"].copy()
         if i < len(results) - 1 and "exit_reason" in trades:
-            cut = trades["exit_reason"] == "force_exit"
-            boundary += int(cut.sum())
-            trades.loc[cut, "exit_reason"] = "boundary_exit"
+            boundary += int((trades["exit_reason"] == "force_exit").sum())
         if "profit_abs" in trades:
             trades["profit_abs"] = trades["profit_abs"] * (balance / r["start_balance"])
         frames.append(trades)

@@ -93,9 +93,8 @@ def test_run_counts_each_mixture_as_a_trial_once(conn):
             conn.execute("INSERT INTO walkforward (strategy, exchange, fold_start, train_start, test_end, cache_key, ok, params) "
                          "VALUES (%s, %s, %s, %s, %s, 'k', true, '{}')", (s, e, a, a, b))
         for day, x in r.items():
-            conn.execute("INSERT INTO walkforward_trades (strategy, exchange, variant, fold_start, pair, open_date, close_date, "
-                         "profit_ratio) VALUES (%s, %s, 'tuned', %s, 'BTC/USD', %s, %s, %s)",
-                         (s, e, day.date().replace(day=1), day, day + pd.Timedelta(hours=12), float(x)))
+            conn.execute("INSERT INTO walkforward_daily (strategy, exchange, variant, fold_start, day, ret, trades) "
+                         "VALUES (%s, %s, 'tuned', %s, %s, %s, 1)", (s, e, day.date().replace(day=1), day.date(), float(x)))
     for d in pd.date_range("2023-01-01", "2024-07-31", freq="D"):
         conn.execute("INSERT INTO regimes (day, btc_close, trend, vol_bucket) VALUES (%s, 100, 'up', 'low')", (d.date(),))
     conn.execute("DELETE FROM trials WHERE strategy = 'mixture'")  # the register is not truncated between tests

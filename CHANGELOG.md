@@ -6,6 +6,7 @@ Notable changes to the trader strategy repo, newest first. The image is built on
 
 ### Added
 
+- Walk-forward: each fold stores its test month's days marked to market (`walkforward_daily`, migration `089`), a position still open at the month's end valued at that day's close, and its trades keep the ones the backtest force-closed there. Before, those were dropped, so mostly the quick losers were scored. The system, and any pre-registered rule, is judged on these daily returns whatever its trade count; robustness and survivorship count the same trades. Every fold reruns once.
 - Analysis: a backtest keeps every filled order of each trade (migration `088`), and daily returns are marked to market from them: volatility, Sharpe, drawdown, turnover and cost now count open and resized positions. Before, a trade's whole profit landed on its close date and a resized trade showed a negative fee. A negative cost now fails its diagnostic (tr-669).
 - Analysis: the nightly writes the system's diagnostics to `system_diagnostics` (migration `080`, `lab/crypto/diagnostics.py`): realised against target vol, mean absolute forecast near 10, turnover against the speed limit, cost in SR and the minimum position check, banded by `lab/core/gates.toml` `[diagnostics]` (tr-606).
 

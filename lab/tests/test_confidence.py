@@ -434,9 +434,8 @@ def test_no_reader_takes_a_stored_fold_whose_test_month_is_in_the_lockbox(conn):
         conn.execute("INSERT INTO walkforward (strategy, exchange, fold_start, train_start, test_end, cache_key, ok, params, "
                      "tuned_returns, tuned_profit) VALUES ('S', 'binanceus', %s, %s, %s, 'k', true, '{\"x\": 1}', "
                      "'{0.01}', 0.01)", (start, start, end))
-        conn.execute("INSERT INTO walkforward_trades (strategy, exchange, variant, fold_start, pair, open_date, close_date, "
-                     "profit_ratio) VALUES ('S', 'binanceus', 'tuned', %s, 'BTC/USD', %s, %s, 0.01)",
-                     (start, start, start + dt.timedelta(days=2)))
+        conn.execute("INSERT INTO walkforward_daily (strategy, exchange, variant, fold_start, day, ret, trades) "
+                     "VALUES ('S', 'binanceus', 'tuned', %s, %s, 0.01, 1)", (start, start + dt.timedelta(days=2)))
     conn.execute("INSERT INTO readiness (market, strategy, venue, score, ready, passed, trades, gates) "
                  "VALUES ('crypto', 'S', 'binanceus', 50, false, 0, 1, '[]')")
     key, before = ("S", "binanceus"), dt.date(2026, 4, 1)
@@ -634,19 +633,27 @@ def test_an_edge_that_decays_in_the_last_year_fails_only_the_recent_months_gate(
     assert "recent months" in failed(row) and "out-of-sample years" not in failed(row)
 
 
-def test_a_low_turnover_edge_passes_on_daily_returns_and_a_high_turnover_one_is_unchanged():
+def test_a_rarely_trading_edge_passes_on_daily_returns_and_a_high_turnover_one_is_unchanged():
     row = result(oos_facts(40 * 30, 12, 0.004))
     assert "out-of-sample trades" not in failed(row) and "expectancy interval low" not in failed(row)
     assert row["score"] >= C["ready_score"] and row["trades"] == 12
     assert result(good_facts())["score"] == pytest.approx(confidence.scores(confidence.evidence(good_facts()["walkforward"], C), C)[PAIR])
 
 
-def test_a_low_turnover_noise_rule_fails_the_daily_interval():
+def test_a_rarely_trading_noise_rule_fails_the_daily_interval():
     hits = 0
     for seed in range(20):
         row = result(oos_facts(40 * 30, 12, 0.0, seed=seed + 100))
         hits += "expectancy interval low" not in failed(row)
     assert hits / 20 < 0.05 + 0.10
+
+
+def test_a_preregistered_rule_is_judged_on_its_daily_path_whatever_its_trade_count():
+    facts = oos_facts(40 * 30, 300, -0.004)  # its trades look good, its marked days lose
+    assert "expectancy interval low" not in failed(result(facts)), "a tuned rule with enough trades is judged on trades"
+    pre = {**CFG, "preregistered": {"Good": []}}
+    row = next(r for r in confidence.rows(facts, 30, pre) if r["strategy"] == "Good")
+    assert {"expectancy interval low", "months positive"} <= set(failed(row)) and row["score"] < C["ready_score"]
 
 
 def test_a_rule_with_too_few_years_gets_no_daily_path():

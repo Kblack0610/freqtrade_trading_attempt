@@ -5,6 +5,7 @@ import threading
 import types
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -47,7 +48,8 @@ class FakeRunner:
         def side(p, n):
             d = dt.datetime(fold[1].year, fold[1].month, 1, tzinfo=dt.timezone.utc)
             dated = [("BTC/USDT", d + dt.timedelta(days=i), d + dt.timedelta(days=i, hours=2), p / n) for i in range(n)]
-            return {"trades": n, "profit": p, "expectancy": p / n, "returns": [p / n] * n, "dated": dated}
+            daily = [(d.date() + dt.timedelta(days=i), p / n, 1) for i in range(n)]
+            return {"trades": n, "profit": p, "expectancy": p / n, "returns": [p / n] * n, "dated": dated, "daily": daily}
         out = {"ok": True, "error": None, "duration_s": 2.0, "hyperopt_s": 1.5, "backtest_s": 0.5, "epochs_run": 70,
                "base": side(0.01, 10), "params": None}
         if strategy in self.untuned:
@@ -95,6 +97,10 @@ def test_a_lockbox_in_the_future_changes_nothing():
     assert wf.folds(today, n=2, train_days=180, lockbox=dt.date(2026, 5, 1)) == wf.folds(today, n=2, train_days=180)
 
 
+def ms(day) -> int:
+    return int(pd.Timestamp(day, tz="UTC").timestamp() * 1000)
+
+
 class WindowSpy:
     """analyze.Cli's place in walkforward.Cli: records every backtest window, and every hyperopt --timerange
     through subprocess.run, writing the params file a finished hyperopt leaves."""
@@ -102,6 +108,8 @@ class WindowSpy:
     def __init__(self, monkeypatch):
         self.windows: list[tuple[str, dt.date, dt.date]] = []
         monkeypatch.setattr(wf.subprocess, "run", self.hyperopt)
+        monkeypatch.setattr(analyze, "daily_closes", lambda ex, pairs: {p: pd.Series(
+            1010.0, index=pd.date_range("2019-01-01", "2027-01-01", freq="D", tz="UTC")) for p in pairs})
 
     def version(self):
         return "test"
@@ -110,7 +118,10 @@ class WindowSpy:
         self.windows.append(("detail" if detail else "backtest", start, end))
         t = pd.DataFrame({"pair": ["BTC/USD"], "open_date": [pd.Timestamp(start, tz="UTC")],
                           "close_date": [pd.Timestamp(start, tz="UTC") + pd.Timedelta(hours=2)],
-                          "profit_ratio": [0.01], "profit_abs": [10.0], "exit_reason": ["roi"]})
+                          "profit_ratio": [0.01], "profit_abs": [10.0], "exit_reason": ["roi"],
+                          "fee_open": [0.0], "fee_close": [0.0],
+                          "orders": [[{"ts": ms(start), "entry": True, "amount": 1.0, "price": 1000.0},
+                                      {"ts": ms(start) + 7_200_000, "entry": False, "amount": 1.0, "price": 1010.0}]]})
         return {"ok": True, "trades": t, "start_balance": 1000.0, "final_balance": 1010.0, "max_drawdown": 0.0,
                 "bt_start": pd.Timestamp(start, tz="UTC"), "bt_end": pd.Timestamp(end, tz="UTC")}
 
@@ -387,13 +398,37 @@ def test_a_fold_hyperopt_could_not_tune_is_ok_and_keeps_its_base(wlab, monkeypat
     assert ok and params is None and base == 0.01 and tuned is None and "no hyperopt epoch" in err
 
 
-def test_stats_purge_trades_force_closed_at_the_span_end():
-    import pandas as pd
-    t = pd.DataFrame({"profit_ratio": [0.01, -0.5, 0.02], "profit_abs": [1.0, -50.0, 2.0],
-                      "exit_reason": ["roi", "force_exit", "roi"]})
-    got = wf.stats({"trades": t, "start_balance": 100.0, "final_balance": 53.0})
-    assert got["trades"] == 2 and got["returns"] == [0.01, 0.02]
-    assert got["profit"] == pytest.approx(0.03)  # the straddling trade's -50% is gone
+def month_end_fold():
+    """A November fold with a loser closed on the 3rd and a winner still open when the backtest force-closed it at the
+    open of the 30th; the coin closes at 120 from the 29th."""
+    o = pd.to_datetime(["2026-11-02", "2026-11-10"], utc=True)
+    t = pd.DataFrame({"pair": ["A/USDT", "B/USDT"], "open_date": o,
+                      "close_date": pd.to_datetime(["2026-11-03", "2026-11-30"], utc=True),
+                      "profit_ratio": [-0.1, 0.1], "profit_abs": [-10.0, 10.0], "exit_reason": ["stop_loss", "force_exit"],
+                      "fee_open": [0.0, 0.0], "fee_close": [0.0, 0.0],
+                      "orders": [[{"ts": ms("2026-11-02"), "entry": True, "amount": 1.0, "price": 100.0},
+                                  {"ts": ms("2026-11-03"), "entry": False, "amount": 1.0, "price": 90.0}],
+                                 [{"ts": ms("2026-11-10"), "entry": True, "amount": 1.0, "price": 100.0},
+                                  {"ts": ms("2026-11-30"), "entry": False, "amount": 1.0, "price": 110.0}]]})
+    days = pd.date_range("2026-10-01", "2026-12-01", freq="D", tz="UTC")
+    closes = {"A/USDT": pd.Series(90.0, index=days), "B/USDT": pd.Series(np.where(days >= "2026-11-29", 120.0, 100.0), index=days)}
+    return {"trades": t, "start_balance": 1000.0, "final_balance": 1000.0}, closes
+
+
+def test_a_fold_scores_its_closed_loser_and_its_winner_open_at_month_end(monkeypatch):
+    res, closes = month_end_fold()
+    monkeypatch.setattr(analyze, "daily_closes", lambda ex, pairs: {p: closes[p] for p in pairs})
+    got = wf.stats(res)
+    assert got["trades"] == 2 and got["returns"] == [-0.1, 0.1] and got["profit"] == pytest.approx(0.0)
+    days = wf.marked(res, "binanceus", dt.date(2026, 11, 1), dt.date(2026, 12, 1))
+    assert len(days) == 30 and sum(n for _, _, n in days) == 2
+    equity = 1000.0
+    for _, ret, _ in days:
+        equity *= 1 + ret
+    assert equity == pytest.approx(1000.0 - 10.0 + 20.0), "the open winner is held at the 30th's close of 120"
+    # negative control: the old purge of force exits scores the loser alone
+    purged = {**res, "trades": res["trades"][res["trades"]["exit_reason"] != "force_exit"]}
+    assert wf.stats(purged)["profit"] == pytest.approx(-0.01) != got["profit"]
 
 
 def test_training_stops_an_embargo_before_the_test_month(monkeypatch):
@@ -446,15 +481,18 @@ def test_dated_test_month_trades_are_stored_per_variant_and_replaced_on_rerun(wl
     day = wlab.execute("SELECT trades FROM walkforward_daily WHERE strategy = 'Live' AND variant = 'tuned' "
                        "AND day = '2026-10-01'").fetchone()
     assert day == (1,)
+    n = wlab.execute("SELECT count(*) FROM walkforward_daily WHERE strategy = 'Live' AND variant = 'tuned' "
+                     "AND fold_start = '2026-10-01'").fetchone()[0]
+    assert n == 12, "each marked day of the fold's test month is stored once"
 
 
-def test_stats_keep_the_dates_of_the_trades_that_survive_the_purge():
+def test_stats_keep_the_dates_of_every_trade():
     import pandas as pd
     o = pd.to_datetime(["2026-10-02", "2026-10-30"], utc=True)
     t = pd.DataFrame({"pair": ["A/USDT", "B/USDT"], "open_date": o, "close_date": o + pd.Timedelta(hours=3),
                       "profit_ratio": [0.01, -0.5], "profit_abs": [1.0, -50.0], "exit_reason": ["roi", "force_exit"]})
     got = wf.stats({"trades": t, "start_balance": 100.0})
-    assert [d[0] for d in got["dated"]] == ["A/USDT"] and got["dated"][0][3] == 0.01
+    assert [d[0] for d in got["dated"]] == ["A/USDT", "B/USDT"] and got["dated"][0][3] == 0.01
 
 
 def test_a_spent_budget_starts_no_more_folds_and_still_records_the_run(wlab, monkeypatch):
@@ -575,7 +613,7 @@ def test_shards_split_the_folds_and_the_last_one_records_the_run_once(wlab, monk
     whole = FakeRunner()
     monkeypatch.setattr(wf, "JOB", "whole")
     assert wf.main(whole, TODAY) == 0
-    wlab.execute("TRUNCATE walkforward, walkforward_trades")
+    wlab.execute("TRUNCATE walkforward, walkforward_trades, walkforward_daily")
     post = []
     monkeypatch.setattr(wf.confidence, "run", lambda c: post.append(1) or {})
     monkeypatch.setattr(wf, "SHARDS", 3)

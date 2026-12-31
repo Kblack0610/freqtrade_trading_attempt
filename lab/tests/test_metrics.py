@@ -155,6 +155,14 @@ def test_held_counts_the_hours_of_a_day_and_an_exit_at_the_end_is_the_last_days(
     assert d["pnl"].sum() == pytest.approx(20 - 1.0 - 1.2) and d["trades"].tolist() == [0, 1]
 
 
+def test_a_trade_with_no_closing_order_is_held_to_the_last_day_at_its_close():
+    t, closes = resized()
+    d = metrics.marked_returns(t.assign(orders=[t["orders"].iloc[0][:3]]), closes, "2026-01-01", "2026-01-06", 1000.0)
+    # after the sale at 130: cash -93.5 and 1 coin, marked at 140, 100 and 90; no exit fee
+    assert (1000 + d["pnl"].cumsum()).tolist()[2:] == pytest.approx([1000 - 93.5 + 140, 1000 - 93.5 + 100, 1000 - 93.5 + 90])
+    assert d["trades"].tolist() == [0, 0, 0, 0, 1]
+
+
 def test_a_position_with_no_close_to_mark_it_is_an_error():
     t, closes = resized()
     with pytest.raises(ValueError, match="X/USD: no daily close"):

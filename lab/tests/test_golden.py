@@ -50,6 +50,8 @@ def golden(tmp_path, monkeypatch):
     utc = dt.timezone.utc
     candles = synthetic_candles(dt.datetime(2026, 1, 1, tzinfo=utc), dt.datetime(2026, 3, 1, tzinfo=utc), "h")
     candles.to_feather(data / "BTC_USD-1h.feather")
+    # the daily closes an open position is marked at (analyze.daily_closes), fetched beside every timeframe
+    candles.groupby(candles["date"].dt.normalize())["close"].last().reset_index().to_feather(data / "BTC_USD-1d.feather")
     strategies = tmp_path / "strategies"
     strategies.mkdir()
     (strategies / "GoldenCross.py").write_text(STRATEGY)
@@ -228,8 +230,6 @@ def test_marked_days_of_a_resized_position_end_at_freqtrades_own_balance(golden)
 
     feather, strategies = golden
     (strategies / "Resized.py").write_text(RESIZED)
-    hourly = pd.read_feather(feather)
-    hourly.groupby(hourly["date"].dt.normalize())["close"].last().reset_index().to_feather(feather.parent / "BTC_USD-1d.feather")
     res = analyze.Cli().backtest("Resized", EX, START, END, strategy_path=strategies)
     assert res["ok"], res["error"]
     t = res["trades"]

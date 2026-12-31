@@ -204,7 +204,8 @@ def deflated(daily: pd.Series | None, w: dict, trials: int) -> tuple[float | Non
 
 
 def oos_daily(folds: list[dict], oos: pd.Series | None) -> pd.Series:
-    """The tuned out-of-sample daily returns over every calendar day of the test months, zero where nothing closed."""
+    """The tuned out-of-sample daily returns, marked to market (walkforward_daily), over every calendar day of the test
+    months; zero on a day a fold stored before tr-670 has none for."""
     days = [d for f in folds if f.get("params") for d in pd.date_range(f["fold_start"], f["test_end"], inclusive="left")]
     return (oos if oos is not None else pd.Series(dtype=float)).reindex(pd.DatetimeIndex(days)).fillna(0.0)
 
@@ -221,17 +222,24 @@ def backtest_length(folds: list[dict], oos: pd.Series | None, trials: int, c: di
     return years, need, need is not None and years >= c["min_btl_ratio"] * need
 
 
-def low_turnover(pair: tuple, facts: dict, ev: dict, c: dict) -> dict | None:
-    """The daily-return path for a rule that trades too rarely to reach min_oos_trades: judged instead on at least
-    min_oos_years of daily returns, with the mean's block-bootstrap interval and a score of 100 x P(daily mean > 0)
-    read off that interval. None for a rule with enough trades, or too few years to be judged this way."""
-    r = oos_daily(facts["walkforward"].get(pair, []), facts["oos"].get(pair))
-    if ev["trades"] >= c["min_oos_trades"] or len(r) / risk.YEAR < c["min_oos_years"]:
+def daily_path(pair: tuple, facts: dict, ev: dict, cfg: dict) -> dict | None:
+    """The daily-return path, for a pre-registered rule whatever its trade count (month ends cut a held position into
+    pieces, so its trades are not its bets) and for one that trades too rarely to reach min_oos_trades: judged on at
+    least min_oos_years of marked daily returns, with the mean's block-bootstrap interval, a score of 100 x P(daily mean
+    > 0) read off that interval, and each test month's compounded return as its month. None for a tuned rule with
+    enough trades, or too few years to be judged this way."""
+    c = cfg["confidence"]
+    folds = facts["walkforward"].get(pair, [])
+    r = oos_daily(folds, facts["oos"].get(pair))
+    if (pair[0] not in cfg["preregistered"] and ev["trades"] >= c["min_oos_trades"]) or len(r) / risk.YEAR < c["min_oos_years"]:
         return None
+    months = [float(np.prod(1 + r[(r.index >= pd.Timestamp(f["fold_start"])) & (r.index < pd.Timestamp(f["test_end"]))]) - 1)
+              for f in folds if f.get("params")]
     lo, hi = metrics.block_mean_ci(r.to_numpy(), metrics.seed_of(*pair, "daily"), level=c["expectancy_level"])
     mean = float(r.mean())
     se = None if lo is None else (hi - lo) / (2 * norm.ppf((1 + c["expectancy_level"]) / 2))
-    return {"days": len(r), "mean": mean, "lo": lo, "hi": hi, "score": float(100 * norm.cdf(mean / se)) if se else None}
+    return {"days": len(r), "mean": mean, "lo": lo, "hi": hi, "score": float(100 * norm.cdf(mean / se)) if se else None,
+            "months": months}
 
 
 def longevity_gates(pair: tuple, facts: dict, c: dict) -> list[dict]:
@@ -463,7 +471,10 @@ def gates(pair: tuple, facts: dict, ev: dict | None, score: float | None, trials
     ev = ev or {"returns": [], "trades": 0, "mean": None, "lo": None, "hi": None, "months": []}
     pbo = facts["overfit"].get((exchange, c["window"]))
     dsr, n = deflated(daily, w, trials)
-    months = ev["months"]
+    low = daily_path(pair, facts, ev, cfg)
+    if low:
+        score = low["score"]
+    months = (low or ev)["months"]
     share = sum(m > 0 for m in months) / len(months) if months else None
     years, need_years, btl_ok = backtest_length(facts["walkforward"].get(pair, []), facts["oos"].get(pair), trials, c)
     regime, regime_ok = regime_spread(daily, facts["trend"], c)
@@ -478,9 +489,6 @@ def gates(pair: tuple, facts: dict, ev: dict | None, score: float | None, trials
     fall = metrics.reorder_drawdown(np.asarray(ev["returns"]) * stage["stake"] / stage["capital"],
                                     metrics.seed_of(strategy, exchange, "reorder")) if ev["trades"] else None
     rest = without_best_pair(facts["pairs"].get(pair))
-    low = low_turnover(pair, facts, ev, c)
-    if low:
-        score = low["score"]
     head = [
         gate("bias", ("not clean: " + ", ".join(bias)) if bias else "clean", "lookahead and recursive clean", not bias),
         survivorship_gate(pair, facts["walkforward"].get(pair, []), c),
@@ -496,7 +504,7 @@ def gates(pair: tuple, facts: dict, ev: dict | None, score: float | None, trials
         gate("minimum backtest length", None if need_years is None else f"{years:.1f} y of {need_years:.1f} y",
              f"out-of-sample years >= {c['min_btl_ratio']:g} x 2 ln({trials}) / SR^2", btl_ok),
         gate("months positive", None if share is None else f"{sum(m > 0 for m in months)} of {len(months)}",
-             f">= {c['min_folds_positive']:.0%} of >= {c['min_folds']}",
+             f">= {c['min_folds_positive']:.0%} of >= {c['min_folds']}" + (", marked" if low else ""),
              len(months) >= c["min_folds"] and share >= c["min_folds_positive"]),
         gate("regime spread", regime, f"3 buckets, <= {c['max_negative_regimes']} negative, "
              f"none over {c['max_regime_share']:.0%} of profit", regime_ok),
@@ -529,7 +537,7 @@ def rows(facts: dict, trials: int, cfg: dict) -> list[dict]:
     for pair in sorted(p for p in set(facts["series"]) | set(ev) if p[0] in facts["system"]):
         g = gates(pair, facts, ev.get(pair), score.get(pair), trials, cfg, venue_agreement(pair[0], ev, cfg["confidence"]))
         e = ev.get(pair) or {}
-        low = low_turnover(pair, facts, {"trades": e.get("trades", 0)}, cfg["confidence"])
+        low = daily_path(pair, facts, {"trades": e.get("trades", 0)}, cfg)
         out.append({"venue": pair[1], "strategy": pair[0], "score": low["score"] if low else score.get(pair), "ready": all(x["pass"] for x in g),
                     "passed": sum(x["pass"] for x in g), "trades": e.get("trades", 0), "expectancy": e.get("mean"),
                     "trials": trials, "gates": Jsonb(g)})

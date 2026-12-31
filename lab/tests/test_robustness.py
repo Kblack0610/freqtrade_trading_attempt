@@ -126,7 +126,7 @@ def test_settings_track_algorithm_and_configuration():
     assert original == robustness.settings({**CFG, "replay_after": ["bias"]}), "only the scenario settings count"
 
 
-SCENARIO_CODE = "5b5338e351b1f6899825e0350e1704bf1ecf7315789ef9e4a7dbef6182bce485"
+SCENARIO_CODE = "3290a926fd13c1fbe5ca305cb1d3b29bafc6b927e8b78fac6e140363d8ab34ac"
 
 
 def test_the_implementation_version_pins_the_scenario_code():
@@ -239,7 +239,7 @@ def test_joined_pieces_compound_their_balances_and_count_boundary_force_exits():
     joined = robustness.join([a, b])
     assert joined["final_balance"] == pytest.approx(1000 * 1.09 * 1.05)
     assert list(joined["trades"]["profit_abs"]) == pytest.approx([100.0, -10.0, 50.0 * 1.09])
-    assert list(joined["trades"]["exit_reason"]) == ["roi", "boundary_exit", "force_exit"], "only the span's end drops"
+    assert list(joined["trades"]["exit_reason"]) == ["roi", "force_exit", "force_exit"], "a boundary force exit stays a trade"
     assert joined["trades"]["profit_abs"].sum() == pytest.approx(joined["final_balance"] - 1000)
     assert (joined["bt_start"], joined["bt_end"]) == (a["bt_start"], b["bt_end"])
     assert joined["max_drawdown"] == 0.05 and joined["duration_s"] == 2.0
