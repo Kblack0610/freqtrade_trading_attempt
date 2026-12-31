@@ -63,7 +63,8 @@ SELECT k AS kind,
 FROM unnest(%s::text[]) AS k
 """
 
+# Only the venues still collected from (funding.swap_venues): a stopped venue's kept rows would age into a stale alert
 METRIC_FUTURES = """
-SELECT 'funding' AS kind, exchange, max(ts) AS newest FROM funding_rates GROUP BY exchange
-UNION ALL SELECT 'open_interest', exchange, max(ts) FROM open_interest GROUP BY exchange
+SELECT 'funding' AS kind, exchange, max(ts) AS newest FROM funding_rates WHERE exchange = ANY(%(venues)s) GROUP BY exchange
+UNION ALL SELECT 'open_interest', exchange, max(ts) FROM open_interest WHERE exchange = ANY(%(venues)s) GROUP BY exchange
 """

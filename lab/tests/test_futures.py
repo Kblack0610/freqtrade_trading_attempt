@@ -41,7 +41,7 @@ def test_funding_walks_forward_in_windows_and_resumes_from_the_newest_row(conn, 
     now = futures.ms(start) + 70 * DAY
     v = FakeVenue(listed=futures.ms(start) + 10 * DAY, now=now)
 
-    assert futures.collect(v, conn, "kucoin", ["BTC/USDT", "SOL/USDT"], now)
+    assert futures.collect(v, conn, "kucoin", ["BTC/USDT:USDT", "SOL/USDT:USDT"], now)
     (pair, n, first, last), = stored(conn, "funding_rates")
     assert pair == "BTC/USDT:USDT" and n == 60 * 3 + 1  # SOL has no swap listed, so it is skipped
     assert first == start + dt.timedelta(days=10) and last == utc(now)
@@ -49,7 +49,7 @@ def test_funding_walks_forward_in_windows_and_resumes_from_the_newest_row(conn, 
 
     v.calls.clear()
     v.now = now + DAY
-    assert futures.collect(v, conn, "kucoin", ["BTC/USDT"], now + DAY)
+    assert futures.collect(v, conn, "kucoin", ["BTC/USDT:USDT"], now + DAY)
     assert [c[2] for c in v.calls if c[0] == "funding"] == [now + 1]  # only what is new
     assert stored(conn, "funding_rates")[0][1] == 61 * 3 + 1
 
@@ -59,7 +59,7 @@ def test_a_venue_that_ignores_until_is_fetched_once(conn, monkeypatch):
     monkeypatch.setattr(futures, "FUNDING_FROM", start)
     now = futures.ms(start) + 700 * DAY
     v = FakeVenue(listed=now - 30 * DAY, now=now, ignores_until=True)
-    assert futures.collect(v, conn, "okx", ["ETH/USDT"], now)
+    assert futures.collect(v, conn, "okx", ["ETH/USDT:USDT"], now)
     calls = [c for c in v.calls if c[0] == "funding"]
     assert stored(conn, "funding_rates")[0][1] == 91
     assert len(calls) < 700 // 30  # it jumped to the newest row instead of walking every empty window
@@ -69,7 +69,7 @@ def test_open_interest_overlaps_without_duplicates_and_only_kucoin_gets_a_since(
     now = futures.ms(dt.datetime(2026, 11, 5, tzinfo=UTC))
     for ex in ("okx", "kucoin", "kucoin"):
         v = FakeVenue(listed=now, now=now)
-        assert futures.collect(v, conn, ex, ["BTC/USDT"], now)
+        assert futures.collect(v, conn, ex, ["BTC/USDT:USDT"], now)
         since = [c[2] for c in v.calls if c[0] == "oi"]
         assert (since == [None]) == (ex == "okx")
     rows = conn.execute("SELECT exchange, count(*) FROM open_interest GROUP BY exchange ORDER BY exchange").fetchall()
@@ -80,7 +80,7 @@ def test_one_failing_swap_is_reported_and_the_rest_are_kept(conn, monkeypatch):
     now = futures.ms(dt.datetime(2026, 11, 5, tzinfo=UTC))
     monkeypatch.setattr(futures, "FUNDING_FROM", utc(now - 5 * DAY))
     v = FakeVenue(listed=now - 5 * DAY, now=now, broken={"BAD/USDT:USDT"})
-    assert not futures.collect(v, conn, "okx", ["BAD/USDT", "BTC/USDT"], now)
+    assert not futures.collect(v, conn, "okx", ["BAD/USDT:USDT", "BTC/USDT:USDT"], now)
     assert [r[0] for r in stored(conn, "funding_rates")] == ["BTC/USDT:USDT"]
 
 

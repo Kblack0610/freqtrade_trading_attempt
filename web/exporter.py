@@ -16,6 +16,7 @@ from lab import inputs
 from lab.core.db import connect
 from lab.events import paper_venues, quiet_limits, sweep_ages
 from lab.core.config import load_config
+from lab.futures.funding import swap_venues
 from web.queries import METRIC_BOTS, METRIC_RUNS, METRIC_FUTURES
 
 RUN_KINDS = ("analysis", "walkforward", "reproduce")
@@ -125,7 +126,7 @@ class TraderCollector:
                 runs = cur.execute(METRIC_RUNS, (list(RUN_KINDS),)).fetchall()
                 repro = cur.execute(REPRO).fetchall()
                 candles = cur.execute(CANDLES).fetchall()
-                futures = cur.execute(METRIC_FUTURES).fetchall()
+                futures = cur.execute(METRIC_FUTURES, {"venues": swap_venues()}).fetchall()
                 sweeps = cur.execute(SWEEPS).fetchall()
                 last_sweep = cur.execute(LAST_SWEEP).fetchall()
                 links = cur.execute(LINKS).fetchall()

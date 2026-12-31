@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Daily funding rates and open interest for the perpetual swaps of each spot pair we trade.
+"""Daily funding rates and open interest for the perpetual swaps of lab/system/instruments.toml, on each venue they name.
 
 Through ccxt's public endpoints, into funding_rates and open_interest (migration 018); this is their only writer.
 Free history is short and only grows by collecting, so each run fetches from the newest stored row on:
@@ -7,22 +7,22 @@ Free history is short and only grows by collecting, so each run fetches from the
 - open interest: the daily history each exchange serves (okx 100 days, kucoin about 98), on the UTC day,
   overlapping the stored rows, so a missed day is refilled on the next run. okx rows before 2026-11-18 are on
   its UTC+8 day (ts 16:00 UTC); each run drops those its UTC rows now cover, so a day is read once.
-Freqtrade cannot download kucoin futures, so both venues go through ccxt the same way.
+Freqtrade cannot download kucoin futures, so both venues go through ccxt the same way. Ccxt is the one swap client:
+lab/system/prices.py reads the swaps' daily closes through it, and sums the funding stored here per day.
 Exits 1 if any series failed; the others are still written.
 """
 
 import datetime as dt
-import json
 import os
 import sys
 import time
 from typing import Protocol
 
-from lab.core.consts import CCXT_ID, REPO_ENV as REPO
+from lab.core.consts import CCXT_ID
 from lab.core.db import connect
 from lab.core.util import utc
+from lab.system.instruments import load_registry
 
-VENUES = os.environ.get("FUTURES_EXCHANGES", "okx kucoin").split()
 FUNDING_FROM = dt.datetime.fromisoformat(os.environ.get("FUNDING_FROM", "2024-01-01")).replace(tzinfo=dt.timezone.utc)
 DAY_MS = 86_400_000
 WINDOW_MS = 30 * DAY_MS
@@ -35,6 +35,7 @@ OI_PAGED = {"okx": False, "kucoin": True}
 OI_PARAMS = {"okx": {"period": "1Dutc"}}
 # okx caps open-interest history at 5 requests per 2s per IP, shared with the league bots, so a 429 waits and retries
 RETRY_WAITS = (2.0, 4.0, 8.0)
+OHLCV_PAGES = 100  # at 100 candles a page, 27 years of days: every swap's whole history
 
 
 class Venue(Protocol):
@@ -69,14 +70,23 @@ class Ccxt:
                           params={"paginate": since is not None, **OI_PARAMS.get(self.exchange, {})})
         return [(r["timestamp"], r.get("openInterestAmount"), r.get("openInterestValue")) for r in rows]
 
+    def daily_closes(self, symbol: str, since: int | None) -> list[tuple[int, float]]:
+        """The swap's daily candles as (open ms, close), the current day included. ccxt asks okx for its UTC day
+        (1Dutc). With no since it pages back to the listing: a since before the listing returns nothing. ccxt stops
+        after paginationCalls pages (10 by default, too few for BTC's 2,557 days at okx's 100 or 300 a page)."""
+        rows = self._call(self.ex.fetch_ohlcv, symbol, "1d", since=since,
+                          params={"paginate": True, "paginationCalls": OHLCV_PAGES})
+        return [(r[0], r[4]) for r in rows if r[4] is not None]
 
-def swap_of(pair: str) -> str:
-    return f"{pair}:{pair.split('/')[1]}"
+
+def swap_venues() -> list[str]:
+    """The venues of the registry's swaps: the exchanges collected from, and the ones whose age the exporter reports."""
+    return sorted({i.venue for i in load_registry().instruments.values() if i.asset_class == "crypto"})
 
 
-def pairs_of(exchange: str) -> list[str]:
-    cfg = json.loads((REPO / "user_data" / "exchanges" / f"{exchange}.json").read_text())
-    return cfg["exchange"]["pair_whitelist"]
+def swaps_of(exchange: str) -> list[str]:
+    """The registry's swap symbols on the venue (lab/system/instruments.toml venue and symbol)."""
+    return [i.symbol for i in load_registry().instruments.values() if i.venue == exchange]
 
 
 def ms(t: dt.datetime) -> int:
@@ -112,10 +122,10 @@ def collect_oi(v: Venue, conn, exchange: str, symbol: str, now: int) -> int:
     return len(rows)
 
 
-def collect(v: Venue, conn, exchange: str, pairs: list[str], now: int | None = None) -> bool:
+def collect(v: Venue, conn, exchange: str, swaps: list[str], now: int | None = None) -> bool:
     now = now or int(time.time() * 1000)
     listed = v.swaps()
-    symbols = [swap_of(p) for p in pairs if swap_of(p) in listed]
+    symbols = [s for s in swaps if s in listed]
     ok, funding, oi = True, 0, 0
     for s in symbols:
         try:
@@ -124,7 +134,7 @@ def collect(v: Venue, conn, exchange: str, pairs: list[str], now: int | None = N
         except Exception as e:  # one delisted or throttled swap must not stop the rest
             print(f"futures: {exchange}: {s}: {type(e).__name__}: {e}", flush=True)
             ok = False
-    print(f"futures: {exchange}: {len(symbols)} of {len(pairs)} pairs have a swap, "
+    print(f"futures: {exchange}: {len(symbols)} of {len(swaps)} swaps listed, "
           f"{funding} funding and {oi} open interest rows, ok={ok}", flush=True)
     return ok
 
@@ -132,9 +142,9 @@ def collect(v: Venue, conn, exchange: str, pairs: list[str], now: int | None = N
 def main(make=Ccxt) -> int:
     failed = []
     with connect(autocommit=True) as conn:
-        for ex in VENUES:
+        for ex in swap_venues():
             try:
-                ok = collect(make(ex), conn, ex, pairs_of(ex))
+                ok = collect(make(ex), conn, ex, swaps_of(ex))
             except Exception as e:
                 print(f"futures: {ex}: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
                 ok = False
