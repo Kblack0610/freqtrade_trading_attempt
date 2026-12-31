@@ -8,6 +8,7 @@ import pytest
 
 pytest.importorskip("freqtrade")
 
+from lab import metrics  # noqa: E402
 from lab.crypto import analyze, reproduce, walkforward  # noqa: E402
 from lab.tests.test_analyze import REPO  # noqa: E402
 from lab.tests.candles import synthetic_candles  # noqa: E402
@@ -187,3 +188,54 @@ def test_a_strategy_draws_the_same_parameter_space_in_every_process():
         first = hyperopt_space(path)
         random.seed(2)
         assert hyperopt_space(path) == first, path.name
+
+
+RESIZED = '''
+from freqtrade.strategy import IStrategy
+
+
+class Resized(IStrategy):
+    """Buys on the 12th day, adds on the 15th, sells half on the 20th, exits on the 35th, buys again on the 45th."""
+    INTERFACE_VERSION = 3
+    timeframe = "1h"
+    minimal_roi = {"0": 100.0}
+    stoploss = -0.99
+    startup_candle_count = 0
+    position_adjustment_enable = True
+
+    def populate_indicators(self, df, metadata):
+        return df
+
+    def populate_entry_trend(self, df, metadata):
+        df.loc[df["date"].dt.dayofyear.isin([12, 45]) & (df["date"].dt.hour == 0), "enter_long"] = 1
+        return df
+
+    def populate_exit_trend(self, df, metadata):
+        df.loc[(df["date"].dt.dayofyear == 35) & (df["date"].dt.hour == 0), "exit_long"] = 1
+        return df
+
+    def custom_stake_amount(self, *args, **kwargs):
+        return 200.0
+
+    def adjust_trade_position(self, trade, current_time, *args, **kwargs):
+        day, hour = current_time.timetuple().tm_yday, current_time.hour
+        return {(15, 0): 100.0, (20, 0): -150.0}.get((day, hour))
+'''
+
+
+def test_marked_days_of_a_resized_position_end_at_freqtrades_own_balance(golden):
+    import pandas as pd
+
+    feather, strategies = golden
+    (strategies / "Resized.py").write_text(RESIZED)
+    hourly = pd.read_feather(feather)
+    hourly.groupby(hourly["date"].dt.normalize())["close"].last().reset_index().to_feather(feather.parent / "BTC_USD-1d.feather")
+    res = analyze.Cli().backtest("Resized", EX, START, END, strategy_path=strategies)
+    assert res["ok"], res["error"]
+    t = res["trades"]
+    assert len(t) == 2 and [len(o) for o in t["orders"]] == [4, 2], "one resized trade and one closed at the span's end"
+    daily = metrics.marked_returns(t, analyze.daily_closes(EX, ["BTC/USD"]), res["bt_start"], res["bt_end"], res["start_balance"])
+    assert res["start_balance"] + daily["pnl"].sum() == pytest.approx(res["final_balance"], abs=1e-4)
+    assert (daily["ret"] != 0).sum() > 30, "every day held moves the series"
+    fee = float(t["fee_open"].iloc[0])
+    assert metrics.order_costs(t)["fee_ratio"].tolist() == pytest.approx([2 * fee, 2 * fee])

@@ -55,7 +55,11 @@ class FakeRunner:
         ratio = rng.normal(0.002, 0.01, len(opens))
         t = pd.DataFrame({"pair": "BTC/USD", "open_date": opens, "close_date": opens + pd.Timedelta(hours=8),
                           "open_rate": 100.0, "close_rate": 100.0 * (1 + ratio), "min_rate": 95.0, "stake_amount": 300.0,
+                          "max_stake_amount": 300.0, "fee_open": 0.0, "fee_close": 0.0,
                           "profit_ratio": ratio, "profit_abs": 300.0 * ratio, "exit_reason": "roi", "enter_tag": None})
+        t["orders"] = [[{"ts": int(o.timestamp() * 1000), "entry": True, "amount": 3.0, "price": 100.0},
+                        {"ts": int(c.timestamp() * 1000), "entry": False, "amount": 3.0, "price": 100.0 * (1 + r)}]
+                       for o, c, r in zip(t["open_date"], t["close_date"], ratio)]
         return {"ok": True, "error": None, "duration_s": 0.1, "trades": t, "bt_start": pd.Timestamp(start, tz="UTC"),
                 "bt_end": pd.Timestamp(end, tz="UTC"), "start_balance": 1000.0,
                 "final_balance": 1000.0 + float(t["profit_abs"].sum()), "max_drawdown": 0.05}
@@ -73,6 +77,8 @@ def lab(conn, monkeypatch, tmp_path):
     monkeypatch.setattr(analyze, "EXCHANGES", ["binanceus", "coinbase"])
     monkeypatch.setattr(analyze, "ONLY", set())
     monkeypatch.setattr(analyze, "WORKERS", 3)
+    flat = pd.Series(100.0, index=pd.date_range("2023-01-01", "2028-12-31", tz="UTC"))
+    monkeypatch.setattr(analyze, "daily_closes", lambda exchange, pairs: {p: flat for p in pairs})
     for ex, first in (("binanceus", "2024-03-01"), ("coinbase", "2025-01-01")):
         for i, pair in enumerate(sorted(analyze.whitelist(ex))):
             conn.execute("INSERT INTO data_coverage (exchange, pair, timeframe, first_ts, last_ts, rows, oldest_reached) "

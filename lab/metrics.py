@@ -24,7 +24,9 @@ def seed_of(*parts: object) -> int:
 
 
 def daily_returns(trades: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp, wallet: float) -> pd.DataFrame:
-    """One backtest's closed trades as daily returns on its compounding wallet.
+    """One backtest's trades, each booked whole on its close date, as daily returns on its compounding wallet: for a
+    contract that settles once and a stock replay (lab/events/backtest.py). A crypto position is marked every day instead
+    (marked_returns).
 
     Each day's return is that day's realized profit over the balance at the start of the day, so
     chunks that each start from `wallet` chain into one series. Days run from start to end,
@@ -40,6 +42,70 @@ def daily_returns(trades: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp, 
     before = wallet + pnl.cumsum().shift(1, fill_value=0.0)
     ret = (pnl / before).clip(lower=-1.0).where(before > 0, 0.0)
     return pd.DataFrame({"day": days.date, "ret": ret.to_numpy(), "pnl": pnl.to_numpy(), "trades": count.to_numpy()})
+
+
+def marked_returns(trades: pd.DataFrame, closes: dict[str, pd.Series], start: pd.Timestamp, end: pd.Timestamp,
+                   wallet: float) -> pd.DataFrame:
+    """One backtest's days marked to market: equity is cash plus every open position at the day's close, and a day's
+    return is its change in equity over the equity it started with. Days run from start to end, end exclusive; an order
+    filled at or after `end` (the backtest closing what is still open) belongs to the last day.
+
+    trades: pair, close_date, fee_open, fee_close and orders (backtest_trades.orders). closes: pair -> close by UTC day.
+    Three more columns, each a share of the equity the day started with: cost (fees paid), traded (value bought and
+    sold) and held (the position's value, averaged over the day's hours).
+    """
+    days = pd.date_range(utc(start).normalize(), utc(end).normalize(), freq="D", inclusive="left")
+    n = len(days)
+    cash, value, cost, traded, held = (np.zeros(n) for _ in range(5))
+    count = np.zeros(n, dtype=int)
+    for pair, group in trades.groupby("pair") if n and len(trades) else ():
+        price = closes[pair].reindex(days).ffill().to_numpy(dtype=float)
+        for t in group.itertuples():
+            units, hours = np.zeros(n), np.zeros(n)  # change in coins on a day, and that change over the day's rest
+            at = [(pd.Timestamp(o["ts"], unit="ms", tz="UTC") - days[0]) / pd.Timedelta(days=1) for o in t.orders]
+            for when, o in zip(at, t.orders):
+                i = min(int(when), n - 1)
+                side, fee = (1, t.fee_open) if o["entry"] else (-1, t.fee_close)
+                notional = o["amount"] * o["price"]
+                units[i] += side * o["amount"]
+                hours[i] += side * o["amount"] * (1 - min(when - i, 1.0))
+                cash[i] -= side * notional + fee * notional
+                cost[i] += fee * notional
+                traded[i] += notional
+            first, last = min(int(min(at)), n - 1), min(int(max(at)), n - 1)
+            coins = np.cumsum(units)
+            coins[last:] = 0.0  # the last order closes the trade; what the sum leaves is float dust
+            span = slice(first, last + 1)
+            if np.isnan(price[span]).any():
+                raise ValueError(f"{pair}: no daily close to mark a position held from {days[first]:%Y-%m-%d}")
+            value[span] += coins[span] * price[span]
+            held[span] += (np.concatenate(([0.0], coins[:-1])) + hours)[span] * price[span]
+            count[last] += 1
+    equity_ = wallet + np.cumsum(cash) + value
+    before = np.concatenate(([wallet], equity_[:-1])) if n else equity_
+    share = np.divide(1.0, before, out=np.zeros(n), where=before > 0)
+    pnl = equity_ - before
+    return pd.DataFrame({"day": days.date, "ret": np.maximum(pnl * share, -1.0), "pnl": pnl, "trades": count,
+                         "cost": cost * share, "traded": traded * share, "held": held * share})
+
+
+def order_costs(trades: pd.DataFrame) -> pd.DataFrame:
+    """trades with each one's fees from its orders: fee_ratio, the fees of one round trip (fees over half the value bought
+    and sold), and gross_ratio, its profit before fees over the most it had staked, as profit_ratio is after them."""
+    def of(t) -> tuple[float, float]:
+        value = [(o["amount"] * o["price"], t.fee_open if o["entry"] else t.fee_close) for o in t.orders]
+        fees = sum(v * f for v, f in value)
+        return 2 * fees / sum(v for v, _ in value), (t.profit_abs + fees) / t.max_stake_amount
+
+    got = [of(t) for t in trades.itertuples()]
+    return trades.assign(fee_ratio=[f for f, _ in got], gross_ratio=[g for _, g in got])
+
+
+def fill_costs(trades: pd.DataFrame) -> pd.DataFrame:
+    """trades with the same two columns for a trade of one fill and one settlement: gross is close over open, and the fee
+    is what the net return lacks of it."""
+    gross = (trades["close_rate"] / trades["open_rate"] - 1.0).where(trades["open_rate"] > 0)
+    return trades.assign(gross_ratio=gross, fee_ratio=gross - trades["profit_ratio"])
 
 
 def equity(ret: np.ndarray) -> np.ndarray:
@@ -71,19 +137,6 @@ def worst_open(trades: pd.DataFrame) -> float | None:
         return None
     loss = (trades["min_rate"].astype(float) / trades["open_rate"].astype(float) - 1.0).min()
     return None if pd.isna(loss) else float(loss)
-
-
-def capital_exposure(trades: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp) -> float:
-    """Mean share of the wallet in positions over the window: each trade's `share` of its wallet,
-    weighted by its time inside the window. `exposure` counts a day with one trade of three as fully
-    in the market; this counts a third."""
-    span = (end - start).total_seconds()
-    if not len(trades) or span <= 0:
-        return 0.0
-    opened = pd.to_datetime(trades["open_date"], utc=True).clip(lower=start)
-    closed = pd.to_datetime(trades["close_date"], utc=True).clip(upper=end)
-    held = (closed - opened).dt.total_seconds().clip(lower=0)
-    return min(1.0, float((trades["share"] * held).sum() / span))
 
 
 def block_sample(x: np.ndarray, block: int, samples: int, rng: np.random.Generator, length: int | None = None) -> np.ndarray:
@@ -214,8 +267,10 @@ def hold_excess(daily: pd.DataFrame, close: pd.Series, capital: float, seed: int
 def window_metrics(daily: pd.DataFrame, trades: pd.DataFrame, seed: int, event: bool = False) -> dict:
     """Everything the Strategies page shows for one strategy x exchange x window.
 
-    daily: day, ret (one row per day). trades: open_date, close_date, open_rate, close_rate, profit_ratio,
-    profit_abs. The research config trades spot, long only, so a trade's edge before fees is close over open.
+    daily: day, ret (one row per day), with cost, traded and held when the days are marked (marked_returns). trades:
+    open_date, close_date, open_rate, min_rate, profit_ratio, profit_abs, gross_ratio and fee_ratio (order_costs or
+    fill_costs). Marked days give turnover and a year's cost straight from the orders sent; a trade that settles once is
+    one round trip, so there the trade count does.
     event: the trades are event-contract fills, open_rate the price of one contract that pays 1, so the breakeven win
     rate is 1 over the average decimal odds (1 / price); otherwise it is the win rate at which the average net win
     and loss cancel, 0.5 when they are equal.
@@ -232,8 +287,8 @@ def window_metrics(daily: pd.DataFrame, trades: pd.DataFrame, seed: int, event: 
     lost = trades.loc[trades["profit_abs"] < 0, "profit_ratio"] if len(trades) else pd.Series(dtype=float)
     n_won, n_lost = int((trades["profit_abs"] > 0).sum()), int((trades["profit_abs"] < 0).sum())
     exp_lo, exp_hi = mean_ci(trades["profit_ratio"].to_numpy(), seed_of(seed, "expectancy"))
-    priced = trades[(trades["open_rate"] > 0) & trades["close_rate"].notna()] if len(trades) else trades
-    gross = (priced["close_rate"] / priced["open_rate"] - 1.0).to_numpy(dtype=float) if len(priced) else np.array([])
+    priced = trades[trades["gross_ratio"].notna()] if len(trades) else trades
+    gross = priced["gross_ratio"].to_numpy(dtype=float) if len(priced) else np.array([])
     gross_lo, gross_hi = mean_ci(gross, seed_of(seed, "gross"))
     sh_lo, sh_hi = sharpe_ci(r, seed_of(seed, "sharpe"))
     months = daily.assign(m=pd.to_datetime(daily["day"]).dt.to_period("M")).groupby("m")["ret"].apply(
@@ -241,8 +296,14 @@ def window_metrics(daily: pd.DataFrame, trades: pd.DataFrame, seed: int, event: 
     start = pd.Timestamp(daily["day"].iloc[0], tz="UTC") if n else None
     end = pd.Timestamp(daily["day"].iloc[-1], tz="UTC") + pd.Timedelta(days=1) if n else None
     skew, kurt = risk.moments(r)
-    fee = float((gross - priced["profit_ratio"].to_numpy(dtype=float)).mean()) if len(gross) else None
-    turn = risk.turnover(len(trades), n)
+    fee = float(priced["fee_ratio"].mean()) if len(priced) else None
+    vol = risk.annual_vol(r)
+    if "held" in daily:
+        turn = risk.position_turnover(daily["traded"], daily["held"])
+        cost_sr = None if vol is None else float(daily["cost"].mean() * risk.YEAR / vol)
+    else:
+        turn = risk.turnover(len(trades), n)
+        cost_sr = risk.cost_in_sharpe(risk.standardised_cost(fee, vol), turn)
     breakeven = breakeven_winrate(trades, event)
     return {
         "days": n,
@@ -268,7 +329,7 @@ def window_metrics(daily: pd.DataFrame, trades: pd.DataFrame, seed: int, event: 
         "skew": skew,
         "kurtosis": kurt,
         "turnover": turn,
-        "cost_sr": risk.cost_in_sharpe(risk.standardised_cost(fee, risk.annual_vol(r)), turn),
+        "cost_sr": cost_sr,
         "winrate": float((trades["profit_abs"] > 0).mean()) if len(trades) else None,
         "wins": n_won,
         "losses": n_lost,

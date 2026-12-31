@@ -277,7 +277,7 @@ def evaluate(trades: pd.DataFrame, start: dt.datetime, end: dt.datetime, wallet:
     trade that is not a contract paying 1 (a stock: lab/stocks/backtest.py), whose breakeven win rate is not 1 over its price."""
     until = max(pd.Timestamp(end), trades["close_date"].max() + pd.Timedelta(days=1)) if len(trades) else end
     daily = metrics.daily_returns(trades, start, until, wallet)
-    w = metrics.window_metrics(daily, trades, seed, event=event)
+    w = metrics.window_metrics(daily, metrics.fill_costs(trades), seed, event=event)
     ev = metrics.expectancy_interval(trades["profit_ratio"], seed, ccfg, events)
     dsr = risk.deflated_sharpe(daily["ret"], trials)
     m = {k: v.isoformat() if isinstance(v, dt.date) else finite(v)

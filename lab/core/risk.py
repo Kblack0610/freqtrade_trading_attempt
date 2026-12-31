@@ -99,6 +99,13 @@ def turnover(trades: int, days: int) -> float | None:
     return None if days <= 0 else trades / days * YEAR
 
 
+def position_turnover(traded, held) -> float | None:
+    """Round trips a year of a position that is resized (Ch12): half the value traded in a year over the average value
+    held. None when nothing was held."""
+    mean = float(np.mean(held)) if len(held) else 0.0
+    return None if mean <= 0 else float(np.mean(traded) * YEAR / 2 / mean)
+
+
 def standardised_cost(cost_per_round_trip: float | None, annual_vol: float | None) -> float | None:
     """Ch12: the cost of one round trip in Sharpe units, its cost as a fraction of the position over the position's
     annual volatility. Both scale with the stake, so the ratio needs no wallet size."""

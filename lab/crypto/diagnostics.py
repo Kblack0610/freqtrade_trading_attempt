@@ -6,7 +6,7 @@ from them (Epilogue). Thresholds are lab/core/gates.toml [diagnostics].
   (lab/core/risk.py book_vol_target); in band when their ratio is within vol_ratio_low..vol_ratio_high.
 - forecast_abs: the mean absolute combined forecast over the venue's pairs and the window, near 10 (Ch7).
 - turnover: round trips a year, against the turnover at which cost reaches the speed limit.
-- cost_sr: a year's cost in Sharpe units, against the speed limit [risk] max_cost_sr (Ch12).
+- cost_sr: a year's cost in Sharpe units, from 0 to the speed limit [risk] max_cost_sr (Ch12). Below 0 is a broken fee.
 - min_position: the smallest pair's position at forecast 20 on the paper wallet, against min_lots venue minimum orders.
 """
 from __future__ import annotations
@@ -70,7 +70,7 @@ def checks(conn, strategy: str, exchange: str, prices: dict[str, pd.Series], fam
     return [row("realised_vol", None if vol is None else vol / target, d["vol_ratio_low"], d["vol_ratio_high"]),
             row("forecast_abs", forecast_abs(prices, weights, fdm, days), d["forecast_abs_low"], d["forecast_abs_high"]),
             row("turnover", turnover, None, turn_limit),
-            row("cost_sr", cost_sr, None, r["max_cost_sr"]),
+            row("cost_sr", cost_sr, 0.0, r["max_cost_sr"]),
             row("min_position", min_position(prices, fam, target, idm), lots, None)]
 
 

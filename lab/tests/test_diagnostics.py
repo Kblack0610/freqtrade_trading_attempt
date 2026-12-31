@@ -47,3 +47,9 @@ def test_the_nightly_writes_five_checks_per_system_strategy_and_venue_and_replac
     assert got["diagnostics_failing"] >= 2
     diagnostics.run(conn, {"binanceus": venue(tmp_path)}, cfg, DAY)
     assert conn.execute("SELECT count(*) FROM system_diagnostics").fetchone()[0] == 5 * len(names)
+
+
+def test_a_negative_cost_is_a_broken_fee_and_fails():
+    low, high = 0.0, 0.13
+    assert diagnostics.row("cost_sr", 0.05, low, high)["ok"] is True
+    assert diagnostics.row("cost_sr", -144.2, low, high)["ok"] is False

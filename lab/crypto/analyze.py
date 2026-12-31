@@ -25,7 +25,7 @@
    forecast mean absolute value, turnover against the speed limit, cost in SR, minimum position) into
    `system_diagnostics`, with the thresholds in lab/core/gates.toml [diagnostics].
 
-Returns are realized (on trade close); a trade still open at a chunk's end is closed there.
+Returns are marked to each day's close (metrics.marked_returns); a trade still open at a chunk's end is closed there.
 A year with no candles in the data (binanceus has none from 2023-07 to 2025-02, when its USD pairs were
 suspended) is stored as empty, never retried, and is not a failure. So is a chunk freqtrade has nothing to run in for
 a reason no retry changes (`nothing_to_run`): its warm-up eats every candle, or the venue's API serves fewer candles
@@ -433,6 +433,8 @@ class Cli:
                 return {"ok": False, "error": f"exit {p.returncode}: {_errors(out)}", "duration_s": time.monotonic() - t0}
             s = load_backtest_stats(Path(d))["strategy"][strategy]
             trades = load_backtest_data(Path(d), strategy)
+            if len(trades):
+                trades["orders"] = trades["orders"].map(fills)
         return {"ok": True, "error": None, "duration_s": time.monotonic() - t0, "trades": trades,
                 "bt_start": utc(s["backtest_start"]), "bt_end": utc(s["backtest_end"]),
                 "start_balance": float(s["starting_balance"]), "final_balance": float(s["final_balance"]),
@@ -534,8 +536,14 @@ def forecast_shifts(forecast, candles: pd.DataFrame, warmups: list[int], days: i
     return out
 
 
-TRADE_COLS = ["pair", "open_date", "close_date", "open_rate", "close_rate", "min_rate", "stake_amount", "profit_ratio",
-              "profit_abs", "exit_reason", "enter_tag"]
+TRADE_COLS = ["pair", "open_date", "close_date", "open_rate", "close_rate", "min_rate", "stake_amount", "max_stake_amount",
+              "fee_open", "fee_close", "profit_ratio", "profit_abs", "exit_reason", "enter_tag", "orders"]
+
+
+def fills(orders: list[dict]) -> list[dict]:
+    """A trade's filled orders as backtest_trades.orders keeps them, from freqtrade's export (Order.to_json)."""
+    return [{"ts": o["order_filled_timestamp"], "entry": o["ft_is_entry"], "amount": o["amount"], "price": o["safe_price"]}
+            for o in orders if o["order_filled_timestamp"]]
 
 
 def store_chunk(conn, task: dict, res: dict, run_id: int) -> None:
@@ -559,7 +567,7 @@ def store_chunk(conn, task: dict, res: dict, run_id: int) -> None:
         if trades is not None and len(trades):
             with conn.cursor().copy(f"COPY backtest_trades (chunk_id, {', '.join(TRADE_COLS)}) FROM STDIN") as cp:
                 for row in trades[TRADE_COLS].itertuples(index=False):
-                    cp.write_row([chunk_id, *map(finite, row)])
+                    cp.write_row([chunk_id, *map(finite, row[:-1]), Jsonb(finite(row[-1]))])
 
 
 def store_bias(conn, strategy: str, kind: str, file_hash: str, res: dict) -> None:
@@ -706,7 +714,8 @@ def store_drift(conn, task: dict, res: dict) -> None:
                      [finite(row.get(c)) for c in DRIFT_COLS])
 
 
-SERIES_COLS = ["open_date", "close_date", "open_rate", "close_rate", "min_rate", "stake_amount", "profit_ratio", "profit_abs"]
+SERIES_COLS = ["pair", "orders", "open_date", "close_date", "open_rate", "min_rate", "max_stake_amount", "fee_open", "fee_close",
+               "profit_ratio", "profit_abs"]
 SERIES_BATCH = 50_000  # rows per round trip of the server-side cursor
 
 
@@ -721,11 +730,22 @@ def series_trades(conn, chunk_ids: list[int]) -> pd.DataFrame:
     t = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=["chunk_id", *SERIES_COLS])
     for c in ("open_date", "close_date"):
         t[c] = pd.to_datetime(t[c], utc=True)
-    return t.astype({c: float for c in SERIES_COLS[2:]})
+    return t.astype({c: float for c in SERIES_COLS[4:]})
+
+
+def daily_closes(exchange: str, pairs: Iterable[str]) -> dict[str, pd.Series]:
+    """Each pair's 1d close by UTC day, what an open position is marked at."""
+    from freqtrade.misc import pair_to_filename
+
+    out = {}
+    for pair in pairs:
+        df = pd.read_feather(RESULTS / "data" / exchange / f"{pair_to_filename(pair)}-1d.feather", columns=["date", "close"])
+        out[pair] = pd.Series(df["close"].to_numpy(dtype=float), index=pd.to_datetime(df["date"], utc=True))
+    return out
 
 
 def load_series(conn):
-    """Daily returns and closed trades of every strategy x exchange as it stands (keyed (strategy, exchange)), from its
+    """Marked daily returns and closed trades of every strategy x exchange as it stands (keyed (strategy, exchange)), from its
     successful chunks. It yields one series at a time, its trades loaded alone, so memory peaks at one series' rows."""
     chunk_rows = conn.execute(
         "SELECT c.id, c.strategy, c.exchange, c.bt_start, c.bt_end, c.start_balance FROM backtest_chunks c"
@@ -737,14 +757,14 @@ def load_series(conn):
         keys.setdefault((s, e), []).append((cid, t0, t1, bal or wallet()))
     with conn.transaction():  # a server-side cursor lives inside one transaction
         for k, chunks in keys.items():
-            trades = series_trades(conn, [c[0] for c in chunks])
+            trades = metrics.order_costs(series_trades(conn, [c[0] for c in chunks]))
+            closes = daily_closes(k[1], trades["pair"].unique())
             by_chunk = dict(tuple(trades.groupby("chunk_id", sort=False)))
             empty = trades.iloc[0:0]
             ps = []
             for cid, t0, t1, bal in chunks:
                 t = by_chunk.get(cid, empty).drop(columns="chunk_id")
-                t = t.assign(share=t["stake_amount"] / bal)
-                ps.append((metrics.daily_returns(t, t0, t1, bal), t))
+                ps.append((metrics.marked_returns(t, closes, t0, t1, bal), t))
             daily = pd.concat([d for d, _ in ps], ignore_index=True).drop_duplicates("day", keep="last")
             yield k, (daily.sort_values("day").reset_index(drop=True), pd.concat([t for _, t in ps], ignore_index=True))
 
@@ -803,14 +823,12 @@ def overfit_rows(series: dict) -> list[dict]:
     return rows
 
 
-def hold(r: dict, daily: pd.DataFrame, trades: pd.DataFrame, close: pd.Series) -> None:
+def hold(r: dict, daily: pd.DataFrame, close: pd.Series) -> None:
     """Add the window's share of capital in the market and its return over holding that share of BTC."""
-    start = pd.Timestamp(r["start_day"], tz="UTC")
-    end = pd.Timestamp(r["end_day"], tz="UTC") + pd.Timedelta(days=1)
-    t = trades[trades["close_date"] >= start]
-    capital = metrics.capital_exposure(t, start, end)
+    window = daily[daily["day"] >= r["start_day"]]
+    capital = float(window["held"].mean())
     seed = metrics.seed_of(r["strategy"], r["exchange"], r["win"], "hold")
-    excess = metrics.hold_excess(daily[daily["day"] >= r["start_day"]], close, capital, seed)
+    excess = metrics.hold_excess(window, close, capital, seed)
     r.update(zip(("hold_excess", "hold_excess_lo", "hold_excess_hi"), excess), capital_exposure=capital)
 
 
@@ -820,7 +838,7 @@ def measured(conn, close: pd.Series) -> tuple[dict, list[dict]]:
     series, rows = {}, []
     for k, (daily, trades) in load_series(conn):
         for r in series_windows(k, daily, trades):
-            hold(r, daily, trades, close)
+            hold(r, daily, close)
             rows.append(r)
         series[k] = daily
     return series, rows

@@ -103,13 +103,64 @@ def test_worst_open_sees_a_loss_that_closed_as_a_win():
     assert metrics.worst_open(t.assign(min_rate=None)) is None
 
 
-def test_capital_exposure_weights_each_trade_by_its_share_and_time():
-    start, end = pd.Timestamp("2026-01-01", tz="UTC"), pd.Timestamp("2026-01-11", tz="UTC")
-    t = trades((start, start + pd.Timedelta(days=5), 1.0), (start, start + pd.Timedelta(days=5), 1.0),
-               (start - pd.Timedelta(days=5), start + pd.Timedelta(days=1), 1.0)).assign(share=[0.3, 0.3, 0.5])
-    assert math.isclose(metrics.capital_exposure(t, start, end), (0.3 * 5 + 0.3 * 5 + 0.5 * 1) / 10)
-    assert metrics.exposure(t, start, end) == 0.5
-    assert metrics.capital_exposure(t.iloc[0:0], start, end) == 0.0
+def ms(day: str) -> int:
+    return int(pd.Timestamp(day, tz="UTC").timestamp() * 1000)
+
+
+def resized() -> tuple[pd.DataFrame, dict]:
+    """Bought 1 coin at 100 and 1 at 120, sold 1 at 130 and the last at 90, 1% a side, closes 110, 120, 140, 100, 90."""
+    orders = [{"ts": ms(d), "entry": e, "amount": 1.0, "price": p}
+              for d, e, p in (("2026-01-01", True, 100.0), ("2026-01-02", True, 120.0), ("2026-01-03", False, 130.0),
+                              ("2026-01-05", False, 90.0))]
+    t = pd.DataFrame([{"pair": "X/USD", "open_date": utc("2026-01-01"), "close_date": utc("2026-01-05"), "open_rate": 110.0,
+                       "close_rate": 90.0, "min_rate": 90.0, "max_stake_amount": 220.0, "fee_open": 0.01, "fee_close": 0.01,
+                       "profit_abs": -4.4, "profit_ratio": -4.4 / 220, "orders": orders}])
+    days = pd.date_range("2026-01-01", periods=5, tz="UTC")
+    return t, {"X/USD": pd.Series([110.0, 120.0, 140.0, 100.0, 90.0], index=days)}
+
+
+def test_a_resized_position_is_marked_to_every_close_and_pays_each_orders_fee():
+    t, closes = resized()
+    d = metrics.marked_returns(t, closes, "2026-01-01", "2026-01-07", 1000.0)
+    # cash -101, -222.2, -93.5, -93.5, -4.4 plus 1, 2, 1, 1, 0 coins at the close
+    want = [1000 - 101 + 110, 1000 - 222.2 + 240, 1000 - 93.5 + 140, 1000 - 93.5 + 100, 1000 - 4.4, 1000 - 4.4]
+    assert (1000 + d["pnl"].cumsum()).tolist() == pytest.approx(want)
+    assert np.prod(1 + d["ret"]) == pytest.approx(0.9956), "the days compound to the trade's own profit"
+    before = [1000.0, *want[:-1]]
+    assert (d["cost"] * before).tolist() == pytest.approx([1.0, 1.2, 1.3, 0.0, 0.9, 0.0])
+    assert (d["traded"] * before).tolist() == pytest.approx([100.0, 120.0, 130.0, 0.0, 90.0, 0.0])
+    assert (d["held"] * before).tolist() == pytest.approx([110.0, 240.0, 140.0, 100.0, 0.0, 0.0])
+    assert d["trades"].tolist() == [0, 0, 0, 0, 1, 0]
+    booked = metrics.daily_returns(t, "2026-01-01", "2026-01-07", 1000.0)
+    assert (booked["ret"] != 0).sum() == 1, "negative control: booking on the close date shows one day of five"
+
+
+def test_a_resized_trades_fee_comes_from_its_orders_not_its_rates():
+    t, closes = resized()
+    c = metrics.order_costs(t).iloc[0]
+    assert c["fee_ratio"] == pytest.approx(0.02) and c["gross_ratio"] == pytest.approx(0.0)
+    assert metrics.fill_costs(t).iloc[0]["fee_ratio"] < 0, "negative control: close over open gives a negative fee"
+    daily = metrics.marked_returns(t, closes, "2026-01-01", "2026-01-07", 1000.0)
+    m = metrics.window_metrics(daily, metrics.order_costs(t), 5)
+    assert m["turnover"] == pytest.approx(daily["traded"].sum() / 2 / daily["held"].sum() * 365)
+    assert m["cost_sr"] == pytest.approx(daily["cost"].mean() * 365 / (daily["ret"].std() * math.sqrt(365))) and m["cost_sr"] > 0
+
+
+def test_held_counts_the_hours_of_a_day_and_an_exit_at_the_end_is_the_last_days():
+    t, closes = resized()
+    orders = [{"ts": ms("2026-01-01 06:00"), "entry": True, "amount": 1.0, "price": 100.0},
+              {"ts": ms("2026-01-03"), "entry": False, "amount": 1.0, "price": 120.0}]
+    d = metrics.marked_returns(t.assign(orders=[orders]), closes, "2026-01-01", "2026-01-03", 1000.0)
+    assert d["held"].iloc[0] == pytest.approx(0.75 * 110 / 1000)
+    assert d["pnl"].sum() == pytest.approx(20 - 1.0 - 1.2) and d["trades"].tolist() == [0, 1]
+
+
+def test_a_position_with_no_close_to_mark_it_is_an_error():
+    t, closes = resized()
+    with pytest.raises(ValueError, match="X/USD: no daily close"):
+        metrics.marked_returns(t, {"X/USD": closes["X/USD"].iloc[2:]}, "2026-01-01", "2026-01-07", 1000.0)
+    empty = metrics.marked_returns(t.iloc[0:0], {}, "2026-01-01", "2026-01-04", 1000.0)
+    assert empty["ret"].tolist() == [0.0, 0.0, 0.0] and empty["held"].sum() == 0
 
 
 def hold_series(n=400, seed=1):
@@ -140,7 +191,7 @@ def test_window_metrics_on_a_known_series():
     days = pd.date_range("2026-01-01", periods=60, freq="D", tz="UTC")
     t = trades(*[(d, d + pd.Timedelta(hours=6), 10.0 if i % 3 else -5.0) for i, d in enumerate(days[::2])])
     daily = metrics.daily_returns(t, days[0], days[-1] + pd.Timedelta(days=1), 1000.0)
-    m = metrics.window_metrics(daily, t, 5)
+    m = metrics.window_metrics(daily, metrics.fill_costs(t), 5)
     assert m["days"] == 60 and m["trades"] == 30 and m["total_return"] > 0
     assert m["profit_factor"] == 200 / 50 and math.isclose(m["winrate"], 20 / 30)
     assert m["avg_win"] > 0 and m["avg_loss"] > 0 and math.isclose(m["avg_win"] / m["avg_loss"], 2.0, rel_tol=0.05)
@@ -148,7 +199,7 @@ def test_window_metrics_on_a_known_series():
     assert math.isclose(m["gross_expectancy"], m["expectancy"] + FEE) and math.isclose(m["fee_per_trade"], FEE)
     assert m["gross_expectancy_lo"] < m["gross_expectancy"] < m["gross_expectancy_hi"]
     assert math.isclose(m["exposure"], 30 * 6 / (60 * 24)) and m["median_hold_hours"] == 6
-    assert m == metrics.window_metrics(daily, t, 5)
+    assert m == metrics.window_metrics(daily, metrics.fill_costs(t), 5)
 
 
 @pytest.mark.parametrize("returns, expected", [
@@ -160,7 +211,7 @@ def test_window_metrics_on_a_known_series():
 def test_window_skew_uses_daily_returns_including_inactive_days(returns, expected):
     daily = pd.DataFrame({"day": pd.date_range("2026-01-01", periods=len(returns)).date, "ret": returns})
     t = trades(("2026-01-01", "2026-01-01", 1.0))
-    assert metrics.window_metrics(daily, t, 5)["skew"] == pytest.approx(expected)
+    assert metrics.window_metrics(daily, metrics.fill_costs(t), 5)["skew"] == pytest.approx(expected)
 
 
 def test_regimes_need_200_days_for_a_trend():
@@ -352,7 +403,7 @@ def event_trades(price: float, wins: int, losses: int) -> pd.DataFrame:
 
 def event_window(t: pd.DataFrame) -> dict:
     daily = metrics.daily_returns(t, t["open_date"].min(), t["close_date"].max() + pd.Timedelta(days=1), 1000.0)
-    return metrics.window_metrics(daily, t, 5, event=True)
+    return metrics.window_metrics(daily, metrics.fill_costs(t), 5, event=True)
 
 
 def test_wins_losses_and_breakeven_on_fixed_event_trades():
@@ -380,7 +431,7 @@ def test_crypto_breakeven_is_a_half_for_an_equal_win_and_loss_net_of_fees():
     days = pd.date_range("2026-01-01", periods=4, freq="D", tz="UTC")
     t = trades(*[(d, d + pd.Timedelta(hours=6), p) for d, p in zip(days, (10.0, -10.0, 10.0, -10.0))])
     daily = metrics.daily_returns(t, days[0], days[-1] + pd.Timedelta(days=1), 1000.0)
-    m = metrics.window_metrics(daily, t, 5)
+    m = metrics.window_metrics(daily, metrics.fill_costs(t), 5)
     assert (m["wins"], m["losses"]) == (2, 2) and m["breakeven_winrate"] == pytest.approx(0.5)
     t["profit_ratio"] = [0.10, -0.05, 0.10, -0.05]  # a 2:1 payoff breaks even at a third
     assert metrics.breakeven_winrate(t, False) == pytest.approx(1 / 3)

@@ -6,6 +6,7 @@ Notable changes to the trader strategy repo, newest first. The image is built on
 
 ### Added
 
+- Analysis: a backtest keeps every filled order of each trade (migration `088`), and daily returns are marked to market from them: volatility, Sharpe, drawdown, turnover and cost now count open and resized positions. Before, a trade's whole profit landed on its close date and a resized trade showed a negative fee. A negative cost now fails its diagnostic (tr-669).
 - Analysis: the nightly writes the system's diagnostics to `system_diagnostics` (migration `080`, `lab/crypto/diagnostics.py`): realised against target vol, mean absolute forecast near 10, turnover against the speed limit, cost in SR and the minimum position check, banded by `lab/core/gates.toml` `[diagnostics]` (tr-606).
 
 - Strategies: each strategy and overlay window carries a fitting rating (`fit_rating`, in sample for a plain backtest, out of sample for tuned walk-forward folds) whose Ch3 Table 14 haircut, `fit_in_sample` 0.65 or `fit_out_of_sample` 0.75 in `lab/core/gates.toml` `[risk]`, now sets its realistic Sharpe in place of the one `fit_factor`, and a confidence rating (`confidence_p`, P(true Sharpe > 0) by the Lo (2002) standard error, graded high, medium or low by `confidence_high` and `confidence_medium`). Migration `079`; both show on /strategies and each strategy page (tr-623).
