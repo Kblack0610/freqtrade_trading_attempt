@@ -10,7 +10,6 @@ from lab.core import config
 from lab.system import backtest, engine, run, sim, store
 from lab.system import rules
 from lab.system.instruments import load_registry
-from lab.system.rules import load_rules
 
 UTC = dt.timezone.utc
 LOCKBOX = config.load_config()["lockbox"]["start"]
@@ -68,24 +67,40 @@ def test_paper_days_replay_to_the_same_forecasts_and_targets(conn):
     for end in [start + dt.timedelta(days=k) for k in range(0, 13, 3)]:   # a pass every third night, then one missed run
         paper_days += run.paper_pass(conn, now_after(end))
     assert paper_days == [start + dt.timedelta(days=k) for k in range(13)]
-    # The replay of exactly those days, flat from the first, on the final market.
-    registry, rules, book = load_registry(), load_rules(), engine.load_book()
-    market = store.load_market(conn, registry, now_after(start + dt.timedelta(days=12)))
-    replay = sim.simulate("replay", book, registry, rules, sim.prepare(registry, rules, market), sim.State(book.capital),
-                          paper_days, market.final)
-    paper = {(r[0], r[1]): list(r[2:]) for r in conn.execute(
-        "SELECT day, instrument, price, combined, fdm, vol, weight, target, trade, held, action FROM system_positions "
-        "WHERE book = 'paper'").fetchall()}
-    again = {(r[1], r[2]): [r[3], r[4], r[5], r[6], r[8], r[10], r[12], r[11], r[13]] for r in replay.positions}
+    # Each pass rewrote the book 'replay': exactly those days, flat from the first, on the final market.
+    cols = "day, instrument, price, combined, fdm, vol, weight, target, trade, held, action"
+    paper, again = ({(r[0], r[1]): list(r[2:]) for r in conn.execute(
+        f"SELECT {cols} FROM system_positions WHERE book = %s", (book,)).fetchall()} for book in ("paper", "replay"))
     assert len(paper) == len(again) == 13 * len(REG.instruments)
     assert any(v[5] for v in paper.values())   # the comparison is not of empty books
     assert paper.keys() == again.keys()
     for key, row in paper.items():
         assert row[-1] == again[key][-1], key
         assert [x for x in row[:-1]] == pytest.approx(again[key][:-1]), key
-    paper_fc = {(d, i, rule): f for d, i, rule, f in conn.execute(
-        "SELECT day, instrument, rule, forecast FROM system_forecasts WHERE book = 'paper'").fetchall()}
-    assert paper_fc == pytest.approx({(r[1], r[2], r[3]): r[4] for r in replay.forecasts})
+    paper_fc, again_fc = ({(d, i, rule): f for d, i, rule, f in conn.execute(
+        "SELECT day, instrument, rule, forecast FROM system_forecasts WHERE book = %s", (book,)).fetchall()}
+        for book in ("paper", "replay"))
+    assert paper_fc == pytest.approx(again_fc)
+    equity = "SELECT day, equity FROM system_daily WHERE book = %s ORDER BY day"
+    assert conn.execute(equity, ("paper",)).fetchall() == pytest.approx(conn.execute(equity, ("replay",)).fetchall())
+
+
+def test_a_close_revised_after_its_pass_shows_as_drift_from_the_replay(conn):
+    """The control: the replay reads the closes stored now, so a held instrument's close that changed after the paper
+    read it moves the replay and not the paper."""
+    start = dt.date(2027, 1, 10)
+    fill_prices(conn, start + dt.timedelta(days=4))
+    for k in range(3):
+        run.paper_pass(conn, now_after(start + dt.timedelta(days=k)))
+    newest = "SELECT equity FROM system_daily WHERE book = %s ORDER BY day DESC LIMIT 1"
+    assert conn.execute(newest, ("paper",)).fetchone()[0] == conn.execute(newest, ("replay",)).fetchone()[0]
+    revised = start + dt.timedelta(days=2)
+    name = conn.execute("SELECT instrument FROM system_positions WHERE book = 'paper' AND day = %s AND held <> 0 "
+                        "ORDER BY instrument LIMIT 1", (revised,)).fetchone()[0]
+    conn.execute("UPDATE instrument_prices SET close = close * 1.05 WHERE instrument = %s AND day = %s",
+                 (name, revised))
+    run.paper_pass(conn, now_after(start + dt.timedelta(days=4)))
+    assert conn.execute(newest, ("paper",)).fetchone()[0] != pytest.approx(conn.execute(newest, ("replay",)).fetchone()[0])
 
 
 def test_a_missed_night_runs_each_missed_day_from_the_stored_state(conn):

@@ -401,6 +401,7 @@ The first run fetches full history (5m since 2019 on binanceus is the long pole)
 - `057`: `decisions` keyed by fill source, account, fill id and decided_at, so league bots (whose trade ids repeat across bots) join it: `lab/crypto/ingest.py` writes one `crypto` decision per traced bot trade.
 - `069`: the bankroll's day stop (`day`, `day_open`, `day_stop`) and `blind`, its cap now `[bankroll] ceiling`; `paper_accounts.money`, a lane account the bankroll sums.
 - `086`: an index on `paper_orders (account, sent_at)`, so a read of one account's orders (the paper pass, `/markets`, the exporter's newest order per venue) does not scan the ledger (tr-667).
+- `093`: `system_daily.written_at`, when a row was written: the paper book's newest is its last good pass, which the watcher and `TraderSystemPassLate` read; and the book `replay` beside `paper` and `backtest`.
 - `091`: the engine's five tables: `instrument_prices` (written by `lab/system/prices.py`), and `system_forecasts`, `system_positions`, `system_fills` and `system_daily` for its paper book and backtest, each row keyed by `book`.
 - `089`: `walkforward_daily` becomes a table of each fold's test-month days marked to market, written by `lab/crypto/walkforward.py`, in place of the view that summed closed trades by close day; every fold reruns once to fill it.
 - `088`: `backtest_trades` keeps each trade's filled orders, both fee rates and its largest stake, so a resized position is marked daily and pays each order's fee (tr-669). It clears the as-is chunks, which the next analysis reruns.
@@ -474,6 +475,8 @@ python lab/money/watcher.py --bankroll-clear
 
 Dry-run bots and paper accounts are never in the bankroll, so today it reads 0 accounts. `/book` shows it under Budget.
 
+**The systematic book.** The engine's paper book (`lab/system`) gets one watch row, `system`, read from its newest `system_daily` day: that day's equity, the capital its first day opened with, and `seen_at` the time the `system` job's pass wrote it. Unwritten past `[watcher] book_late_seconds` (30 h) is a late pass (`TraderSystemPassLate`); a day's fall past `day_loss` breaches it like a bot, an alert only. It is paper by construction, so it never counts in the bankroll. Each paper pass also replays every paper day, flat from the paper's first day on the closes stored now, into the book `replay`: paper and replay part only when a pass read a close that later changed, or ran before every close was final, and `TraderSystemPaperDrift` fires once the gap passes `[watcher] book_drift` of capital. An instrument whose newest close is older than its class's `price_stale_hours` is `TraderSystemPriceStale`; the engine already trades nothing on a day an instrument has no close, and drops it after `STALE_DAYS` (`lab/system/sim.py`).
+
 The event-contract paper league's accounts (`paper-<venue>-<family>-<variant>`, `paper-<family>-<variant>` on Kalshi) get watch rows too, read from `paper_accounts` rather than an API, with `seen_at` the last paper pass. A drill on one sets `stopped_at`, and the next `markets.paper` pass takes no entries for it while its open fills still settle and mark; `--drill-end` clears the row, which is all that starts it again.
 
 ### Metrics
@@ -490,7 +493,7 @@ The event-contract paper league's accounts (`paper-<venue>-<family>-<variant>`, 
 | `trader_ingest_age_seconds` | | Since any snapshot was written |
 | `trader_watch_age_seconds` | | Since the watcher last finished a pass |
 | `trader_watch_unseen_seconds`, `trader_watch_running`, `trader_watch_breached`, `trader_watch_day_loss_ratio` | `bot` | Since the last good read, 1 when taking entries, 1 after a daily loss breach, and the loss so far today as a share of capital |
-| `trader_watch_unseen_limit_seconds` | `bot` | Unread past this, the bot is blind (TraderWatchBotBlind): `[watcher] unseen_after_seconds`, or for a paper account, marked once its league's 5-min (or slower) pass, that league's freshness limit if longer: its venue's `stale_after_min` or `[paper] max_book_age_min` |
+| `trader_watch_unseen_limit_seconds` | `bot` | Unread past this, the bot is blind (TraderWatchBotBlind): `[watcher] unseen_after_seconds`; for the book row `system`, `book_late_seconds`; or for a paper account, marked once its league's 5-min (or slower) pass, that league's freshness limit if longer: its venue's `stale_after_min` or `[paper] max_book_age_min` |
 | `trader_run_started_timestamp_seconds`, `trader_run_finished_timestamp_seconds`, `trader_run_ok`, `trader_run_last_ok_timestamp_seconds` | `kind` (`analysis`, `walkforward`, `reproduce`) | Newest run started, newest run finished and whether it succeeded, newest success |
 | `trader_candle_age_seconds`, `trader_coverage_age_seconds`, `trader_coverage_series` | `exchange` | Newest stored candle, newest backfill write, series stored |
 | `trader_futures_age_seconds` | `kind`, `exchange` | Newest funding (`funding`) or open interest (`open_interest`) row |
@@ -503,6 +506,10 @@ The event-contract paper league's accounts (`paper-<venue>-<family>-<variant>`, 
 | `trader_broker_failed_reads` | `broker` | Failed reads of an account or source in the last 3h30m, 0 when it also read well then. A failed login counts under the source's name (`tastytrade`), so a key that never worked shows here |
 | `trader_paper_equity`, `trader_paper_capital`, `trader_paper_open_positions`, `trader_paper_marked_age_seconds` | `account` | Each marked paper account's equity, starting capital, open positions and time since its last mark |
 | `trader_paper_order_age_seconds`, `trader_paper_order_quiet_seconds` | `venue` | Since the venue's newest paper order, filled or not (`+Inf` when it never sent one), and its `quiet_after_h` (`lab/events/markets.toml`: `[paper]`, or the venue's own), for each venue in `[paper] venues`. The Sentinel watch `trader-paper-volume` goes red when the age passes the limit while that venue's sweep is fresh |
+| `trader_system_equity` | `book` (`paper`, `replay`, `backtest`) | Each book's equity on its newest day |
+| `trader_system_capital`, `trader_system_drawdown_limit_ratio` | | The paper book's capital (its first day's opening equity) and `[book] hard_stop`: a fall from the 30-day peak past that share of capital is `TraderSystemDrawdown` |
+| `trader_system_drift_ratio`, `trader_system_drift_limit_ratio` | | The paper book's equity away from its replay on the paper's newest day, a share of capital, and `[watcher] book_drift` (TraderSystemPaperDrift); no paper day with a replay, no series |
+| `trader_system_price_age_seconds`, `trader_system_price_stale_seconds` | `instrument` | Since the instrument's newest stored close became final (none for one never stored), and its class's `[watcher] price_stale_hours` (TraderSystemPriceStale) |
 | `trader_reconcile_trades` | `bot`, `kind` (`matched`, `live_only`, `bt_only`) | Paper trades against the drift backtest, from `reconcile` |
 | `trader_shortfall`, `trader_shortfall_delay_seconds` | `bot`, `component` (`price`, `fee`, `profit`) | Mean paper minus backtest gap per matched trade, and the mean entry delay |
 

@@ -17,6 +17,9 @@ from lab.core.db import connect
 from lab.events import paper_venues, quiet_limits, sweep_ages
 from lab.core.config import load_config
 from lab.futures.funding import swap_venues
+from lab.money.watcher import BOOK, BOOK_ROW
+from lab.system import store
+from lab.system.instruments import load_registry
 from web.queries import METRIC_BOTS, METRIC_RUNS, METRIC_FUTURES
 
 RUN_KINDS = ("analysis", "walkforward", "reproduce")
@@ -89,6 +92,18 @@ WHERE o.contracts > 0 AND a.venue <> 'alpaca'  -- the retired stock league's ord
   AND o.sent_at >= (SELECT min(decided_at) FROM decisions WHERE league = 'event_contracts' AND action = 'enter')
   AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.fill_source = 'paper' AND d.fill_id = o.id)
 """
+# The systematic book (lab/system): each book's newest day, the paper's newest day beside the replay of the same day
+# (lab/system/run.py, none before its first replay), the paper's capital as the watcher reads it, and each instrument's newest close, read per instrument from the (instrument, day) key.
+SYSTEM_BOOKS = "SELECT DISTINCT ON (book) book, equity FROM system_daily ORDER BY book, day DESC"
+SYSTEM_DRIFT = """
+SELECT p.equity AS paper, r.equity AS replay
+FROM system_daily p LEFT JOIN system_daily r ON r.book = %(replay)s AND r.day = p.day
+WHERE p.book = %(paper)s ORDER BY p.day DESC LIMIT 1
+"""
+SYSTEM_PRICES = """
+SELECT i AS instrument, (SELECT final_at FROM instrument_prices WHERE instrument = i ORDER BY day DESC LIMIT 1) AS newest
+FROM unnest(%s::text[]) AS i
+"""
 BROKERS = "SELECT DISTINCT ON (broker) broker, paper, equity, read_at FROM broker_balances WHERE error IS NULL ORDER BY broker, read_at DESC"
 # Hourly reads in the last 3h30m (three or four runs): a name with no good read among them counts its failed ones. A
 # failed login is stored under the source's name (tastytrade), a failed account under the account's (tastytrade_7055).
@@ -139,6 +154,11 @@ class TraderCollector:
                 broker_fails = cur.execute(BROKER_FAILS).fetchall()
                 rec = cur.execute(RECONCILE).fetchall()
                 newest = {r["input"]: r["newest"] for r in cur.execute(inputs.NEWEST).fetchall()}
+                registry = load_registry()
+                books = cur.execute(SYSTEM_BOOKS).fetchall()
+                drift = cur.execute(SYSTEM_DRIFT, {"paper": store.PAPER, "replay": store.REPLAY}).fetchone()
+                paper_book = cur.execute(BOOK, {"book": store.PAPER}).fetchone()
+                prices = cur.execute(SYSTEM_PRICES, (list(registry.instruments),)).fetchall()
         except Exception:  # noqa: BLE001 - any failure is reported as the db being unreadable
             up.add_metric([], 0)
             yield up
@@ -164,6 +184,7 @@ class TraderCollector:
         yield from broker_metrics(now, brokers, broker_fails)
         yield from reconcile_metrics(rec)
         yield from input_metrics(now, newest)
+        yield from system_metrics(now, registry, books, drift, paper_book, prices)
 
 
 def family(name: str, doc: str, labels: list[str], items) -> GaugeMetricFamily:
@@ -207,6 +228,8 @@ def watch_metrics(now, watch):
         # freshness limit, past which that league takes no entries either.
         if w["venue"]:
             return max(unseen, venues.get(w["venue"], book) * 60)
+        if w["bot"] == BOOK_ROW:  # the systematic book, written by one daily pass
+            return load_config()["watcher"]["book_late_seconds"]
         return unseen
 
     yield family("trader_watch_unseen_limit_seconds", "Seconds unread past which the bot is blind: [watcher] "
@@ -271,6 +294,30 @@ def input_metrics(now, newest):
                  (([i["input"]], age(now, i["newest"])) for i in fed))
     yield family("trader_input_fresh_seconds", "The input's fresh_min in lab/inputs/inputs.toml, in seconds", ["input"],
                  (([i["input"]], i["fresh_min"] * 60) for i in fed))
+
+
+def system_metrics(now, registry, books, drift, paper_book, prices):
+    """The systematic book: each book's equity, the paper's drift from the replay of its own days, and each
+    instrument's price age beside its class's stale limit ([watcher] in lab/core/gates.toml)."""
+    cfg = load_config()["watcher"]
+    yield family("trader_system_equity", "The book's equity on its newest day: paper, replay (the paper days replayed "
+                 "on the closes stored now) or backtest", ["book"], (([b["book"]], b["equity"]) for b in books))
+    capital = None if paper_book is None else paper_book["capital"]
+    gap = None if drift is None or drift["replay"] is None else abs(drift["paper"] - drift["replay"]) / capital
+    yield family("trader_system_capital", "The paper book's capital, its first day's opening equity", [], [([], capital)])
+    yield family("trader_system_drawdown_limit_ratio", "[book] hard_stop: a paper book fall from its peak past this "
+                 "share of capital is TraderSystemDrawdown", [], [([], load_config()["book"]["hard_stop"])])
+    yield family("trader_system_drift_ratio", "The paper book's equity away from its replay on the paper's newest day, "
+                 "share of capital", [], [([], gap)])
+    yield family("trader_system_drift_limit_ratio", "[watcher] book_drift: drift past it is TraderSystemPaperDrift",
+                 [], [([], cfg["book_drift"])])
+    stale = cfg["price_stale_hours"]
+    yield family("trader_system_price_age_seconds", "Seconds since the instrument's newest stored close became final; "
+                 "an instrument never stored has none", ["instrument"],
+                 (([p["instrument"]], age(now, p["newest"])) for p in prices))
+    yield family("trader_system_price_stale_seconds", "Past this age the instrument's price is stale: [watcher] "
+                 "price_stale_hours of its class", ["instrument"],
+                 (([n], stale[i.asset_class] * 3600) for n, i in registry.instruments.items()))
 
 
 def decision_metrics(decisions, funnel, untraced):

@@ -131,6 +131,22 @@ def test_an_etf_order_decided_on_friday_waits_for_monday_and_a_weekend_trades_no
     assert fridays[0][4] == m.closes["SPY"][monday]
 
 
+def test_a_coin_whose_closes_stop_trades_nothing_and_its_order_waits():
+    """A stale price (the exporter's TraderSystemPriceStale): the days after the coin's last stored close it holds, its
+    order decided before does not fill, and the other instruments trade on."""
+    m = market()
+    stop = pd.Timestamp(END) - pd.Timedelta(days=5)
+    cut = {n: s[s.index <= stop] if n == "ETH" else s for n, s in m.closes.items()}
+    m = sim.Market(cut, {n: m.final[n][m.final[n].index <= stop] if n == "ETH" else m.final[n] for n in m.final})
+    res = run(m, span(m, 200))
+    late = [r for r in res.positions if r[2] == "ETH" and pd.Timestamp(r[1]) > stop]
+    assert len(late) == 5
+    for r in late:
+        assert r[3] is None and r[12] == 0.0 and r[13] == "hold" and r[14] == "no price"
+    assert not [f for f in res.fills if f[2] == "ETH" and f[6] > m.final["ETH"].iloc[-1]]
+    assert all(r[3] is not None for r in res.positions if r[2] == "BTC" and pd.Timestamp(r[1]) > stop)
+
+
 def test_the_day_after_a_fill_holds_what_filled():
     m = market()
     res = run(m, span(m, 200))

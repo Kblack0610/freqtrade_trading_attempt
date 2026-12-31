@@ -408,3 +408,48 @@ def test_account_reads_of_the_paper_ledger_do_not_scan_it(conn):
         before = scans()
         paper.cash(conn, "a7", 1000)
         assert scans() == before + 1
+
+
+def test_system_metrics(conn):
+    from lab.core import db
+    from lab.core.config import load_config
+    from lab.money.watcher import BOOK_ROW
+    from web.exporter import TraderCollector
+
+    now = dt.datetime.now(dt.timezone.utc)
+    day = now.date() - dt.timedelta(days=1)
+    daily = ("INSERT INTO system_daily (book, day, equity, pnl, cost, funding, gross, idm, scale) VALUES "
+             "(%s, %s, %s, %s, 0, 0, 0, 1, 1)")
+    for book, first, newest in (("paper", 10_000.0, 10_200.0), ("replay", 10_000.0, 10_100.0)):
+        conn.execute(daily, (book, day - dt.timedelta(days=1), first, 0.0))
+        conn.execute(daily, (book, day, newest, newest - first))
+    conn.execute(daily, ("backtest", dt.date(2026, 4, 30), 15_000.0, 10.0))
+    conn.execute("INSERT INTO instrument_prices (instrument, day, close, final_at) VALUES ('BTC', %s, 1, %s), "
+                 "('BTC', %s, 1, %s), ('SPY', %s, 1, %s)",
+                 (day - dt.timedelta(days=1), now - dt.timedelta(days=2), day, now - dt.timedelta(hours=6),
+                  day, now - dt.timedelta(hours=10)))
+    conn.execute("INSERT INTO watch (bot, checked_at, seen_at, capital, equity, day_open) VALUES "
+                 "(%s, %s, %s, 10000, 10200, 10200)", (BOOK_ROW, now, now - dt.timedelta(hours=20)))
+    m = scrape(TraderCollector(db.connect))
+    cfg = load_config()["watcher"]
+    assert m['trader_system_equity{book="paper"}'] == 10_200 and m['trader_system_equity{book="backtest"}'] == 15_000
+    assert m["trader_system_drift_ratio"] == pytest.approx(100 / 10_000)
+    assert m["trader_system_drift_limit_ratio"] == cfg["book_drift"]
+    assert m["trader_system_capital"] == 10_000
+    assert m["trader_system_drawdown_limit_ratio"] == load_config()["book"]["hard_stop"]
+    assert 6 * 3600 - 60 < m['trader_system_price_age_seconds{instrument="BTC"}'] < 6 * 3600 + 60
+    assert 'trader_system_price_age_seconds{instrument="ETH"}' not in m   # never stored: no age
+    assert m['trader_system_price_stale_seconds{instrument="BTC"}'] == cfg["price_stale_hours"]["crypto"] * 3600
+    assert m['trader_system_price_stale_seconds{instrument="SPY"}'] == cfg["price_stale_hours"]["etf"] * 3600
+    assert m[f'trader_watch_unseen_limit_seconds{{bot="{BOOK_ROW}"}}'] == cfg["book_late_seconds"]
+
+
+def test_a_book_with_no_replay_day_reports_no_drift(conn):
+    from lab.core import db
+    from web.exporter import TraderCollector
+
+    conn.execute("INSERT INTO system_daily (book, day, equity, pnl, cost, funding, gross, idm, scale) VALUES "
+                 "('paper', '2027-01-02', 10000, 0, 0, 0, 0, 1, 1)")
+    m = scrape(TraderCollector(db.connect))
+    assert "trader_system_drift_ratio" not in m and m['trader_system_equity{book="paper"}'] == 10_000
+    assert m["trader_system_capital"] == 10_000  # the drawdown alert reads it before any replay

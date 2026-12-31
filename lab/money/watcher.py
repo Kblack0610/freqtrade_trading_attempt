@@ -25,6 +25,11 @@ The event-contract league's accounts (lab/events/paper.py) are watched the same 
 row each, read from paper_accounts: equity is the last pass's mark, and seen_at that pass's time,
 so a dead pass job ages its rows like a dead bot. A drilled account is stopped by its watch row, which the next pass
 obeys; no API is called.
+
+The systematic paper book (lab/system) is one more row, BOOK_ROW, read from its newest system_daily day: equity is that
+day's, capital its first day's opening equity, and seen_at when the day was written, so a late daily pass ages it
+past [watcher] book_late_seconds. It is paper by construction (lab/system has no order path), so it never counts in
+the bankroll, and its breach only alerts.
 """
 
 import argparse
@@ -67,6 +72,15 @@ ON CONFLICT (id) DO UPDATE SET
     peak = EXCLUDED.peak, day = EXCLUDED.day, day_open = EXCLUDED.day_open, blind = EXCLUDED.blind,
     breached_at = EXCLUDED.breached_at, reason = EXCLUDED.reason
 """
+# The paper book's newest day, when its pass wrote it, and its capital: the first day's equity before that day's pnl.
+# web/exporter.py reads the capital here too.
+# Not lab/system/store.py's PAPER by import: that pulls in the engine and scipy, 50 MB the watcher pod does not need
+# (test_watcher checks the name).
+BOOK = """
+SELECT equity, written_at, (SELECT equity - pnl FROM system_daily WHERE book = %(book)s ORDER BY day LIMIT 1) AS capital
+FROM system_daily WHERE book = %(book)s ORDER BY day DESC LIMIT 1
+"""
+BOOK_NAME, BOOK_ROW = "paper", "system"
 FAILED = """
 INSERT INTO watch (bot, checked_at, seen_at, error) VALUES (%(bot)s, %(now)s, %(now)s, %(error)s)
 ON CONFLICT (bot) DO UPDATE SET checked_at = EXCLUDED.checked_at, error = EXCLUDED.error
@@ -183,6 +197,12 @@ def tick(conn, bots: list[str], day_loss: float, fetch: Fetch, now: dt.datetime,
             row["stopped_at"] = row["stopped_at"] or now
         conn.execute(UPSERT, {"bot": name, **row, "seen_at": marked_at,
                               "state": "paused" if row["stopped_at"] else "running"})
+    book = conn.execute(BOOK, {"book": BOOK_NAME}).fetchone()
+    if book is not None:  # no paper day yet: the book has no row to step
+        equity, written_at, capital = book
+        row = step(prev.get(BOOK_ROW), {"dry_run": True, "state": "running", "capital": capital, "equity": equity},
+                   now, day_loss)
+        conn.execute(UPSERT, {"bot": BOOK_ROW, **row, "seen_at": written_at})
     for i, (bot, s) in enumerate(zip(bots, seen)):
         if isinstance(s, Exception):
             conn.execute(FAILED, {"bot": bot, "now": now, "error": f"{type(s).__name__}: {s}"[:300]})

@@ -22,7 +22,8 @@ TABLES = {
     "system_fills": "book, day, instrument, qty, price, cost, filled_at",
     "system_daily": "book, day, equity, pnl, cost, funding, gross, idm, scale, borrow",
 }
-BACKTEST = "backtest"
+# The books: the daily pass, the paper days replayed on the closes stored now (run.py), and the replay to the lockbox.
+PAPER, REPLAY, BACKTEST = "paper", "replay", "backtest"
 
 
 class LockboxError(Exception):

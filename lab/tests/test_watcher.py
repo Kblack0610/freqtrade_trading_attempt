@@ -304,3 +304,37 @@ def test_a_money_lane_account_unmarked_or_stale_fails_closed(conn, marked_at):
     money_account(conn, "m", None if marked_at is None else 1000.0, marked_at)
     watcher.tick(conn, [], LIMIT, Bots(), NOW, BANK)
     assert bank(conn)["blind"] == ["m"] and "fails closed" in guard.killed(conn)
+
+
+# The systematic book (lab/system)
+
+def book_day(conn, day: dt.date, equity: float, pnl: float, written_at: dt.datetime):
+    conn.execute("INSERT INTO system_daily (book, day, equity, pnl, cost, funding, gross, idm, scale, written_at) "
+                 "VALUES ('paper', %s, %s, %s, 0, 0, 0, 1, 1, %s)", (day, equity, pnl, written_at))
+
+
+def test_the_paper_book_is_watched_from_its_newest_day(conn):
+    from lab.system import store
+    assert watcher.BOOK_NAME == store.PAPER
+    tick(conn, Bots(), names=())
+    assert row(conn, watcher.BOOK_ROW) is None   # no paper day yet: no row
+    written = NOW - dt.timedelta(hours=6)
+    book_day(conn, NOW.date() - dt.timedelta(days=2), 10_050.0, 50.0, written - dt.timedelta(days=1))
+    book_day(conn, NOW.date() - dt.timedelta(days=1), 10_100.0, 50.0, written)
+    conn.execute("INSERT INTO system_daily (book, day, equity, pnl, cost, funding, gross, idm, scale) VALUES "
+                 "('replay', %s, 1, 0, 0, 0, 0, 1, 1)", (NOW.date(),))   # another book is not the paper's
+    tick(conn, Bots(), names=())
+    b = row(conn, watcher.BOOK_ROW)
+    assert (b["capital"], b["equity"], b["seen_at"], b["checked_at"]) == (10_000.0, 10_100.0, written, NOW)
+    assert (b["dry_run"], b["state"], b["breached_at"]) == (True, "running", None)
+    assert conn.execute("SELECT count(*) FROM bankroll WHERE accounts > 0").fetchone()[0] == 0   # paper: not money
+
+
+def test_a_paper_day_lost_past_the_limit_breaches_the_book(conn):
+    book_day(conn, NOW.date() - dt.timedelta(days=1), 10_000.0, 0.0, NOW - dt.timedelta(hours=12))
+    tick(conn, Bots(), names=())   # the UTC day opens on yesterday's mark
+    at = NOW + dt.timedelta(minutes=5)
+    book_day(conn, NOW.date(), 9_650.0, -350.0, at)   # the day's pass: 3.5% of capital down
+    tick(conn, Bots(), at, names=())
+    b = row(conn, watcher.BOOK_ROW)
+    assert b["day_open"] == 10_000.0 and b["breached_at"] == at and b["stopped_at"] is None
