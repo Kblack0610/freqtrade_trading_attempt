@@ -103,6 +103,21 @@ def test_signed_out_goes_to_login(site, path):
     assert r.status_code == 303 and r.headers["location"] == "/login"
 
 
+def test_a_bot_off_the_roster_leaves_the_counts(signed_in, conn):
+    """81 retired bots kept 106 open trades and a loss on the overview for 22 days (tr-682)."""
+    from web.queries import BOT_LIST, OPEN_BOT_TRADES
+    seed(conn)
+    conn.execute("INSERT INTO bots (name, exchange, strategy) VALUES ('okx-retired', 'okx', 'Old'), ('okx-new', 'okx', 'New')")
+    conn.execute("INSERT INTO bot_snapshots (bot, ts, dry_run, open_trades, profit_all_abs) VALUES "
+                 "('okx-retired', %s, true, 2, -500)", (NOW - dt.timedelta(days=22),))
+    conn.execute("INSERT INTO bot_trades (bot, trade_id, open_date, pair, is_open, raw) VALUES "
+                 "('okx-retired', 1, %s, 'BTC/USDT', true, '{}')", (NOW - dt.timedelta(days=22),))
+    on_roster = {"kraken-s001", "okx-new"}  # a bot with no snapshot yet is new, not retired
+    assert {r[0] for r in conn.execute(BOT_LIST).fetchall()} == on_roster
+    assert {r[0] for r in conn.execute(OPEN_BOT_TRADES).fetchall()} == on_roster
+    assert signed_in[1].get("/bots/okx-retired").status_code == 200  # its own page stays
+
+
 def test_a_signed_out_poll_redirects_the_page_not_the_table(site):
     r = site[1].get("/live/rows", headers={"HX-Request": "true"})
     assert r.status_code == 204 and r.headers["HX-Redirect"] == "/login"
