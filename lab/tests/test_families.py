@@ -65,13 +65,14 @@ def bias_data(tmp_path, monkeypatch):
     now = dt.datetime.now(dt.timezone.utc).replace(minute=0, second=0, microsecond=0)
     data = tmp_path / "data" / analyze.BIAS_EXCHANGE
     data.mkdir(parents=True)
-    # BTC plus two coins on other seeds. Each timeframe reaches back over its lookahead window and a 400-candle
-    # startup; each ends at its last closed candle.
+    # BTC plus two coins on other seeds. Each timeframe reaches back over its lookahead window and a 2100-candle
+    # startup, past the recursive check's longest (1999) that the forecast's shift is measured against; each ends at its
+    # last closed candle.
     for seed, coin in ((11, "BTC"), (12, "ETH"), (13, "SOL")):
         for tf, freq in (("5m", "5min"), ("15m", "15min"), ("1h", "h"), ("4h", "4h"), ("1d", "D")):
             step = pd.tseries.frequencies.to_offset(freq)
             end = pd.Timestamp(now).floor(freq) - step
-            start = (end - pd.Timedelta(days=analyze.lookahead_days(tf) + 30) - 400 * step).floor(freq)
+            start = (end - pd.Timedelta(days=analyze.lookahead_days(tf) + 30) - 2100 * step).floor(freq)
             synthetic_candles(start, end, freq, seed).to_feather(data / f"{coin}_USD-{tf}.feather")
     # The rest of the venue's whitelist on 1d only, at a coin's daily volatility (3.5%, about 0.67 a year): the
     # system holds a daily trend for months, and its cost filter drops a pair at 1.2% a day, so the three coins above
@@ -90,6 +91,30 @@ def test_the_nightly_lookahead_check_on_synthetic_prices(bias_data, strategy, fo
     res = bias_data.bias_one("lookahead", strategy, str(folder))
     assert res.get("error") is None, res
     assert res["has_bias"] is biased and res["detail"]["signals"] > 0, res
+
+
+def test_the_nightly_recursive_check_measures_the_forecast_in_points(bias_data):
+    """SystemD's warm-up holds its forecast within the buffer's 1 point of the longest history's; the control is the
+    same measurement at a 199-candle warm-up, which moves it further."""
+    res = bias_data.bias_one("recursive", "SystemD", str(SYSTEM))
+    assert res.get("error") is None, res
+    points, tol = res["detail"]["forecast_points"], res["detail"]["forecast_tolerance"]
+    assert tol == 1.0 and res["detail"]["startup_candle_count"] == 600
+    assert points["600"] <= tol and res["has_bias"] is False, res
+    assert points["199"] > tol, res
+
+
+def test_a_forecast_shift_is_the_worst_gap_in_points_over_the_window():
+    """A forecast that is the mean of its closes: from 2 candles back it is (c[t-2] + c[t-1] + c[t]) / 3, against the mean
+    of every close so far."""
+    from lab.crypto import analyze
+
+    candles = pd.DataFrame({"close": [0.0, 6.0, 0.0, 3.0, 9.0]})
+    mean = lambda df: df["close"].expanding().mean()
+    # 2 back: t=3 3.0 vs 2.25, t=4 4.0 vs 3.6. 3 back: t=3 2.25 vs 2.25, t=4 4.5 vs 3.6. 4 cannot fit before t=3.
+    assert analyze.forecast_shifts(mean, candles, [2, 3, 4], 2) == pytest.approx({2: 0.75, 3: 0.9})
+    gone = lambda df: df["close"].where(pd.Series(range(len(df))) >= 2)
+    assert analyze.forecast_shifts(gone, candles, [1], 1) == {1: np.inf}  # one candle back gives no forecast
 
 
 def test_a_slow_timeframe_gets_a_lookahead_window_of_enough_candles():

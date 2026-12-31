@@ -8,8 +8,11 @@
 kind = "system"
 prefix = "System"
 timeframe = "1d"
-# Over EWMAC 64:256's slow span and App D's 36-day volatility.
-startup_candle_count = 300
+# The shortest warm-up whose forecast cannot move a position past the 10% buffer (1 forecast point, the recursive check's
+# tolerance in lab/crypto/analyze.py). Measured once on 2026-12-30 on the 10 binance.us pairs' daily closes, each of
+# the last 365 days against the forecast from all history: the worst shift was 3.9 points at 300, 1.24 at 500, 0.75 at
+# 600 and 0.15 at 1000. 600 also stays under the ~720 candles Kraken's OHLCV serves, which 1000 would not.
+startup_candle_count = 600
 
 [exit]
 # Ch13, Ch15: the staunch trader has no stop and no profit target; the forecast alone closes a position. Freqtrade

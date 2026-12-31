@@ -90,7 +90,14 @@ LOOKAHEAD_DAYS = int(os.environ.get("LOOKAHEAD_DAYS", "120"))
 # A slow timeframe's window grows to this many candles: 120 daily candles hold too few entries for the check.
 LOOKAHEAD_CANDLES = int(os.environ.get("LOOKAHEAD_CANDLES", "900"))
 RECURSIVE_DAYS = int(os.environ.get("RECURSIVE_DAYS", "30"))
-RECURSIVE_TOL = float(os.environ.get("RECURSIVE_TOL", "0.001"))  # relative indicator change still called converged
+RECURSIVE_TOL = float(os.environ.get("RECURSIVE_TOL", "0.001"))  # relative change still called converged
+# A forecast's warm-up shift is in forecast points against the run with the longest history, never a percent: a percent
+# of a forecast near 0 is large and moves no position. The tolerance is Carver's average absolute forecast (10) times the
+# strategy's position-inertia buffer (10% without one), the buffer's width in points, so a warm-up inside it cannot move
+# a position past the buffer. The reference must read at least REFERENCE_SPANS times the warm-up to be converged itself.
+FORECAST_AVERAGE = 10.0
+FORECAST_BUFFER = 0.1
+REFERENCE_SPANS = 2
 REGIME_EXCHANGE = os.environ.get("REGIME_EXCHANGE", "coinbase")
 CHUNK_TIMEOUT = int(os.environ.get("CHUNK_TIMEOUT", "3600"))
 BUDGET_S = float(os.environ.get("ANALYZE_BUDGET_S", "0"))  # under the job's deadline by CHUNK_TIMEOUT and steps 4 to 6
@@ -486,11 +493,45 @@ def bias_one(kind: str, strategy: str, strategy_path: str | None) -> dict:
             return {"has_bias": None, "detail": detail, "error": f"only {a.total_signals} signals in {days} days"}
         return {"has_bias": bool(a.has_bias), "biased_indicators": ", ".join(a.false_indicators) or None, "detail": detail}
     scc = inst._strat_scc
-    at_own = {ind: d.get(scc) for ind, d in inst.dict_recursive.items()}
+    at_own = {ind: d.get(scc) for ind, d in inst.dict_recursive.items() if ind != "forecast"}
     biased = sorted(ind for ind, v in at_own.items() if v is not None and math.isfinite(v) and abs(v) > RECURSIVE_TOL)
     detail = {"startup_candle_count": scc, "tolerance": RECURSIVE_TOL,
               "diff": {ind: {str(k): v for k, v in d.items()} for ind, d in inst.dict_recursive.items()}}
+    pair = inst.pair_to_used
+    if "forecast" in inst.full_varHolder.indicators[pair]:
+        longest = max(inst.partial_varHolder_array, key=lambda p: (len(p.data[pair]), p.startup_candle))
+        candles = longest.data[pair].reset_index(drop=True)
+        tol = FORECAST_AVERAGE * float(getattr(objs[0]["class"], "buffer", FORECAST_BUFFER))
+        detail |= {"forecast_tolerance": tol, "reference_candles": len(candles)}
+        if len(candles) < REFERENCE_SPANS * scc + days:
+            return {"has_bias": None, "detail": detail, "error": f"no converged forecast to measure against: the longest"
+                    f" run reads {len(candles)} candles, under {REFERENCE_SPANS} x the warm-up of {scc} plus {days} days"}
+        try:
+            strat = StrategyResolver.load_strategy(dict(cfg))
+            shifts = forecast_shifts(lambda df: strat.advise_indicators(df, {"pair": pair})["forecast"], candles,
+                                     sorted({*inst._startup_candle, scc}), days)
+        except Exception as e:
+            return {"has_bias": None, "detail": detail, "error": f"{type(e).__name__}: {e}"[:800]}
+        detail["forecast_points"] = {str(k): v for k, v in shifts.items()}
+        if shifts[scc] > tol:
+            biased.append(f"forecast ({shifts[scc]:.2f} points at {scc}, over {tol:g})")
     return {"has_bias": bool(biased), "biased_indicators": ", ".join(biased) or None, "detail": detail}
+
+
+def forecast_shifts(forecast, candles: pd.DataFrame, warmups: list[int], days: int) -> dict[int, float]:
+    """For each warm-up W, the largest gap in forecast points, over the last `days` candles, between the forecast read
+    from only the W candles before it and the one read from all of `candles`; inf where W candles give no forecast. A
+    W the history cannot hold before the first of those candles is left out. `forecast` maps candles to a forecast."""
+    ref = forecast(candles).to_numpy(dtype=float)
+    n = len(candles)
+    out = {}
+    for w in warmups:
+        if n - days - w < 0:
+            continue
+        gaps = [float(forecast(candles.iloc[t - w:t + 1].reset_index(drop=True)).iloc[-1]) - ref[t]
+                for t in range(n - days, n)]
+        out[w] = float(max(abs(g) if math.isfinite(g) else math.inf for g in gaps))
+    return out
 
 
 TRADE_COLS = ["pair", "open_date", "close_date", "open_rate", "close_rate", "min_rate", "stake_amount", "profit_ratio",

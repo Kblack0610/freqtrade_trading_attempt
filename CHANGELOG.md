@@ -23,6 +23,7 @@ Notable changes to the trader strategy repo, newest first. The image is built on
 
 ### Fixed
 
+- Bias: the recursive check judges a `forecast` column in forecast points against the longest run, worst gap over `RECURSIVE_DAYS`, within 10 x the strategy's buffer (1 point), not as a percent, which flagged every forecast near 0. SystemD warms up 600 days, the shortest that holds it inside the buffer (worst 0.75 points on binance.us, against 3.9 at 300); every SystemD chunk and fold reruns once (tr-671).
 - Markets: the Kalshi demo drill rests its 1c bid on a market with an empty yes side, as most demo markets are, instead of only under a quoted ask above 1c; on a sparse demo book it found none in 2,000 markets and failed (ar-11744).
 - Markets: the Kalshi demo drill calls the shared demo host `demo-api.kalshi.co`; the trading host `external-api.demo.kalshi.co` rejects every GET from 2026-12-28 (HTTP 410 `read_endpoint_moved`), which failed the drill's market read (ar-11744).
 - Walk-forward: the detail replay's coverage rule (tr-646: one whitelist pair with whole 1m candles is enough) now changes `robustness.IMPLEMENTATION` (`tr-646 detail coverage`), so every stored fold reruns once instead of serving results the old rule made; the nightly reproduce flagged one (ar-10091). `test_robustness` now pins `analyze.detail_coverage` with the scenario code, and its message names the first incomplete pair, not the last.

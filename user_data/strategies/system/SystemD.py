@@ -23,7 +23,7 @@ class SystemD(ExitHold, IStrategy):
     INTERFACE_VERSION = 3
     timeframe = "1d"
     can_short = False
-    startup_candle_count = 300
+    startup_candle_count = 600
     minimal_roi = {"0": 100}
     stoploss = -0.99
     # The inertia buffer resizes an open position; lab/crypto/live.py still refuses position adjustment for money.
