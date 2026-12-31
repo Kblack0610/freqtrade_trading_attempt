@@ -9,7 +9,12 @@ listed then. A delisted (BREAK) pair gets its whole window at every backfill tim
 would for a live one (it skips a pair the exchange no longer lists); a live pair gets UNIVERSE_TIMEFRAMES from
 UNIVERSE_FROM, the months the reruns read (1m left out: a year of it is about 500 calls a pair). A series already on disk
 is fetched from its last candle on, and a run starts no series after UNIVERSE_BUDGET_S, so the hourly backfill fills
-the first time over several runs. USDT pairs only: the USD ones were suspended 2023-07-15 to 2025-02-18.
+the first time over several runs. A live pair's 1d series also covers its whole window: a few calls a pair, and the
+survivorship books need the years before UNIVERSE_FROM. USDT pairs only: the USD ones were suspended 2023-07-15 to
+2025-02-18.
+
+`store_closes` copies each pair's finished 1d closes into pair_closes, which lab/system/survivorship.py reads, so they
+outlive the lab volume. Only a pair whose days on disk differ from its stored ones is rewritten.
 """
 
 import datetime as dt
@@ -34,6 +39,8 @@ PAGE = 1000
 UNIVERSE_TIMEFRAMES = os.environ.get("UNIVERSE_TIMEFRAMES", "5m 15m 30m 1h 4h 1d").split()
 UNIVERSE_FROM = os.environ.get("UNIVERSE_FROM", "20250101")
 BUDGET_S = float(os.environ.get("UNIVERSE_BUDGET_S", "1500"))  # under the hourly backfill's period, with its own minutes
+WHOLE_TIMEFRAMES = {"1d"}  # fetched over a live pair's whole window too, not from UNIVERSE_FROM
+CLOSES_TIMEFRAME = "1d"
 
 
 def symbols() -> list[dict]:
@@ -120,11 +127,13 @@ def fetch(symbol: str, tf: str, start: dt.datetime, end: dt.datetime) -> pd.Data
 
 def series(status: str, first: dt.datetime, last: dt.datetime, timeframes: list[str]) -> list[tuple[str, dt.datetime]]:
     """The (timeframe, start) a pair's candles are fetched from: a delisted pair's whole window at `timeframes`, a live
-    pair's from UNIVERSE_FROM at UNIVERSE_TIMEFRAMES; each start no earlier than the backfill's floor for it."""
+    pair's from UNIVERSE_FROM at UNIVERSE_TIMEFRAMES (its whole window at WHOLE_TIMEFRAMES); each start no earlier than
+    the backfill's floor for it."""
     tfs, floor = (timeframes, None) if status == "BREAK" else (UNIVERSE_TIMEFRAMES, UNIVERSE_FROM)
     out = []
     for tf in tfs:
-        floors = [pd.Timestamp(f, tz="UTC").to_pydatetime() for f in (floor, backfill.PREPEND_FLOORS.get(tf)) if f]
+        lower = None if tf in WHOLE_TIMEFRAMES else floor
+        floors = [pd.Timestamp(f, tz="UTC").to_pydatetime() for f in (lower, backfill.PREPEND_FLOORS.get(tf)) if f]
         start = max([first, *floors])
         if start <= last:
             out.append((tf, start))
@@ -176,12 +185,54 @@ def backfill_universe(conn, found: dict[str, tuple[dt.datetime, dt.datetime]], t
     return ok
 
 
+def final_closes(path, today: dt.date) -> pd.Series:
+    """A 1d series file's closes by UTC day, days before `today` only (the day still trading is not final); empty
+    when the file is missing or unreadable."""
+    if not backfill.readable(path):
+        return pd.Series(dtype=float)
+    df = pd.read_feather(path, columns=["date", "close"])
+    days = pd.to_datetime(df["date"], utc=True).dt.date
+    s = pd.Series(df["close"].astype(float).to_numpy(), index=days)
+    s = s[~s.index.duplicated(keep="last")]
+    return s[s.index < today].sort_index()
+
+
+def store_closes(conn, today: dt.date | None = None) -> dict:
+    """Every pair_windows pair's finished 1d closes from the volume into pair_closes. A pair whose first day, last day
+    and row count on disk match its stored rows is skipped; any other has its rows rewritten. Counts of pairs written,
+    skipped and without a readable file."""
+    today = today or dt.datetime.now(dt.timezone.utc).date()
+    pairs = [r[0] for r in conn.execute("SELECT pair FROM pair_windows WHERE exchange = %s ORDER BY 1", (VENUE,))]
+    stored = {r[0]: tuple(r[1:]) for r in conn.execute(
+        "SELECT pair, min(day), max(day), count(*) FROM pair_closes WHERE exchange = %s GROUP BY pair", (VENUE,))}
+    out = {"written": 0, "same": 0, "missing": 0}
+    for pair in pairs:
+        s = final_closes(backfill.series_file(VENUE, pair, CLOSES_TIMEFRAME), today)
+        if s.empty:
+            out["missing"] += 1
+            continue
+        if stored.get(pair) == (s.index[0], s.index[-1], len(s)):
+            out["same"] += 1
+            continue
+        with conn.transaction():
+            conn.execute("DELETE FROM pair_closes WHERE exchange = %s AND pair = %s", (VENUE, pair))
+            with conn.cursor().copy("COPY pair_closes (exchange, pair, day, close) FROM STDIN") as cp:
+                for day, close in s.items():
+                    cp.write_row((VENUE, pair, day, close))
+        out["written"] += 1
+    print(f"listings: {VENUE}: daily closes of {out['written']} pairs written, {out['same']} unchanged, "
+          f"{out['missing']} with no 1d file", flush=True)
+    return out
+
+
 def main() -> int:
     from lab.core.db import connect
     with connect(autocommit=True) as conn:
         found, failed = refresh(conn)
         stop_at = time.monotonic() + BUDGET_S if BUDGET_S else None
-        return 0 if found and backfill_universe(conn, found, backfill.TIMEFRAMES, stop_at) and not failed else 1
+        ok = bool(found) and backfill_universe(conn, found, backfill.TIMEFRAMES, stop_at)
+        store_closes(conn)  # what the volume holds, even after a failed fetch
+        return 0 if ok and not failed else 1
 
 
 if __name__ == "__main__":

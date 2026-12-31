@@ -24,6 +24,9 @@ TABLES = {
 }
 # The books: the daily pass, the paper days replayed on the closes stored now (run.py), and the replay to the lockbox.
 PAPER, REPLAY, BACKTEST = "paper", "replay", "backtest"
+# lab/system/survivorship.py's two replays: every binanceus pair listed at the time, and only the pairs still listed
+SURVIVORSHIP, SURVIVORS = "survivorship", "survivors"
+LOCKBOXED = {BACKTEST, SURVIVORSHIP, SURVIVORS}  # books that read history up to the lockbox, never a day past it
 
 
 class LockboxError(Exception):
@@ -35,11 +38,11 @@ def lockbox_start() -> dt.date:
 
 
 def check_lockbox(book: str, days) -> None:
-    """The backtest book never holds a day from lockbox.start on: that look is held back for one final read."""
+    """A lockboxed book never holds a day from lockbox.start on: that look is held back for one final read."""
     start = lockbox_start()
     late = [d for d in days if d >= start]
-    if book == BACKTEST and late:
-        raise LockboxError(f"backtest rows from {min(late)} are past the lockbox date {start}")
+    if book in LOCKBOXED and late:
+        raise LockboxError(f"{book} rows from {min(late)} are past the lockbox date {start}")
 
 
 def _series(rows, value: int, index: int = 1) -> dict[str, pd.Series]:
@@ -59,11 +62,16 @@ def load_market(conn, registry: Registry, now: dt.datetime, until: dt.date | Non
     closes = _series([(r[0], r[1], r[2]) for r in rows], 2)
     final = _series([(r[0], r[1], r[3]) for r in rows], 2)
     okx = _series([(r[0], r[1], r[4]) for r in rows if r[4] is not None], 2)
-    kucoin = conn.execute("SELECT pair, (ts AT TIME ZONE 'UTC')::date AS d, sum(rate) FROM funding_rates "
-                          "WHERE exchange = 'kucoin' GROUP BY pair, d").fetchall()
-    by_symbol = {i.symbol: n for n, i in registry.instruments.items()}
-    alt = _series([(by_symbol[p], d, r) for p, d, r in kucoin if p in by_symbol], 2)
+    alt = kucoin_funding(conn, {i.symbol: n for n, i in registry.instruments.items()})
     return Market(closes, final, okx, alt)
+
+
+def kucoin_funding(conn, by_symbol: dict[str, str]) -> dict[str, pd.Series]:
+    """kucoin's funding settlements in funding_rates summed per UTC day, by instrument name; `by_symbol` maps a kucoin
+    swap symbol (BTC/USDT:USDT) to the name."""
+    kucoin = conn.execute("SELECT pair, (ts AT TIME ZONE 'UTC')::date AS d, sum(rate) FROM funding_rates "
+                          "WHERE exchange = 'kucoin' AND pair = ANY(%s) GROUP BY pair, d", (list(by_symbol),)).fetchall()
+    return _series([(by_symbol[p], d, r) for p, d, r in kucoin], 2)
 
 
 def load_state(conn, book: str, capital: float) -> tuple[State, dt.date | None]:
