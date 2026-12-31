@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}System{% endblock %}
+{% block body %}
+{% from "_head.html" import page_head %}
+{{ page_head("System") }}
+{% if not day %}
+<p>The paper book has no day yet. The <code>system</code> job's first pass (<code>python -m lab.system.run</code>, after <code>lab.system.prices</code>) starts it flat on the newest stored close.</p>
+{% else %}
+<section class="kb-tiles" aria-label="Headline numbers">
+<div class="kb-tile"><span class="tl">Equity</span><span class="tv {{ (day.equity - book.capital) | tone }}">{{ day.equity | num(0) }}</span><span class="ts1">USD, from {{ book.capital | num(0) }}</span></div>
+<div class="kb-tile"><span class="tl">Day P&amp;L</span><span class="tv {{ day.pnl | tone }}">{{ day.pnl | num(2) }}</span><span class="ts1">USD on {{ day.day }}</span></div>
+<div class="kb-tile"><span class="tl">Gross exposure</span><span class="tv">{{ day.gross | num(0) }}</span><span class="ts1">USD, cap {{ book.exposure_cap | pct(0) }} of capital</span></div>
+<div class="kb-tile"><span class="tl">Positions</span><span class="tv">{{ held }}</span><span class="ts1">of {{ positions | length }}, {{ trades }} to trade</span></div>
+</section>
+
+<h2 class="sec">Book on {{ day.day }}</h2>
+<p class="muted">Volatility target {{ book.vol_target | pct(0) }} a year, IDM {{ day.idm | num(2) }}, exposure scale {{ day.scale | num(2) }}. Costs {{ day.cost | num(2) }}, funding {{ day.funding | num(2) }}, borrow {{ day.borrow | num(2) }} USD, all already in the day's P&amp;L.</p>
+<div class="scroll"><table id="book">
+  <thead><tr><th>Instrument</th><th class="n">Price</th><th class="n">Forecast</th><th class="n">Target</th><th class="n">Held</th><th class="n">Trade</th><th>Action</th></tr></thead>
+  <tbody>
+  {% for p in positions %}
+  <tr{% if not p.held and not p.trade %} class="muted"{% endif %}>
+    <td><a href="/instruments/{{ p.instrument }}?day={{ day.day }}">{{ p.instrument }}</a><br><span class="muted">{{ p.group }}{% if p.reason %}, {{ p.reason }}{% endif %}</span></td>
+    <td class="n">{{ p.price | gv }}</td><td class="n {{ p.combined | tone }}">{{ p.combined | num(1) }}</td>
+    <td class="n">{{ p.target | gv }}</td><td class="n">{{ p.held | gv }}</td><td class="n">{{ p.trade | gv }}</td>
+    <td>{% if p.action == "hold" %}<span class="pill">Hold</span>{% else %}<span class="pill {{ 'ok' if p.action == 'buy' else 'warn' }}">{{ p.action | capitalize }}</span>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+<p class="muted">Each instrument links to its five steps for the day. A trade fills at the instrument's next close.</p>
+{% endif %}
+
+<h2 class="sec">Paper equity</h2>
+{{ paper_chart | safe }}
+<p class="muted">Return on {{ book.capital | num(0) }} USD of paper capital, from the book's first day{% if paper_first %} ({{ paper_first }}){% endif %}.</p>
+
+<h2 class="sec">Backtest equity, before the lockbox</h2>
+{{ backtest_chart | safe }}
+{% if backtest_last %}
+<p class="muted">The same engine over stored closes up to {{ backtest_last.day }}: equity {{ backtest_last.equity | num(0) }} USD. From {{ lockbox }}{% if paper_first %} to {{ paper_first }}{% endif %} is held back for one final look and is shown nowhere.</p>
+{% else %}
+<p class="muted">No backtest yet: <code>python -m lab.system.backtest</code> writes it. It stops before {{ lockbox }}, the lockbox date.</p>
+{% endif %}
+{% endblock %}

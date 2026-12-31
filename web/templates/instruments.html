@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Instruments{% endblock %}
+{% block body %}
+{% from "_head.html" import page_head %}
+{{ page_head("Instruments") }}
+<p class="muted">Every instrument of <code>lab/system/instruments.toml</code>. Each group has an equal share of the book, split equally between its members that pass the cost and size filters. The forecast and target are the paper book's{% if day %} on {{ day.day }}{% else %}, which has no day yet{% endif %}.</p>
+<div class="scroll"><table id="instruments">
+  <thead><tr><th>Instrument</th><th>Venue</th><th class="n">Cost a side</th><th class="n">Block</th><th>Short</th><th>Newest close</th><th class="n">Forecast</th><th class="n">Target</th></tr></thead>
+  <tbody>
+  {% for r in instruments %}{% set i = r.inst %}
+  <tr>
+    <td><a href="/instruments/{{ i.name }}">{{ i.name }}</a><br><span class="muted">{{ i.group }}, {{ i.asset_class | upper if i.asset_class == "etf" else i.asset_class }}</span></td>
+    <td>{{ i.venue }}<br><span class="muted">{{ i.symbol }}</span></td>
+    <td class="n">{{ i.cost_bps | num(1) }} bp</td><td class="n">{{ i.block | gv }}</td>
+    <td>{% if i.can_short %}yes{% if i.borrow %}<br><span class="muted">borrow {{ i.borrow | pct(1) }} a year</span>{% endif %}{% else %}no{% endif %}</td>
+    <td>{% if r.close %}{{ r.close.close | gv }}<br><span class="muted">{{ r.close.day }}</span>{% else %}<span class="muted">none stored</span>{% endif %}</td>
+    <td class="n {{ r.line.combined | tone if r.line }}">{{ r.line.combined | num(1) if r.line else "-" }}</td>
+    <td class="n">{% if r.line %}{{ r.line.target | gv }}{% if r.line.reason %}<br><span class="muted">{{ r.line.reason }}</span>{% endif %}{% else %}-{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endblock %}

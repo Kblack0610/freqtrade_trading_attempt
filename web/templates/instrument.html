@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}{{ instrument }}{% endblock %}
+{% block body %}
+{% from "_head.html" import page_head %}
+{{ page_head(instrument) }}
+<nav class="tabs" aria-label="Book">{% for b in books %}<a href="/instruments/{{ instrument }}?book={{ b }}"{% if b == book_name %} aria-current="page"{% endif %}>{{ "Paper" if b == "paper" else "Backtest" }}</a>{% endfor %}</nav>
+{% if not s %}
+<p>The {{ "paper book" if book_name == "paper" else "backtest" }} has no stored day for {{ instrument }}{% if book_name == "paper" %} yet: the <code>system</code> job's first pass writes one{% else %}: <code>python -m lab.system.backtest</code> writes it{% endif %}.</p>
+{% else %}{% set p, d, inst, bk = s.p, s.daily, s.inst, s.book %}
+<p class="muted">{{ inst.group }}, {{ inst.venue }} {{ inst.symbol }}. Day {{ d.day }} of the {{ "paper book" if book_name == "paper" else "backtest" }}. Every number below is the stored row; each step's result is the next step's input.</p>
+{% if s.prev or s.next %}<p>{% if s.prev %}<a href="/instruments/{{ instrument }}?book={{ book_name }}&day={{ s.prev }}">Day before</a>{% endif %}
+{% if s.next %}<a href="/instruments/{{ instrument }}?book={{ book_name }}&day={{ s.next }}">Day after</a>{% endif %}</p>{% endif %}
+{% if p.reason %}<p><span class="pill warn">{{ p.reason | capitalize }}</span></p>{% endif %}
+
+<h2 class="sec">1. Forecast</h2>
+{% if s.forecasts %}
+<div class="scroll"><table id="step-forecast">
+  <thead><tr><th>Rule</th><th class="n">Scalar</th><th class="n">Forecast</th><th class="n">Weight</th></tr></thead>
+  <tbody>
+  {% for f in s.forecasts %}
+  <tr{% if not f.weight %} class="muted"{% endif %}><td><a href="/rules#{{ f.rule }}">{{ f.rule }}</a><br><span class="muted">{{ f.function }}</span></td>
+    <td class="n">{{ f.scalar | gv }}</td><td class="n {{ f.forecast | tone }}">{{ f.forecast | num(2) }}</td><td class="n">{{ f.weight | num(3) }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}<p class="muted">No rule has a forecast yet: too few closes.</p>{% endif %}
+<dl class="kb-card" id="step-combine">
+  <dt>FDM</dt><dd>{{ p.fdm | num(3) }}</dd>
+  <dt>Combined forecast</dt><dd class="{{ p.combined | tone }}">{{ p.combined | num(2) }}</dd>
+  <dt>How</dt><dd class="muted">weight times forecast, summed over the rules with a value, times the FDM, capped at 20 either way</dd>
+</dl>
+
+<h2 class="sec">2. Size</h2>
+<dl class="kb-card" id="step-size">
+  <dt>Capital</dt><dd>{{ bk.capital | num(2) }} USD</dd>
+  <dt>Volatility target</dt><dd>{{ bk.vol_target | pct(1) }} a year</dd>
+  <dt>Instrument volatility</dt><dd>{{ p.vol | pct(1) }} a year, over {{ inst.days }} trading days</dd>
+  <dt>Cash at forecast 10</dt><dd>{{ p.cash_at_ten | num(2) }} USD</dd>
+  <dt>How</dt><dd class="muted">capital times the volatility target over the instrument's volatility</dd>
+</dl>
+
+<h2 class="sec">3. Portfolio</h2>
+<dl class="kb-card" id="step-portfolio">
+  <dt>Instrument weight</dt><dd>{{ p.weight | num(4) }}</dd>
+  <dt>IDM</dt><dd>{{ d.idm | num(3) }}</dd>
+  <dt>Position value</dt><dd>{{ p.target_value | num(2) }} USD</dd>
+  <dt>How</dt><dd class="muted">cash at 10 times combined over 10, the weight and the IDM; negative is short{% if not inst.can_short %}, and 0 here: {{ instrument }} is not held short{% endif %}</dd>
+</dl>
+
+<h2 class="sec">4. Buffer</h2>
+<dl class="kb-card" id="step-buffer">
+  <dt>Exposure scale</dt><dd>{{ d.scale | num(4) }}</dd>
+  <dt>Price</dt><dd>{{ p.price | gv }} USD</dd>
+  <dt>Block</dt><dd>{{ inst.block | gv }}</dd>
+  <dt>Target</dt><dd>{{ p.target | gv }} units</dd>
+  <dt>Held</dt><dd>{{ p.held | gv }} units</dd>
+  <dt>Buffer</dt><dd>{{ bk.buffer | pct(0) }} of the target</dd>
+  <dt>Trade</dt><dd>{{ p.trade | gv }} units, {{ p.action }}{% if p.reason == "inside buffer" %}: inside the buffer{% endif %}</dd>
+  <dt>How</dt><dd class="muted">the position value times the scale, over the price, rounded to whole blocks; traded only when the held position is more than the buffer away, or the side changes</dd>
+</dl>
+
+<h2 class="sec">5. Execute</h2>
+<dl class="kb-card" id="step-execute">
+  {% if s.fill %}
+  <dt>Filled</dt><dd>{{ s.fill.qty | gv }} units at {{ s.fill.price | gv }} USD</dd>
+  <dt>Cost</dt><dd>{{ s.fill.cost | num(4) }} USD, {{ inst.cost_bps | num(1) }} bp of the notional</dd>
+  <dt>At</dt><dd>{{ s.fill.filled_at | local("%Y-%m-%d %H:%M") }}, the next close after the decision</dd>
+  {% elif p.trade %}
+  <dt>Waiting</dt><dd>{{ p.trade | gv }} units fill at {{ instrument }}'s next close</dd>
+  {% else %}
+  <dt>No trade</dt><dd class="muted">nothing to fill</dd>
+  {% endif %}
+  <dt>How</dt><dd class="muted">a trade decided on a day fills at the instrument's next stored close, never the close it read, and pays {{ inst.cost_bps | num(1) }} bp a side</dd>
+</dl>
+{% endif %}
+{% endblock %}

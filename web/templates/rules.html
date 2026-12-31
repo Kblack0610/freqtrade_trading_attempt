@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Rules{% endblock %}
+{% block body %}
+{% from "_head.html" import page_head %}
+{{ page_head("Rules") }}
+<p class="muted">The rule set of <code>lab/system/rules.toml</code>, registered as trial <code>{{ variant }}</code>{% if trial %} on {{ trial.first_seen | local("%Y-%m-%d") }}{% else %} (not yet: the next replay registers it){% endif %}. A rule at weight 0 is calculated and shown but moves no position; changing a weight is a reviewed change and a new trial.</p>
+<div class="scroll"><table id="rules">
+  <thead><tr><th>Rule</th><th>Parameters</th><th class="n">Scalar</th><th class="n">Weight</th></tr></thead>
+  <tbody>
+  {% for r in rules %}
+  <tr id="{{ r.name }}"{% if not r.weight %} class="muted"{% endif %}><td>{{ r.name }}<br><span class="muted">{{ r.function }}</span></td>
+    <td>{{ r.params | tv }}</td><td class="n">{{ r.scalar | gv }}</td><td class="n">{{ r.weight | num(2) }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+
+<h2 class="sec">Forecast correlations</h2>
+<p class="muted">What the FDM reads for the weighted rules that have a value.</p>
+<div class="scroll"><table id="correlations">
+  <thead><tr><th>Rules</th><th class="n">Correlation</th></tr></thead>
+  <tbody>{% for pair, c in corr %}<tr><td>{{ pair | join(" and ") }}</td><td class="n">{{ c | num(2) }}</td></tr>{% endfor %}</tbody>
+</table></div>
+
+<h2 class="sec">Forecasts{% if day %} on {{ day.day }}{% endif %}</h2>
+{% if grid %}
+<div class="scroll"><table id="forecasts">
+  <thead><tr><th>Instrument</th>{% for r in rules %}<th class="n">{{ r.name }}</th>{% endfor %}<th class="n">FDM</th><th class="n">Combined</th></tr></thead>
+  <tbody>
+  {% for name, g in grid %}
+  <tr><td><a href="/instruments/{{ name }}?day={{ day.day }}">{{ name }}</a></td>
+    {% for r in rules %}{% set f = g.rules.get(r.name) %}<td class="n {{ f | tone }}">{{ f | num(1) }}</td>{% endfor %}
+    <td class="n">{{ g.fdm | num(2) }}</td><td class="n {{ g.combined | tone }}">{{ g.combined | num(1) }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}<p>The paper book has no day yet, so no forecast is stored.</p>{% endif %}
+{% endblock %}

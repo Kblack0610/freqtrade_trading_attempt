@@ -5,11 +5,16 @@ One question per tab. base.html loops over `groups(path)`; the shell markup is w
 
 # (group, [(title, path, extra prefixes the tab also owns)])
 TABS = (
+    ("System", (
+        ("System", "/", ()),
+        ("Instruments", "/instruments", ()),
+        ("Rules", "/rules", ()),
+    )),
     ("Now", (
         ("Today", "/today", ()),
         ("History", "/history", ()),
         ("Desk", "/desk", ()),
-        ("Overview", "/", ("/bots", "/trades")),
+        ("Overview", "/overview", ("/bots", "/trades")),
         ("Live", "/live", ()),
         ("Leagues", "/leagues", ()),
         ("Book", "/book", ()),
@@ -34,7 +39,7 @@ TABS = (
 
 def current(path: str, tab_path: str, extra: tuple = ()) -> bool:
     if tab_path == "/":
-        return path == "/" or any(path == p or path.startswith(p + "/") for p in extra)
+        return path == "/"
     return any(path == p or path.startswith(p + "/") for p in (tab_path, *extra))
 
 

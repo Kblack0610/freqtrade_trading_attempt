@@ -97,7 +97,7 @@ def test_healthz_needs_no_sign_in(site):
     assert site[1].get("/healthz").text == "ok"
 
 
-@pytest.mark.parametrize("path", ["/", "/live", "/live/rows", "/bots/x", "/strategies", "/strategies/x", "/confidence", "/book", "/guide", "/data", "/runs", "/runs/1", "/markets", "/links", "/markets/book", "/accounts", "/leagues", "/today", "/history", "/trades/paper/1"])
+@pytest.mark.parametrize("path", ["/", "/overview", "/instruments", "/instruments/BTC", "/rules", "/live", "/live/rows", "/bots/x", "/strategies", "/strategies/x", "/confidence", "/book", "/guide", "/data", "/runs", "/runs/1", "/markets", "/links", "/markets/book", "/accounts", "/leagues", "/today", "/history", "/trades/paper/1"])
 def test_signed_out_goes_to_login(site, path):
     r = site[1].get(path)
     assert r.status_code == 303 and r.headers["location"] == "/login"
@@ -212,7 +212,7 @@ def test_login_for_code_returns_the_forgejo_login():
 def test_every_page_renders_with_data(conn, signed_in):
     seed(conn)
     _, client = signed_in
-    pages = {"/": ["binanceus", "Best strategies", "/strategies/Strategy001?exchange=binanceus",
+    pages = {"/overview": ["binanceus", "Best strategies", "/strategies/Strategy001?exchange=binanceus",
                    "Crypto league", "of 1 bots reporting", "Research gates", "Money and guard", "Dry run"],
              "/bots/kraken-s001": ["Strategy001 on kraken", "<svg", "BTC/USD", "1.20%", "Dry run against backtest", "1.85%",
                                    "3 of 4 dry-run entries matched the backtest; the gap is -0.65%"],
@@ -233,7 +233,7 @@ def test_every_page_renders_with_data(conn, signed_in):
         assert r.status_code == 200, path
         for n in needles:
             assert n in r.text, (path, n)
-    assert "Not dry run" not in client.get("/").text
+    assert "Not dry run" not in client.get("/overview").text
     assert client.get("/bots/nobody").status_code == 404
     assert client.get("/runs/99").status_code == 404
     assert client.get("/strategies/Nope").status_code == 404
@@ -275,7 +275,7 @@ def test_a_biased_strategy_ranks_last_however_good_it_looks(conn, signed_in):
     seed(conn)
     text = signed_in[1].get("/strategies").text
     assert text.index("/strategies/Strategy001?") < text.index("/strategies/Planted?")
-    top = signed_in[1].get("/").text
+    top = signed_in[1].get("/overview").text
     assert "/strategies/Planted?" not in top
 
 
@@ -286,13 +286,13 @@ def test_recursive_bias_warns_but_does_not_sink_a_strategy(conn, signed_in):
     text = signed_in[1].get("/strategies").text
     assert text.index("/strategies/Strategy001?") < text.index("/strategies/Planted?")
     assert ">short warmup</span>" in text
-    assert "/strategies/Strategy001?" in signed_in[1].get("/").text
+    assert "/strategies/Strategy001?" in signed_in[1].get("/overview").text
 
 
 def test_overview_warns_when_a_bot_is_not_dry_run(conn, signed_in):
     seed(conn)
     conn.execute("INSERT INTO bot_snapshots (bot, ts, dry_run) VALUES ('kraken-s001', now(), false)")
-    assert "Not dry run: kraken-s001" in signed_in[1].get("/").text
+    assert "Not dry run: kraken-s001" in signed_in[1].get("/overview").text
 
 
 def test_pages_declare_no_icon_so_the_browser_skips_favicon_ico(signed_in):
@@ -314,7 +314,7 @@ def test_overview_keeps_each_lanes_profit_inside_its_lane(conn, signed_in):
     conn.execute("INSERT INTO bot_snapshots (bot, ts, profit_all_pct, profit_all_abs, balance_total, closed_trades) VALUES "
                  "('kraken-agg', now(), 4, 40, 1040, 2), ('coinbase-agg', now(), -1, -10, 990, 1)")
     _, client = signed_in
-    top = client.get("/").text
+    top = client.get("/overview").text
     assert "Total profit" not in top and "League profit" not in top
     crypto = top[top.index("Crypto league"):].split("</article>")[0]
     assert "55.00 USD" in crypto and "of 4 bots reporting" in crypto
@@ -332,7 +332,7 @@ def test_the_event_contract_league_is_not_a_cohort_and_scores_beside_the_crypto_
                      "settled_at, payout, profit) VALUES ('paper-longshot-aaaa1111', %s, 'no', 10, now(), now(), 10, 0.9, 0, "
                      "now() + make_interval(mins => %s), 1, %s)", (f"M{i}", i, profit))
     _, client = signed_in
-    top = client.get("/").text
+    top = client.get("/overview").text
     assert "35.00 USD" not in top  # no total across lanes
     page = client.get("/leagues").text
     crypto = page[page.index('<h2 class="sec" id="crypto">'):page.index('<h2 class="sec" id="event-contracts">')]
@@ -348,7 +348,7 @@ def test_the_event_contract_league_is_not_a_cohort_and_scores_beside_the_crypto_
 
 def test_overview_puts_a_kpi_row_before_the_lanes(conn, signed_in):
     seed(conn)
-    page = signed_in[1].get("/").text
+    page = signed_in[1].get("/overview").text
     head, tiles, lanes = page.index('class="kb-phead"'), page.index('class="kb-tiles"'), page.index('class="lanes"')
     assert head < tiles < lanes
     row = page[tiles:lanes]
@@ -357,8 +357,8 @@ def test_overview_puts_a_kpi_row_before_the_lanes(conn, signed_in):
 
 
 def test_pages_render_on_an_empty_database(conn, signed_in):
-    assert signed_in[1].get("/").text.count('<span class="pill">No data</span>') == 7  # every lane but the guard
-    for path in ("/", "/data", "/runs", "/strategies", "/walkforward", "/markets", "/links", "/markets/book", "/accounts", "/calls", "/leagues", "/today", "/history"):
+    assert signed_in[1].get("/overview").text.count('<span class="pill">No data</span>') == 7  # every lane but the guard
+    for path in ("/", "/overview", "/instruments", "/instruments/BTC", "/rules", "/data", "/runs", "/strategies", "/walkforward", "/markets", "/links", "/markets/book", "/accounts", "/calls", "/leagues", "/today", "/history"):
         assert signed_in[1].get(path).status_code == 200, path
 
 
@@ -445,7 +445,7 @@ def test_until_scored_both_pages_show_how_far_the_population_is(conn, signed_in)
 
 def test_guide_lists_every_page_in_reading_order(conn, signed_in):
     body = signed_in[1].get("/guide").text
-    order = [body.index(f'<li><a href="{p}">') for p in ("/", "/data", "/strategies", "/walkforward",
+    order = [body.index(f'<li><a href="{p}">') for p in ("/overview", "/data", "/strategies", "/walkforward",
                                                           "/confidence", "/book", "/markets", "/accounts", "/runs")]
     assert order == sorted(order) and "needs 20 strategies with at least 30" in body and "trial register" in body
 
@@ -682,15 +682,15 @@ def test_desk_shows_lot_size_and_weather_bets_and_links_best_of_day_to_history(c
 
 def test_nav_groups_render_in_order(signed_in):
     _, client = signed_in
-    html = client.get("/").text
+    html = client.get("/overview").text
     heads = re.findall(r'<div class="kb-group">(\w+)</div>', html)
-    assert heads == ["Now", "Evidence", "Pipeline"]
+    assert heads == ["System", "Now", "Evidence", "Pipeline"]
     assert 'class="kb-nav"' in html and '<kb-shell>' in html and "/static/kit/kb-shell.js" in html
     assert "/static/kit/ui.css" in html and "/static/kit/kb-ui.js" in html
     assert html.index("/static/kit/components.css") < html.index("/static/style.css")
 
 
-@pytest.mark.parametrize("path,tab", [("/", "Overview"), ("/bots/kraken-s001", "Overview"), ("/strategies/Strategy001", "Strategies"),
+@pytest.mark.parametrize("path,tab", [("/", "System"), ("/instruments/BTC", "Instruments"), ("/overview", "Overview"), ("/bots/kraken-s001", "Overview"), ("/strategies/Strategy001", "Strategies"),
                                       ("/runs/1", "Runs"), ("/links", "Markets"), ("/walkforward", "Walk-forward")])
 def test_nav_marks_the_current_tab(path, tab):
     from web import nav
@@ -989,8 +989,8 @@ def test_an_unknown_trade_is_404_not_an_empty_page(conn, signed_in, path):
     assert signed_in[1].get(path).status_code == 404
 
 
-@pytest.mark.parametrize("path,back", [("/bots/nobody", '<a href="/">Back to Overview</a>'),
-                                       ("/trades/paper/999", '<a href="/">Back to Overview</a>'),
+@pytest.mark.parametrize("path,back", [("/bots/nobody", '<a href="/overview">Back to Overview</a>'),
+                                       ("/trades/paper/999", '<a href="/overview">Back to Overview</a>'),
                                        ("/strategies/Nope", '<a href="/strategies">Back to Strategies</a>'),
                                        ("/runs/99", '<a href="/runs">Back to Runs</a>')])
 def test_a_missing_record_is_a_site_page_with_a_way_back(conn, signed_in, path, back):

@@ -40,7 +40,8 @@ from lab.crypto import diversity, universe, variations
 from lab import metrics
 from lab.money import leagues as league_rows
 from lab.events import paper as paper_lab, paper_venues, sweep_ages as market_sweep_ages
-from web import auth, charts, exporter, glossary, history, lanes, nav
+from lab.system import store as system_store
+from web import auth, charts, exporter, glossary, history, lanes, nav, system
 from web import venues as venue_roster
 from web.queries import BOT_LIST, BOT_DETAIL, OPEN_BOT_TRADES, FUTURES_COVERAGE, ANALYSIS_RUNS
 
@@ -323,7 +324,7 @@ def _refused(request: Request, exc: StarletteHTTPException):
     if not user or request.headers.get("HX-Request"):
         return PlainTextResponse(str(exc.detail), status_code=exc.status_code, headers=exc.headers)
     back = next((t for g in nav.groups(request.url.path) for t in g["tabs"] if t["current"]),
-                {"title": "Overview", "path": "/"})
+                {"title": "System", "path": "/"})
     ctx = {"user": user, "detail": exc.detail, "back": back, "status": exc.status_code,
            "title": "Not found" if exc.status_code == 404 else "Not available"}
     return templates.TemplateResponse(request, "missing.html", ctx, status_code=exc.status_code, headers=exc.headers)
@@ -414,6 +415,40 @@ def logout():
 
 
 @app.get("/", response_class=HTMLResponse)
+def system_page(request: Request):
+    """The paper book: its newest day, every instrument's line and the equity lines (web/system.py)."""
+    user_of(request)
+    v = system.book_view(rows)
+    return page(request, "system.html", **v, paper_chart=charts.line(v["paper"], label="Paper equity", fmt="%Y-%m-%d"),
+                backtest_chart=charts.line(v["backtest"], label="Backtest equity", fmt="%Y-%m-%d"))
+
+
+@app.get("/instruments", response_class=HTMLResponse)
+def instruments_page(request: Request):
+    user_of(request)
+    return page(request, "instruments.html", **system.instruments_view(rows))
+
+
+@app.get("/instruments/{name}", response_class=HTMLResponse)
+def instrument_page(request: Request, name: str, book: str = system_store.PAPER, day: str = ""):
+    """One instrument's five-step calculation on one stored day of a book."""
+    user_of(request)
+    registry = system.load_registry()
+    if name not in registry.instruments:
+        raise HTTPException(404, f"No instrument named {name}")
+    if book not in system.BOOKS:
+        raise HTTPException(404, f"book is one of {', '.join(system.BOOKS)}")
+    found = system.steps(rows, name, book, parse_day(day, "day") if day else None, registry)
+    return page(request, "instrument.html", instrument=name, books=system.BOOKS, book_name=book, s=found)
+
+
+@app.get("/rules", response_class=HTMLResponse)
+def rules_page(request: Request):
+    user_of(request)
+    return page(request, "rules.html", **system.rules_view(rows))
+
+
+@app.get("/overview", response_class=HTMLResponse)
 def overview(request: Request):
     user_of(request)
     bots = rows(BOT_LIST)
