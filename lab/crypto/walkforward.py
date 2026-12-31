@@ -374,8 +374,9 @@ def best_so_far(userdir: Path, strategy: str, params_file: Path) -> tuple[int, b
 
 
 def candidates(conn, has) -> list[dict]:
-    """The pre-registered strategies, then league strategies, then each venue's best 365-day expectancy low end, one venue after another; loadable, lookahead-clean and, past the
-    pre-registered ones, has(file). A pre-registered strategy with no file still runs, so its folds fail loudly."""
+    """The pre-registered strategies, then league strategies, then each venue's best 365-day expectancy low end, one venue after another; loadable, not biased and, past the
+    pre-registered ones, has(file) and judged clean by the lookahead check: a missing or errored verdict keeps it out (DevilStra crashed the
+    check and was tuned as a candidate, tr-675). A pre-registered strategy with no file still runs, so its folds fail loudly."""
     fixed = conn.execute("""
         SELECT s.name, s.file, s.file_hash, s.timeframe FROM strategies s
         WHERE s.name = ANY(%s) AND s.load_error IS NULL
@@ -395,7 +396,7 @@ def candidates(conn, has) -> list[dict]:
         LEFT JOIN bots b ON b.strategy = s.name AND b.last_seen >= now() - interval '1 day'
         LEFT JOIN best w ON w.strategy = s.name
         WHERE s.load_error IS NULL AND (b.name IS NOT NULL OR w.strategy IS NOT NULL)
-          AND NOT EXISTS (SELECT 1 FROM bias_checks c WHERE c.strategy = s.name AND c.kind = 'lookahead' AND c.has_bias)
+          AND EXISTS (SELECT 1 FROM bias_checks c WHERE c.strategy = s.name AND c.kind = 'lookahead' AND NOT c.has_bias)
         GROUP BY 1, 2, 3, 4 ORDER BY 5, 6 NULLS LAST, 7 DESC NULLS LAST, 1""",
         (EXCHANGES,)).fetchall()
     pre = {x[0] for x in fixed}

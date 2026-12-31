@@ -12,8 +12,6 @@ short = "Shorts on futures; research only, outside user_data/strategies."
 
 [strategies]
 # user_data/strategies/lookahead_bias/
-DevilStra = { family = "biased-control", inputs = ["ohlcv"] }
-GodStraNew = { family = "biased-control", inputs = ["ohlcv"] }
 wtc = { family = "biased-control", inputs = ["ohlcv"] }
 
 # lab/futures/research/

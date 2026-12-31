@@ -126,7 +126,7 @@ def test_settings_track_algorithm_and_configuration():
     assert original == robustness.settings({**CFG, "replay_after": ["bias"]}), "only the scenario settings count"
 
 
-SCENARIO_CODE = "3290a926fd13c1fbe5ca305cb1d3b29bafc6b927e8b78fac6e140363d8ab34ac"
+SCENARIO_CODE = "019c32a9cd807d7da460d4ec36384b5315158bbd9b1c63f5aeb4b105e29294d7"
 
 
 def test_the_implementation_version_pins_the_scenario_code():

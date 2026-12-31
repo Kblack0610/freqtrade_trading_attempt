@@ -281,7 +281,7 @@ def candle_digests(exchange: str, timeframe: str, by: str, today: dt.date | None
 
 def detail_coverage(exchange: str, timeframe: str, start: dt.date, end: dt.date) -> str | None:
     """Require intrabar candles over the window for at least one whitelist pair. A pair with gaps (or no file) does not
-    fail the replay: the first sorted pair alone decided 348 of 463 SystemD/DevilStra folds (tr-630), and an
+    fail the replay: the first sorted pair alone decided 348 of 463 folds (tr-630), and an
     illiquid pair's 1m history is never whole. Only a window no pair covers cannot replay."""
     from freqtrade.exchange import timeframe_to_seconds
     from freqtrade.misc import pair_to_filename

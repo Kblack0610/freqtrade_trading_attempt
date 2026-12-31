@@ -562,7 +562,7 @@ def test_every_strategy_class_has_a_family():
 
     toml = families()
     on_disk = strategy_classes(app_mod.HERE.parent / "user_data" / "strategies")
-    assert {"SystemD", "DevilStra", "wtc"} <= on_disk and "StrategyHelper" not in on_disk
+    assert {"SystemD", "wtc"} <= on_disk and "StrategyHelper" not in on_disk
     research = strategy_classes(app_mod.HERE.parent / "lab/futures/research")
     assert set(toml["strategies"]) == on_disk | set(research), "add the class to lab/crypto/families.toml, or drop a stale line"
     assert {t["family"] for t in toml["strategies"].values()} <= set(toml["families"])

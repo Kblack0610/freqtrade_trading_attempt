@@ -45,7 +45,6 @@ The repo README is the reference for layout, the analysis and the site. These pa
 
 - [Avenues register](avenues.md): considered research and trading paths, verdicts, evidence and revisit triggers.
 - [Other engines](engines.md): vectorbt as a backtest pre-screen and barter-rs as a live executor, measured and rejected, with what would change that.
-- [Retune reviews](retune-reviews.md): one verdict per reviewed monthly retune fit, before anyone saves its params.
 - [systematic-trading.md](systematic-trading.md): every rule of Carver's *Systematic Trading* (chapters 1 to 15, Epilogue, Glossary, appendices A to D) with our status, file:line and the phase that closes it.
 - [carver-afts.md](carver-afts.md): the 30 strategies and four tactics of Carver's *Advanced Futures Trading Strategies*, each mapped to spot crypto, our version, when we can use it and its avenue.
 

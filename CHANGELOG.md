@@ -21,6 +21,7 @@ Notable changes to the trader strategy repo, newest first. The image is built on
 
 ### Removed
 
+- Strategies: the bias controls DevilStra and GodStraNew, with `lab/god_genes.py`; `wtc` stays the one control. DevilStra crashed the lookahead check, so walk-forward tuned it as a real candidate; a strategy that is not pre-registered now needs a clean lookahead verdict. Migration `090` deletes their folds and drops the `calibration_scratch` schema the deleted calibration job left (tr-675).
 - One promotion path (tr-606): suggest, cohorts, shadow, tiers, loop, horizon, scorecard, variants, markouts, calibration and flow_matrix are gone, with the /suggestions, /cohorts, /coverage and /race pages, the overlays, the `calibration` job and the research-sync runner. `lab/crypto/bot.py` takes in the league runner (job name `league` kept), the trial counts collapse to `risk.trial_count`, and confidence gates the system alone. No table is dropped yet.
 
 ### Fixed

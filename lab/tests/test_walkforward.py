@@ -83,7 +83,9 @@ def wlab(conn, monkeypatch):
     for name, lo in (("Promising", 0.02), ("Watched", 0.01), ("Leaky", 5.0), ("Broken", 5.0)):
         conn.execute("INSERT INTO strategy_windows (strategy, exchange, win, days, trades, expectancy_lo) "
                      "VALUES (%s, 'binanceus', '365d', 365, 100, %s)", (name, lo))
-    conn.execute("INSERT INTO bias_checks (strategy, kind, file_hash, has_bias) VALUES ('Leaky', 'lookahead', 'Leaky-1', true)")
+    for name in ("Live", "Promising", "Watched", "Leaky", "Broken", "Idle"):
+        conn.execute("INSERT INTO bias_checks (strategy, kind, file_hash, has_bias) VALUES (%s, 'lookahead', %s, %s)",
+                     (name, f"{name}-1", name == "Leaky"))
     return conn
 
 
@@ -222,10 +224,18 @@ def test_candidates_are_the_league_then_promote_then_watch_and_skip_biased_or_br
     assert [c["name"] for c in wf.candidates(wlab, FakeRunner().has)] == ["Live", "Promising", "Watched"]
 
 
+def test_a_strategy_the_lookahead_check_could_not_judge_is_not_a_candidate(wlab):
+    """DevilStra crashed the check, so it was never marked biased and walk-forward tuned it as a real one (tr-675)."""
+    wlab.execute("UPDATE bias_checks SET has_bias = NULL, error = 'ValueError' WHERE strategy = 'Promising'")
+    wlab.execute("DELETE FROM bias_checks WHERE strategy = 'Watched'")
+    assert [c["name"] for c in wf.candidates(wlab, FakeRunner().has)] == ["Live"]
+
+
 def test_then_each_venues_best_year_in_turn_up_to_the_limit(wlab, monkeypatch):
     monkeypatch.setattr(wf, "EXCHANGES", ["binanceus", "okx"])
     for name in ("Okx1", "Okx2", "Bus1", "Coin1"):
         wlab.execute("INSERT INTO strategies (name, file, file_hash, timeframe) VALUES (%s, 'f.py', 'h', '5m')", (name,))
+        wlab.execute("INSERT INTO bias_checks (strategy, kind, file_hash, has_bias) VALUES (%s, 'lookahead', 'h', false)", (name,))
     for name, ex, lo in (("Okx1", "okx", 0.003), ("Okx2", "okx", 0.002), ("Bus1", "binanceus", 0.001),
                          ("Leaky", "okx", 0.009), ("Coin1", "coinbase", 0.05), ("Live", "binanceus", 0.004)):
         wlab.execute("INSERT INTO strategy_windows (strategy, exchange, win, days, trades, expectancy_lo) "

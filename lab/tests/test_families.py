@@ -174,6 +174,6 @@ def test_the_system_takes_its_multipliers_from_the_book_and_its_config_from_its_
     cfg = tomllib.loads((SYSTEM / "family.toml").read_text())
     assert generate.multipliers(cfg) == (1.10, 1.33)  # Table 19 FDM; App D IDM on 0.7 x the measured price correlation
     assert bot.strategy_configs(analyze.USER_DATA, "SystemD") == [SYSTEM / "config.json"]
-    assert bot.strategy_configs(analyze.USER_DATA, "DevilStra") == []
+    assert bot.strategy_configs(analyze.USER_DATA, "wtc") == []
     assert analyze.config_files(analyze.BIAS_EXCHANGE, "SystemD")[-1] == SYSTEM / "config.json"
     assert '"max_open_trades": 10' in (SYSTEM / "SystemD.py").read_text()  # embedded, so a config change reruns it
