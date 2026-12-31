@@ -114,8 +114,8 @@ def overlay(pairs: list[str]) -> dict:
 
 
 def summarize(res: dict, ended: set[str]) -> dict:
-    """A rerun's trades in close order, each also dated with its pair (lab/crypto/survivorship_bands.py splits them by
-    the pair's liquidity). Every force exit counts, as walkforward.stats counts it; one on a pair in `ended`, whose
+    """A rerun's trades in close order, each also dated with its pair (the study in docs/survivorship-bands.md split
+    them by the pair's liquidity). Every force exit counts, as walkforward.stats counts it; one on a pair in `ended`, whose
     candles stop inside the month, is the delisting, counted in delisting_exits."""
     t = res["trades"]
     if len(t) and "close_date" in t:

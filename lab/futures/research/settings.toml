@@ -26,8 +26,3 @@ stoploss = -0.3
 lookbacks = [20, 40, 80, 160]
 enter_at = 0.5  # share of lookbacks to enter
 exit_at = 0.0   # share at or under which it leaves
-
-[trend_mix]
-# carry.py: AFTS 9's EWMAC speeds 8, 16, 32, 64 with a diversification multiplier of 1.13 (approximate).
-fasts = [8, 16, 32, 64]
-fdm = 1.13

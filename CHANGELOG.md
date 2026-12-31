@@ -21,6 +21,7 @@ Notable changes to the trader strategy repo, newest first. The image is built on
 
 ### Removed
 
+- The five finished by-hand studies (tr-676): `lab/events/research/news_latency.py`, `kalshi_calibration.py` and `obs_lag.py`, `lab/futures/research/carry.py` and `lab/crypto/survivorship_bands.py`, with their tests, `[research.kalshi_calibration]` in `lab/events/markets.toml` and `[trend_mix]` in `lab/futures/research/settings.toml`. Their results stay in docs (news-latency.md, carry.md, survivorship-bands.md, markets.md, avenues.md), each naming `b37ef82` as the last commit holding its script.
 - Strategies: the bias controls DevilStra and GodStraNew, with `lab/god_genes.py`; `wtc` stays the one control. DevilStra crashed the lookahead check, so walk-forward tuned it as a real candidate; a strategy that is not pre-registered now needs a clean lookahead verdict. Migration `090` deletes their folds and drops the `calibration_scratch` schema the deleted calibration job left (tr-675).
 - One promotion path (tr-606): suggest, cohorts, shadow, tiers, loop, horizon, scorecard, variants, markouts, calibration and flow_matrix are gone, with the /suggestions, /cohorts, /coverage and /race pages, the overlays, the `calibration` job and the research-sync runner. `lab/crypto/bot.py` takes in the league runner (job name `league` kept), the trial counts collapse to `risk.trial_count`, and confidence gates the system alone. No table is dropped yet.
 

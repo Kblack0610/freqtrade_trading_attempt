@@ -1,6 +1,6 @@
 # Carry from recorded funding
 
-Research only, from `lab/futures/research/carry.py`, first run on 2026-11-17. It measures Carver's carry strategies (AFTS 10, 11, 15, 16 and 20, [carver-afts.md](carver-afts.md)) on the funding we record, and asks two things: what long spot plus a short perpetual would have earned, and whether funding tells a long-only spot account anything. Nothing here trades. Each rule is a row in the trial register (migration 059).
+Research only, from `lab/futures/research/carry.py`, first run on 2026-11-17. The script left the repo once the study was done (tr-676); `b37ef82` is the last commit holding it, with its test `lab/tests/test_carry.py` and its `[trend_mix]` table in `lab/futures/research/settings.toml`. It measures Carver's carry strategies (AFTS 10, 11, 15, 16 and 20, [carver-afts.md](carver-afts.md)) on the funding we record, and asks two things: what long spot plus a short perpetual would have earned, and whether funding tells a long-only spot account anything. Nothing here trades. Each rule is a row in the trial register (migration 059).
 
 ## Result
 
@@ -93,4 +93,4 @@ The test, when it runs, is the funding one with the signal swapped: open interes
 
 ## Run it
 
-`python lab/futures/research/carry.py <userdir>` inside the image, with `DATABASE_URL` set for the funding (read-only is enough). It downloads kucoin daily candles into the userdir once, about a minute.
+Restore the script, its test and `[trend_mix]` from `b37ef82`, then `python lab/futures/research/carry.py <userdir>` inside the image, with `DATABASE_URL` set for the funding (read-only is enough). It downloads kucoin daily candles into the userdir once, about a minute.

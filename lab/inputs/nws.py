@@ -18,8 +18,8 @@ the highest and lowest whole degree F, and whether a measured 0.01 inch or more 
 grows and its low only falls, so an observed value settles part of a daily market before the day ends (the `observed`
 family).
 
-Observations are read every 5 minutes, apart from the hourly forecast and CLI: lab/events/research/obs_lag.py measures
-how soon Kalshi reprices a market after the report that decides it. The IEM ASOS archive backfills the same shape, one reading per observation, so a backtest window exists for
+Observations are read every 5 minutes, apart from the hourly forecast and CLI: docs/markets.md (`observed`) gives how soon
+Kalshi reprices a market after the report that decides it. The IEM ASOS archive backfills the same shape, one reading per observation, so a backtest window exists for
 every month it holds.
 
 nws_cli: the climate report of a finished day, parsed by IEM, from `python -m lab.inputs.nws` once a day is `FINAL_H` old.

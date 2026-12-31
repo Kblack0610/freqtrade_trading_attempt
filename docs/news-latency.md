@@ -22,7 +22,7 @@ What this does not say: that news never moves price (a large, scheduled or excha
 
 ## Method and re-run
 
-`lab/events/research/news_latency.py` (tests: `lab/tests/test_news_latency.py`). Inputs: feed-ingest's `feed_items` through the read-only `feed_reader` role (`FEED_DATABASE_URL`, Secret `freqtrade/trader-feeds`), items whose text names a coin (word match, `COINS` in the script), the item's own `ts`, and Binance.US 1m klines of the coin's USDT pair. Per coin, an item under 30 minutes after the last kept item is dropped. Constants: 120 candles for sigma, 60 for the horizon, Z of 3, placebo 7 days back. An item or placebo with a missing candle is dropped from both.
+The script left the repo once the study was done (tr-676); `b37ef82` is the last commit holding it, `lab/events/research/news_latency.py` (tests: `lab/tests/test_news_latency.py`). Restore both from there to rerun. Inputs: feed-ingest's `feed_items` through the read-only `feed_reader` role (`FEED_DATABASE_URL`, Secret `freqtrade/trader-feeds`), items whose text names a coin (word match, `COINS` in the script), the item's own `ts`, and Binance.US 1m klines of the coin's USDT pair. Per coin, an item under 30 minutes after the last kept item is dropped. Constants: 120 candles for sigma, 60 for the horizon, Z of 3, placebo 7 days back. An item or placebo with a missing candle is dropped from both.
 
 ```
 python -m lab.events.research.news_latency --since 2026-11-15 --until 2026-12-09 --json out.json

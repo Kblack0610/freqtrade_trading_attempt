@@ -477,12 +477,3 @@ drill_price = 0.01
 drill_mana = 1
 min_prob = 0.10
 expires_s = 600
-
-[research.kalshi_calibration]
-# lab/events/research/kalshi_calibration.py, run by hand from a workstation: its own IP, so it takes no turns from
-# [venues.kalshi] budget_rps (that budget lives in the cluster's database). Kalshi documents 20 reads a second for the
-# Basic tier (read 2026-11-11, https://docs.kalshi.com/getting_started/rate_limits), but the batch candle call drew
-# 429s at 8 a second, so 5.
-page_gap_s = 0.2
-retries = 7
-timeout_s = 30
