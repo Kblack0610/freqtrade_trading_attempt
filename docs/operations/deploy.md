@@ -20,7 +20,7 @@ Before promotion, confirm the image checks passed and the intended digest matche
 
 For an image rollback, use a reviewed home-config PR restoring the previously verified `trader` digest in `apps/freqtrade/kustomization.yaml`, then verify Flux and workload health again. A later master build can supersede that digest through the automatic bump, so coordinate subsequent merges with recovery. This is an operator action; this documentation change performs no rollback.
 
-An image rollback does not undo SQL migrations, restore Postgres or reset per-bot sqlite state. Review migration compatibility before selecting an older image. The shared Postgres backup path and bot-state recovery requirements are described in [the database](../../README.md#the-database) and [live backups and recovery](../live.md). Use home-config's storage and backup runbooks for the actual target.
+An image rollback does not undo SQL migrations, restore Postgres or reset per-bot sqlite state. Review migration compatibility before selecting an older image. The `trader-postgres` backup (`trader-postgres-backup`, a daily `pg_dump` to the NAS) and bot-state recovery requirements are described in [the database](../../README.md#the-database) and [live backups and recovery](../live.md). Use home-config's storage and backup runbooks for the actual target.
 
 ## Troubleshooting
 

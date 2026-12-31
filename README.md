@@ -4,7 +4,7 @@ Strategy code and tooling for a Freqtrade paper-trading league: a set of bots, e
 
 The league runs on home-k3s. Its deploy (roster, StatefulSet, CronJobs, secrets) lives in home-config at `apps/freqtrade/`. Every pod runs one image, `git.kblab.me/kblack0610/trader`: the `freqtradeorg/freqtrade:2026.10` release, pinned by digest in the `Dockerfile`, plus psycopg plus this repo at `/repo`. Forgejo Actions builds it on each push to master (tags `sha-<7>` and `latest`), and home-config pins its name and digest, so a change here goes live only when home-config bumps the digest.
 
-Results go to the `trader` database in the cluster's shared Postgres, which the nightly `pg_dumpall` backs up. The site in `web/` shows them, behind a Forgejo sign-in; home-config deploys it.
+Results go to the `trader` database on its own Postgres, home-config's StatefulSet `trader-postgres` (namespace `freqtrade`), which the `trader-postgres-backup` CronJob dumps to the NAS daily at 03:20 UTC. The site in `web/` shows them, behind a Forgejo sign-in; home-config deploys it.
 
 ## Documentation
 
@@ -387,7 +387,6 @@ The first run fetches full history (5m since 2019 on binanceus is the long pole)
 - `002`: `data_coverage`, first and last candle, rows, gaps and missing candles per exchange x pair x timeframe, written by every backfill run.
 - `003`: the analysis. `strategies` (every file found, its hash and load error), `backtest_chunks` and `backtest_trades` (the cache and its trades), `bias_checks`; derived, rebuilt in one transaction at the end of each run: `strategy_daily`, `strategy_windows`, `estimates`, `regimes`, `correlations`. `runs` rows of kind `analysis` carry the run summary in `raw`.
 - `004`: clears bias checks that errored before subfolder strategies could load, so they rerun.
-- `005`: `suggestions`, one row per kind, strategy, exchange and bot, with its gates as JSON and when it was first and last seen (no longer written, tr-606: its 47 rows are frozen at the last write, 2026-12-10 04:05 UTC, until a migration drops the table).
 - `012`: `trials`, the register of everything tried, and `confidence` (since `062`, `readiness`), the score and gates per strategy and exchange.
 - `013`: `watch`, one row per bot rewritten by `lab/money/watcher.py`: equity, the day's opening equity, breach, drill
 - `014`: `book`, projected return ranges per scored strategy and for holding BTC.
@@ -401,17 +400,12 @@ The first run fetches full history (5m since 2019 on binanceus is the long pole)
 - `026`: `broker_balances.paper`, since the table now also holds read-only reads of real accounts.
 - `029`: `vol_scores` and `vol_verdict`, the volatility forecast's QLIKE per venue, pair, model and month, and whether HAR beats each baseline, rebuilt by `lab/crypto/volatility.py` on every analysis.
 - `031`: `mixtures` and `mixture_daily`, written by `lab/crypto/mixtures.py`; drops `portfolio` (016), the equal-weight pick on in-sample backtest returns it replaces.
-- `033`: `research_state` and `research_events`, the nightly research loop's passing sets and their changes, written by `lab/crypto/loop.py` and marked reported by `ci/research_sync.py` (no longer written, tr-606).
 - `034`: provenance on `backtest_chunks` and `walkforward`: `revision`, `config_digest`, `candles`, and a fold's `seed` (see Reproduce).
 - `037`: `vol_forecasts`, daily HAR variance and eligibility from prior months; permits the `har_target` research sleeve in the dated trade store.
 - `038`: `walkforward.robustness`, scenario outcomes and their specification for the confidence stress gates.
-- `039`: permits monthly retune fits in the research loop state and event stream.
-- `045`: `shadow_accounts` and `shadow_marks`, the shadow paper accounts and their appended daily marks, written by `lab/crypto/shadow.py` (no longer written, tr-606).
-- `046`: `overlay_daily`, each strategy x exchange x overlay's daily returns, rebuilt by the analysis like `strategy_daily`; overlay shadow accounts are marked from it (no longer written, tr-606).
 - `047`: the money layer. `fills`, a read-only view of what traded on every engine (`bot_trades`, filled `paper_orders`, executed `demo_orders`), which `lab/crypto/confidence.py` scores live trading from; and `bankroll`, the one cross-venue bankroll row `lab/money/watcher.py` rewrites each pass (Watcher).
 - `048`: `calls` and `call_scores`, append-only, written by `lab.inputs.calls add` and the analysis (Calls); `fills` gains the `call` source.
 - `050`: required signal source on calls; classifies the Phase 1 event seed and refuses unclassified legacy calls.
-- `052`: permits the betting signals (`bet-ready`, `bet-drift`) in the research loop state.
 - `055`: `decisions` (why each paper order was made: rule, checks, inputs, sizing, its `fills` row; and capped near-misses) and `decision_funnel` (book rows per pass and account by the first check failed), written by `lab/events/paper.py`.
 - `062`: `readiness`, the one verdict table keyed (market, venue, strategy), written only by `lab/core/readiness.py` `store()`. It replaces `confidence` (market `crypto`) and `market_readiness` (market `events`, strategy `family/variant`); rows are copied over and both tables are dropped.
 - `063`: one paper ledger. `stock_accounts` and `stock_positions` fold into `paper_accounts` (venue `alpaca`) and `paper_orders` (`contracts` becomes fractional, `exit_fee` and `exit_reason` join, one open order per account and market), `decisions` keyed `stock` re-key to `paper`, and `fills` drops its stock union.
@@ -420,12 +414,12 @@ The first run fetches full history (5m since 2019 on binanceus is the long pole)
 - `057`: `decisions` keyed by fill source, account, fill id and decided_at, so league bots (whose trade ids repeat across bots) join it: `lab/crypto/ingest.py` writes one `crypto` decision per traced bot trade.
 - `069`: the bankroll's day stop (`day`, `day_open`, `day_stop`) and `blind`, its cap now `[bankroll] ceiling`; `paper_accounts.money`, a lane account the bankroll sums.
 - `086`: an index on `paper_orders (account, sent_at)`, so a read of one account's orders (the paper pass, `/markets`, the exporter's newest order per venue) does not scan the ledger (tr-667).
+- `087`: drops the tables whose writers tr-606 deleted: `suggestions`, `tier_moves` and its `tiers` view, `shadow_accounts`, `shadow_marks`, `overlays`, `overlay_windows`, `overlay_daily`, `research_state`, `research_events`, `markouts`, `calibration`, `calibration_outcomes`, `horizon_verdict` and `climate_scorecard` (tr-673). The `trader-postgres-backup` dump of 2026-12-30 holds their last rows.
 - `080`: `system_diagnostics`, the nightly diagnostics: as_of, strategy, exchange, diagnostic, value, low, high and ok per system strategy x venue, written by `lab/crypto/diagnostics.py` (report only).
 - `076`: range indexes on `paper_orders (sent_at)`, `paper_orders (settled_at)`, `bot_trades (open_date)` and `bot_trades (close_date)`, so `web/history.py`, the one definition of orders, fills, markets and P&L over a date range that `/today` reads, does not scan the ledger (tr-609).
 - `075`: `variation_daily`, one daily would-have return per EWMAC variation and venue, rebuilt by `lab/crypto/variations.py` on every analysis (tr-604).
 - `074`: drops the `har_target` research sleeve's rows from `walkforward_trades`; sizing uses the one estimator and book target in `lab/core/risk.py` (docs/systematic-trading.md Ch9, Ch10), and its `trials` rows stay counted.
 - `072`: `walkforward.survivorship`, a tuned fold's rerun over its venue's point-in-time universe with its candle coverage, written by `lab/crypto/survivorship.py`.
-- `071`: `tier_moves`, each strategy x venue's appended moves between paper tiers, and the `tiers` view of its newest one, written by `lab/crypto/tiers.py` (no longer written, tr-606).
 - `067`: `pair_windows` and `pair_listings`, the binanceus historical universe written by `lab/crypto/listings.py`: a pair's first and last candle, and the months it was listed.
 - `049`: the event-contract walk-forward. `market_backtests` keeps one row per test window (key gains `start_at`, `score` goes, each trade's event and the window's daily returns come in), `market_category_results` follows it, and `market_readiness` holds the markets readiness gate, one row per variant (`lab/events/families.py`).
 

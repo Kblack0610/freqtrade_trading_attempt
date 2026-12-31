@@ -27,7 +27,8 @@ This reference maps the code and data boundaries. The [README layout](../README.
 | `.jscpd.json` | The jscpd settings of the `copies` CI job: minimum clone size, languages and ignored paths |
 | `.config/` | Fleet tool settings read at the default branch tip: `shape-grow/copy.conf` is what the nightly copy-stock scan (dotfiles `shape-grow --stock`) skips here |
 | `.githooks/` | The `pre-push` hook: Ruff on `lab`, `web`, `ci` and strategies, the same check CI runs |
-| `.github/` | The image workflow (checks, build and push) and `cut.yml`, which makes a `v*` tag and its release |
+| `.forgejo/workflows/` | The CI on Forgejo: `image.yml` (checks, build, test, push to `git.kblab.me/kblack0610/trader` and the home-config bump), `cut.yml`, which makes a `v*` tag and its release, and `mirror-to-github.yaml` |
+| `.github/workflows/` | Only `reject-pull-requests.yml`, which closes PRs opened on the GitHub mirror |
 | `.gitignore`, `.dockerignore`, `.gitleaks.toml` | Keep runtime data and secrets out of the tree and the image |
 | `CHANGELOG.md` | Notable changes, newest first |
 | `README.md` | Layout, the analysis, the site and run-locally commands |

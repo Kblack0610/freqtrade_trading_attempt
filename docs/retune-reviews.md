@@ -2,7 +2,7 @@
 
 Historical: the suggestions pipeline was retired in tr-606. A retune suggestion proposed saving the newest walk-forward fold's parameters as `<Strategy>.json` next to the strategy. Freqtrade loads that file on its own, so saving it changes every bot and backtest that runs the strategy. Each review below reads the fit before anyone saves it. One section per reviewed fit, newest first; a fit is applied only by a person.
 
-Data: the `walkforward` and `suggestions` tables, read through `deploy/trader-web`.
+Data: the `walkforward` and `suggestions` tables, read through `deploy/trader-web`; migration `087` dropped `suggestions` (tr-673).
 
 ## CMCWinner on binanceus, fit c0ead38f2247 (tr-381, 2026-11-23)
 
