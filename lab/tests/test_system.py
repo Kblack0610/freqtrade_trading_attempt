@@ -224,8 +224,9 @@ def test_a_config_error_is_refused(tmp_path):
 
 # Purity: the calculation core never reaches a database or a venue.
 
-PURE = {"__future__", "ast", "collections", "dataclasses", "math", "pathlib", "tomllib", "typing", "numpy", "pandas",
-        "lab.forecasts", "lab.core.risk", "lab.core.config", "lab.system.instruments", "lab.system.rules"}
+PURE = {"__future__", "ast", "collections", "dataclasses", "datetime", "math", "pathlib", "tomllib", "typing", "numpy", "pandas",
+        "lab.forecasts", "lab.core.risk", "lab.core.config", "lab.system.engine", "lab.system.instruments",
+        "lab.system.rules"}
 
 
 def imports(source: str) -> set[str]:
@@ -235,12 +236,12 @@ def imports(source: str) -> set[str]:
         if isinstance(node, ast.Import):
             names |= {a.name for a in node.names}
         elif isinstance(node, ast.ImportFrom):
-            names |= {f"{node.module}.{a.name}" if node.module in ("lab", "lab.core") else node.module
+            names |= {f"{node.module}.{a.name}" if node.module in ("lab", "lab.core", "lab.system") else node.module
                       for a in node.names}
     return {n if n.startswith("lab.") else n.split(".")[0] for n in names}
 
 
-@pytest.mark.parametrize("module", ["engine", "instruments", "rules"])
+@pytest.mark.parametrize("module", ["engine", "instruments", "rules", "sim"])
 def test_the_engine_imports_no_database_or_venue(module):
     found = imports((Path(__file__).resolve().parents[1] / "system" / f"{module}.py").read_text())
     assert found <= PURE, f"lab/system/{module}.py imports {sorted(found - PURE)}"

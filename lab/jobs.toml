@@ -20,6 +20,9 @@ walkforward = { steps = ["lab.crypto.snapshot fetch $WF_EXCHANGES", "lab.crypto.
 snapshot-publish = ["lab.crypto.snapshot publish"]
 # Daily funding rates and open interest of the okx and kucoin swaps (lab/futures/funding.py).
 funding = ["lab.futures.funding"]
+# The systematic book's night (lab/system, epic tr-681): funding settlements, every instrument's finished closes, the paper pass,
+# then the replay to the lockbox date. A failed step stops it: the paper pass must not run on a stale price table.
+system = { steps = ["lab.futures.funding", "lab.system.prices", "lab.system.run", "lab.system.backtest"], stop_on_failure = true }
 call-rules = ["lab.inputs.call_rules"]
 wallet = ["lab.money.wallet"]
 nws = ["lab.inputs.nws"]

@@ -1,0 +1,160 @@
+"""lab/system/run.py and backtest.py against a database: the paper days replay to the same targets, the replay stops at
+the lockbox, and the rule set is one registered trial."""
+
+import datetime as dt
+
+import pandas as pd
+import pytest
+
+from lab.core import config
+from lab.system import backtest, engine, run, sim, store
+from lab.system import rules
+from lab.system.instruments import load_registry
+from lab.system.rules import load_rules
+
+UTC = dt.timezone.utc
+LOCKBOX = config.load_config()["lockbox"]["start"]
+REG = load_registry()
+
+
+def closes(name: str, n: int, end: dt.date):
+    """A seeded walk of n days ending on `end`; an ETF's rows only on weekdays."""
+    import numpy as np
+    seed = sum(map(ord, name))
+    days = pd.date_range(end=end, periods=n, freq="D")
+    px = 100 * np.exp(np.cumsum(np.random.default_rng(seed).normal(0.0008, 0.015, n)))
+    return [(d.date(), float(p)) for d, p in zip(days, px) if REG.instruments[name].asset_class == "crypto"
+            or d.day_of_week < 5]
+
+
+def fill_prices(conn, end: dt.date, n: int = 700, only=None):
+    rows = []
+    for name, inst in REG.instruments.items():
+        if only and name not in only:
+            continue
+        for day, close in closes(name, n, end):
+            final = dt.datetime.combine(day + dt.timedelta(days=1), dt.time(), UTC) if inst.asset_class == "crypto" \
+                else dt.datetime.combine(day, dt.time(21), UTC)
+            rows.append((name, day, close, final, 0.0001 if inst.asset_class == "crypto" else None))
+    with conn.cursor() as cur:
+        cur.executemany("INSERT INTO instrument_prices (instrument, day, close, final_at, funding) VALUES "
+                        "(%s, %s, %s, %s, %s) ON CONFLICT (instrument, day) DO NOTHING", rows)
+
+
+def now_after(day: dt.date) -> dt.datetime:
+    return dt.datetime.combine(day + dt.timedelta(days=1), dt.time(1), UTC)
+
+
+def targets(conn, book, since=None):
+    return conn.execute("SELECT day, instrument, target, trade, held FROM system_positions WHERE book = %s AND day >= %s "
+                        "ORDER BY day, instrument", (book, since or dt.date.min)).fetchall()
+
+
+def test_the_first_pass_starts_flat_on_the_latest_day_and_a_second_adds_nothing(conn):
+    end = dt.date(2027, 1, 10)
+    fill_prices(conn, end)
+    first = run.paper_pass(conn, now_after(end))
+    assert first == [end]
+    assert conn.execute("SELECT count(*) FROM system_daily WHERE book = 'paper'").fetchone()[0] == 1
+    assert conn.execute("SELECT count(DISTINCT instrument) FROM system_positions WHERE book = 'paper'").fetchone()[0] \
+        == len(REG.instruments)
+    assert run.paper_pass(conn, now_after(end)) == []
+
+
+def test_paper_days_replay_to_the_same_forecasts_and_targets(conn):
+    start = dt.date(2027, 1, 10)
+    fill_prices(conn, start + dt.timedelta(days=12))
+    paper_days = []
+    for end in [start + dt.timedelta(days=k) for k in range(0, 13, 3)]:   # a pass every third night, then one missed run
+        paper_days += run.paper_pass(conn, now_after(end))
+    assert paper_days == [start + dt.timedelta(days=k) for k in range(13)]
+    # The replay of exactly those days, flat from the first, on the final market.
+    registry, rules, book = load_registry(), load_rules(), engine.load_book()
+    market = store.load_market(conn, registry, now_after(start + dt.timedelta(days=12)))
+    replay = sim.simulate("replay", book, registry, rules, sim.prepare(registry, rules, market), sim.State(book.capital),
+                          paper_days, market.final)
+    paper = {(r[0], r[1]): list(r[2:]) for r in conn.execute(
+        "SELECT day, instrument, price, combined, fdm, vol, weight, target, trade, held, action FROM system_positions "
+        "WHERE book = 'paper'").fetchall()}
+    again = {(r[1], r[2]): [r[3], r[4], r[5], r[6], r[8], r[10], r[12], r[11], r[13]] for r in replay.positions}
+    assert len(paper) == len(again) == 13 * len(REG.instruments)
+    assert any(v[5] for v in paper.values())   # the comparison is not of empty books
+    assert paper.keys() == again.keys()
+    for key, row in paper.items():
+        assert row[-1] == again[key][-1], key
+        assert [x for x in row[:-1]] == pytest.approx(again[key][:-1]), key
+    paper_fc = {(d, i, rule): f for d, i, rule, f in conn.execute(
+        "SELECT day, instrument, rule, forecast FROM system_forecasts WHERE book = 'paper'").fetchall()}
+    assert paper_fc == pytest.approx({(r[1], r[2], r[3]): r[4] for r in replay.forecasts})
+
+
+def test_a_missed_night_runs_each_missed_day_from_the_stored_state(conn):
+    end = dt.date(2027, 1, 20)
+    fill_prices(conn, end)
+    run.paper_pass(conn, now_after(end - dt.timedelta(days=5)))
+    state, done = store.load_state(conn, "paper", engine.load_book().capital)
+    assert done == end - dt.timedelta(days=5)
+    assert run.paper_pass(conn, now_after(end)) == [end - dt.timedelta(days=5 - k) for k in range(1, 6)]
+    fills = conn.execute("SELECT count(*) FROM system_fills WHERE book = 'paper'").fetchone()[0]
+    orders = conn.execute("SELECT count(*) FROM system_positions WHERE book = 'paper' AND trade <> 0 AND day < %s",
+                          (end,)).fetchone()[0]
+    assert fills == orders   # every order before the last day filled, none twice
+
+
+def test_pending_orders_come_back_from_the_rows(conn):
+    end = dt.date(2027, 1, 12)
+    fill_prices(conn, end)
+    run.paper_pass(conn, now_after(end))
+    state, done = store.load_state(conn, "paper", 10_000.0)
+    assert done == end
+    ordered = {r[0] for r in conn.execute("SELECT instrument FROM system_positions WHERE book = 'paper' AND trade <> 0")}
+    assert set(state.pending) == ordered and ordered   # the first day buys, nothing has filled
+
+
+# The lockbox
+
+def test_the_backtest_stops_before_the_lockbox_date(conn):
+    fill_prices(conn, LOCKBOX + dt.timedelta(days=40), n=400)
+    result = backtest.replay_book(conn, now_after(LOCKBOX + dt.timedelta(days=40)))
+    last = conn.execute("SELECT max(day) FROM system_daily WHERE book = 'backtest'").fetchone()[0]
+    assert last == LOCKBOX - dt.timedelta(days=1) == result.daily[-1][1]
+    for table in store.TABLES:
+        assert conn.execute(f"SELECT count(*) FROM {table} WHERE book = 'backtest' AND day >= %s", (LOCKBOX,)).fetchone()[0] == 0
+
+
+def test_a_backtest_row_past_the_lockbox_fails(conn):
+    fill_prices(conn, LOCKBOX - dt.timedelta(days=1), n=300)
+    result = backtest.replay_book(conn, now_after(LOCKBOX))
+    late = sim.Result(daily=[(*result.daily[-1][:1], LOCKBOX, *result.daily[-1][2:])])
+    with pytest.raises(store.LockboxError):
+        store.write_result(conn, store.BACKTEST, late, replace=True)
+    # Nothing was written or deleted by the refused save.
+    assert conn.execute("SELECT count(*) FROM system_daily WHERE book = 'backtest'").fetchone()[0] == len(result.daily)
+    # The same row in another book is a paper day, which has no lockbox.
+    store.write_result(conn, "paper", late)
+
+
+def test_a_replay_rewrites_its_book_and_leaves_paper_alone(conn):
+    fill_prices(conn, LOCKBOX - dt.timedelta(days=1), n=300)
+    paper_end = dt.date(2027, 2, 1)
+    fill_prices(conn, paper_end, n=10)
+    run.paper_pass(conn, now_after(paper_end))
+    backtest.replay_book(conn, now_after(paper_end))
+    first = conn.execute("SELECT count(*) FROM system_positions WHERE book = 'backtest'").fetchone()[0]
+    backtest.replay_book(conn, now_after(paper_end))
+    assert conn.execute("SELECT count(*) FROM system_positions WHERE book = 'backtest'").fetchone()[0] == first
+    assert conn.execute("SELECT count(*) FROM system_daily WHERE book = 'paper'").fetchone()[0] == 1
+
+
+# The trial
+
+def test_the_rule_set_is_one_registered_trial_and_another_weight_is_another(conn, tmp_path):
+    conn.execute("DELETE FROM trials WHERE strategy = 'system'")   # conftest keeps `trials`, which holds migrated rows
+    variant = store.rule_set_variant()
+    assert store.register_trial(conn, variant) is True
+    assert store.register_trial(conn, variant) is False
+    heavier = tmp_path / "rules.toml"
+    heavier.write_text(rules.RULES.read_text().replace("weight = 0.42", "weight = 0.41", 1)
+                       .replace("weight = 0.16", "weight = 0.17", 1))
+    assert store.rule_set_variant(heavier) != variant
+    assert conn.execute("SELECT count(*) FROM trials WHERE strategy = 'system'").fetchone()[0] == 1

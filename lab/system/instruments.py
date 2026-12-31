@@ -27,6 +27,8 @@ class Instrument:
     can_short: bool
     cost_bps: float
     block: float
+    borrow: float = 0.0
+    funding_assumed: float | None = None
 
     @property
     def round_trip(self) -> float:
@@ -50,19 +52,24 @@ class Registry:
 
 
 def load_registry(path: Path = REGISTRY) -> Registry:
-    """The registry, checked: known class and days, a group with a weight, a positive block, unique venue symbols."""
+    """The registry, checked: known class and days, a group with a weight, a positive block, a borrow rate for an ETF
+    and a funding rate for a coin, unique venue symbols."""
     raw = tomllib.loads(path.read_text())
     groups = {g: float(w) for g, w in raw["groups"].items()}
     out: dict[str, Instrument] = {}
     for name, r in raw["instrument"].items():
         inst = Instrument(name, r["class"], r["group"], r["venue"], r["symbol"], int(r["days"]), bool(r["short"]),
-                          float(r["cost_bps"]), float(r["block"]))
+                          float(r["cost_bps"]), float(r["block"]), float(r.get("borrow", 0.0)),
+                          None if "funding_assumed" not in r else float(r["funding_assumed"]))
         if inst.asset_class not in CLASSES or inst.days not in DAYS:
             raise ValueError(f"{name}: class {inst.asset_class} or days {inst.days} unknown")
         if groups.get(inst.group, 0) <= 0:
             raise ValueError(f"{name}: group {inst.group} has no weight in [groups]")
         if inst.block <= 0 or inst.cost_bps < 0:
             raise ValueError(f"{name}: block must be positive and cost_bps not negative")
+        if inst.borrow < 0 or (inst.asset_class == "crypto") != (inst.funding_assumed is not None) \
+                or (inst.asset_class == "crypto" and inst.borrow):
+            raise ValueError(f"{name}: borrow is an ETF's and not negative, funding_assumed a coin's and required")
         out[name] = inst
     symbols = [(i.venue, i.symbol) for i in out.values()]
     if len(set(symbols)) != len(symbols):

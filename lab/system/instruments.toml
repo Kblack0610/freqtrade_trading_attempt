@@ -9,6 +9,11 @@
 # short     whether the book may hold it short
 # cost_bps  cost per side as a fraction of the notional, in basis points: an ETF's half spread (Alpaca charges no
 #           commission), a swap's okx taker fee of 5 plus a 1 bp half spread
+# borrow    an ETF's yearly fee to hold it short, a fraction (0.005 = 0.5%): an assumed rate for easy-to-borrow ETFs, charged
+#           every calendar day on the short's value; absent for a coin. Alpaca bills a hard-to-borrow fee that no
+#           record of ours holds, so a short that turns hard to borrow is cheaper here than in life
+# funding_assumed  a swap's yearly funding a long pays when neither okx nor kucoin has a stored rate for the day, a
+#           fraction (0.10 is the usual 0.01% per 8 hours); required for a coin, absent for an ETF
 # block     the smallest quantity the venue fills, in units: okx's contract value times its lot size (read from
 #           /api/v5/public/instruments on 2026-12-31); for an ETF 0.001 share, under Alpaca's 1 USD fractional minimum
 
@@ -29,6 +34,7 @@ venue = "alpaca"
 symbol = "SPY"
 days = 252
 short = true
+borrow = 0.005
 cost_bps = 2
 block = 0.001
 
@@ -39,6 +45,7 @@ venue = "alpaca"
 symbol = "QQQ"
 days = 252
 short = true
+borrow = 0.005
 cost_bps = 2
 block = 0.001
 
@@ -49,6 +56,7 @@ venue = "alpaca"
 symbol = "IWM"
 days = 252
 short = true
+borrow = 0.005
 cost_bps = 2
 block = 0.001
 
@@ -59,6 +67,7 @@ venue = "alpaca"
 symbol = "DIA"
 days = 252
 short = true
+borrow = 0.005
 cost_bps = 2
 block = 0.001
 
@@ -69,6 +78,7 @@ venue = "alpaca"
 symbol = "XLE"
 days = 252
 short = true
+borrow = 0.005
 cost_bps = 2
 block = 0.001
 
@@ -79,6 +89,7 @@ venue = "alpaca"
 symbol = "XLF"
 days = 252
 short = true
+borrow = 0.005
 cost_bps = 2
 block = 0.001
 
@@ -89,6 +100,7 @@ venue = "alpaca"
 symbol = "XLK"
 days = 252
 short = true
+borrow = 0.005
 cost_bps = 2
 block = 0.001
 
@@ -99,6 +111,7 @@ venue = "alpaca"
 symbol = "XLV"
 days = 252
 short = true
+borrow = 0.005
 cost_bps = 2
 block = 0.001
 
@@ -109,6 +122,7 @@ venue = "alpaca"
 symbol = "TLT"
 days = 252
 short = true
+borrow = 0.005
 cost_bps = 2
 block = 0.001
 
@@ -119,6 +133,7 @@ venue = "alpaca"
 symbol = "IEF"
 days = 252
 short = true
+borrow = 0.005
 cost_bps = 2
 block = 0.001
 
@@ -129,6 +144,7 @@ venue = "alpaca"
 symbol = "GLD"
 days = 252
 short = true
+borrow = 0.005
 cost_bps = 2
 block = 0.001
 
@@ -139,6 +155,7 @@ venue = "alpaca"
 symbol = "DBC"
 days = 252
 short = true
+borrow = 0.005
 cost_bps = 2
 block = 0.001
 
@@ -149,6 +166,7 @@ venue = "alpaca"
 symbol = "UUP"
 days = 252
 short = true
+borrow = 0.005
 cost_bps = 2
 block = 0.001
 
@@ -159,6 +177,7 @@ venue = "okx"
 symbol = "BTC/USDT:USDT"
 days = 365
 short = true
+funding_assumed = 0.10
 cost_bps = 6
 block = 0.0001
 
@@ -169,6 +188,7 @@ venue = "okx"
 symbol = "ETH/USDT:USDT"
 days = 365
 short = true
+funding_assumed = 0.10
 cost_bps = 6
 block = 0.001
 
@@ -179,6 +199,7 @@ venue = "okx"
 symbol = "SOL/USDT:USDT"
 days = 365
 short = true
+funding_assumed = 0.10
 cost_bps = 6
 block = 0.01
 
@@ -189,6 +210,7 @@ venue = "okx"
 symbol = "XRP/USDT:USDT"
 days = 365
 short = true
+funding_assumed = 0.10
 cost_bps = 6
 block = 1.0
 
@@ -199,6 +221,7 @@ venue = "okx"
 symbol = "ADA/USDT:USDT"
 days = 365
 short = true
+funding_assumed = 0.10
 cost_bps = 6
 block = 10.0
 
@@ -209,6 +232,7 @@ venue = "okx"
 symbol = "DOGE/USDT:USDT"
 days = 365
 short = true
+funding_assumed = 0.10
 cost_bps = 6
 block = 10.0
 
@@ -219,6 +243,7 @@ venue = "okx"
 symbol = "LINK/USDT:USDT"
 days = 365
 short = true
+funding_assumed = 0.10
 cost_bps = 6
 block = 0.1
 
@@ -229,6 +254,7 @@ venue = "okx"
 symbol = "LTC/USDT:USDT"
 days = 365
 short = true
+funding_assumed = 0.10
 cost_bps = 6
 block = 0.1
 
@@ -239,6 +265,7 @@ venue = "okx"
 symbol = "AVAX/USDT:USDT"
 days = 365
 short = true
+funding_assumed = 0.10
 cost_bps = 6
 block = 0.1
 
@@ -249,5 +276,6 @@ venue = "okx"
 symbol = "DOT/USDT:USDT"
 days = 365
 short = true
+funding_assumed = 0.10
 cost_bps = 6
 block = 1.0
