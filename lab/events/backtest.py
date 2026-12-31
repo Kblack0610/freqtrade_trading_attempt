@@ -271,13 +271,12 @@ def calibration(fills: pd.DataFrame, resolutions: dict) -> dict:
 
 
 def evaluate(trades: pd.DataFrame, start: dt.datetime, end: dt.datetime, wallet: float, seed: int,
-             ccfg: dict, trials: int, events=None, event: bool = True) -> dict:
+             ccfg: dict, trials: int, events=None) -> dict:
     """window_metrics over the replay's days (to the last settlement, if later than end), the per-trade interval
-    (resampled by `events` when given), the deflated Sharpe at `trials`, and the daily returns. `event` False is a
-    trade that is not a contract paying 1 (a stock: lab/stocks/backtest.py), whose breakeven win rate is not 1 over its price."""
+    (resampled by `events` when given), the deflated Sharpe at `trials`, and the daily returns."""
     until = max(pd.Timestamp(end), trades["close_date"].max() + pd.Timedelta(days=1)) if len(trades) else end
     daily = metrics.daily_returns(trades, start, until, wallet)
-    w = metrics.window_metrics(daily, metrics.fill_costs(trades), seed, event=event)
+    w = metrics.window_metrics(daily, metrics.fill_costs(trades), seed, event=True)
     ev = metrics.expectancy_interval(trades["profit_ratio"], seed, ccfg, events)
     dsr = risk.deflated_sharpe(daily["ret"], trials)
     m = {k: v.isoformat() if isinstance(v, dt.date) else finite(v)
@@ -311,7 +310,7 @@ def by_category(trades: pd.DataFrame, markets: dict, categories: dict, seed: int
 def store_row(conn, family: str, venue: str, variant: str, params: dict, start, end, counts: tuple[int, int, int, int],
          e: dict, events: list, trials: int) -> None:
     """Upsert one market_backtests row from evaluate's output `e`; counts are (orders, fills, trades, open_fills).
-    The one writer of the table: the event-contract and stock backtests both store through it."""
+    The one writer of the table: the event-contract backtest stores through it."""
     ev = e["interval"]
     conn.execute(
         """INSERT INTO market_backtests (family, venue, variant, params, start_at, end_at, orders, fills, trades,

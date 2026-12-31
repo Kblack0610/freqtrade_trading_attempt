@@ -13,7 +13,7 @@ This reference maps the code and data boundaries. The [README layout](../README.
 | `lab/stages/` | One driver per stage over any adapter: record, paper, live, drill |
 | `lab/money/` | The live guard, broker and wallet reads, league scorecard and loss watcher |
 | `lab/inputs/` | Exogenous feeds (NWS) and calls, readable by any market's family |
-| `lab/crypto/`, `lab/events/`, `lab/sports/`, `lab/stocks/`, `lab/futures/` | One adapter package per market |
+| `lab/crypto/`, `lab/events/`, `lab/sports/`, `lab/futures/` | One adapter package per market |
 | `lab/` root | Job runner and registry (`jobs.toml`), migrations, healthcheck, and the strategy library strategies import (`metrics`, `forecasts`, `exit_hold`, `families/`; `channels` serves the futures research) |
 | `lab/tests/` | pytest, the package `lab.tests` |
 | `web/` | The read-only site: app, templates, glossary and venue data |
@@ -43,8 +43,6 @@ The [Dockerfile](../Dockerfile) layers this repo and `lab/requirements.lock` (ha
 3. Confidence, book, mixture and diagnostics modules derive decisions and checks from stored trials and results. Nothing files board rows or opens roster PRs: a pod is a person's roster edit.
 4. `lab/stages/recorder.py` records venue data through each market's adapter (`lab/events/`, `lab/sports/`); `lab/events/` backfills history, links contracts and scores paper trades in separate market tables. Wallet and broker modules maintain their own balance and paper-execution records. Event-contract, stock and futures paper trading share one pass and one ledger: `lab/stages/paper.py` runs the pass, `lab/events/paper.py`, `lab/stocks/paper.py` and `lab/futures/paper.py` are its adapters, and `paper_accounts` with `paper_orders` hold both.
 5. `web/app.py` reads Postgres using a SELECT-only deployment role. FastAPI renders Jinja templates, HTMX refreshes fragments, and `web/auth.py` handles Forgejo OAuth and signed cookies. The site exposes no trade controls. Accounts keeps editable research preferences in browser storage; [the site guide](../README.md#the-site) describes their scope and usage.
-
-The stock walk-forward backtest (`lab/stocks/backtest.py`) stores one `market_backtests` row per grid variant and window (venue `alpaca`), and the stock gate (`lab/stocks/gate.py`) judges those. Each family also gets a fitted row per window, variant `fitted`: the result, on that window, of the grid variant with the highest expectancy interval low (by close session) pooled over the family's windows ending on or before the window's start, the statistic the gate's expectancy check reads. That row is the family's out-of-sample record of picking a variant walk forward; its `params` are the pick's. The first window has none, and neither does a window where no variant has an interval yet. It adds no trial and the gate does not read it.
 
 ## Storage and boundaries
 

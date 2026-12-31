@@ -60,7 +60,7 @@ REGISTER = [
 ]
 # Live trading as the fills view (migration 047) holds it, on this lane's venues only: a market venue's fills are the
 # betting lane's, a drill's proves an order path, not a strategy, a call (lab/inputs/calls.py) is scored on its own page,
-# and a paper fill, event contract or stock (lab/stocks/paper.py), is the paper league's. The venue list binds market_venues().
+# and a paper fill is the paper league's. The venue list binds market_venues().
 LIVE = """
 SELECT strategy, venue, min(open_date), count(*) FILTER (WHERE NOT is_open),
        count(*) FILTER (WHERE NOT is_open AND exit_reason ILIKE '%%stop%%')

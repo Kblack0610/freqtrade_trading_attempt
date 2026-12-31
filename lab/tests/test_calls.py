@@ -6,10 +6,12 @@ import datetime as dt
 
 import psycopg
 import pytest
+import requests
 
 from lab.money import broker
 from lab.inputs import calls
 from lab.core.api import WrongHost
+from lab.market import bps_fee
 
 CFG = {"cost_bps": 2, "borrow_apr": 0.003, "settle_hours": 2, "slack_days": 4, "alpha": 0.05, "bound": 1.0}
 DATA = {"base_url": "https://data.alpaca.markets", "feed": "sip", "timeout_s": 5, "page_gap_s": 0, "retries": 2}
@@ -92,6 +94,27 @@ def test_the_data_client_reads_every_page_and_refuses_anything_but_a_get_to_its_
     for url in ("https://paper-api.alpaca.markets", "https://api.alpaca.markets", "http://data.alpaca.markets"):
         with pytest.raises(WrongHost):
             broker.AlpacaData({**DATA, "base_url": url}, "k", "s")
+
+
+class TimedOut:
+    def __init__(self):
+        self.calls = 0
+
+    def request(self, *a, **k):
+        self.calls += 1
+        raise requests.ConnectTimeout("connect timed out")
+
+
+def test_an_alpaca_timeout_past_its_retries_is_provider_down_not_a_crash():
+    s = TimedOut()
+    c = broker.AlpacaData(DATA, "k", "s", s, sleep=lambda _: None)
+    with pytest.raises(broker.ProviderDown, match="ConnectTimeout"):
+        c.closes(["SPY"], D(2026, 11, 3))
+    assert s.calls == 3  # the first try and both retries
+
+
+def test_a_side_costs_its_basis_points_of_notional():
+    assert bps_fee(2, 1000.0) == pytest.approx(0.2) and bps_fee(2) == pytest.approx(0.0002) and bps_fee(0, 50.0) == 0
 
 
 def call(conn, **kw):

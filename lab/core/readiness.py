@@ -1,5 +1,5 @@
 """The one readiness table and its one writer. Every gate (lab/crypto/confidence.py for crypto, lab/events/families.py for
-event contracts, lab/stocks/gate.py for stocks, lab/futures/gate.py for perpetual swaps) hands its verdict rows to
+event contracts, lab/futures/gate.py for perpetual swaps) hands its verdict rows to
 store(); every reader selects from `readiness` by market.
 
 A row is one strategy on one venue: market, venue, strategy, and the verdict (score, ready, passed, trades, the
@@ -7,7 +7,7 @@ expectancy and its interval, gates). An event-contract strategy is 'family/varia
 params for the paper pass."""
 from psycopg.types.json import Jsonb
 
-CRYPTO, EVENTS, STOCKS, FUTURES = "crypto", "events", "stocks", "futures"
+CRYPTO, EVENTS, FUTURES = "crypto", "events", "futures"
 
 # Crypto rows under the names its readers use: exchange, oos_trades and oos_expectancy.
 CRYPTO_ROWS = ("SELECT strategy, venue AS exchange, score, ready, passed, trades AS oos_trades, expectancy AS oos_expectancy, "

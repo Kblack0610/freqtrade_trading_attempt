@@ -51,7 +51,6 @@ import tomllib
 from pathlib import Path
 from urllib.parse import urlencode, urlparse
 
-import pandas as pd
 import requests
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -166,15 +165,6 @@ class AlpacaData:
             if not page.get("next_page_token"):
                 return {s: sorted(v) for s, v in out.items()}
             params = {**params, "page_token": page["next_page_token"]}
-
-    def quotes(self, symbols: list[str], feed: str) -> dict[str, dict]:
-        """Each symbol's latest quote as {bid, ask, bid_size, ask_size, at}. The Basic plan serves real-time quotes
-        from IEX only, so the stock league reads feed "iex" (lab/stocks/stocks.toml)."""
-        page = self.call("GET", "/v2/stocks/quotes/latest", {"symbols": ",".join(symbols), "feed": feed})
-        return {s: {"bid": float(q["bp"]), "ask": float(q["ap"]), "bid_size": float(q["bs"]),
-                    "ask_size": float(q["as"]),
-                    "at": pd.Timestamp(q["t"]).tz_convert("UTC").floor("us").to_pydatetime()}
-                for s, q in (page.get("quotes") or {}).items()}
 
 
 class RobinhoodCrypto:

@@ -336,14 +336,13 @@ def test_the_event_contract_league_is_not_a_cohort_and_scores_beside_the_crypto_
     assert "35.00 USD" not in top  # no total across lanes
     page = client.get("/leagues").text
     crypto = page[page.index('<h2 class="sec" id="crypto">'):page.index('<h2 class="sec" id="event-contracts">')]
-    events = page[page.index('<h2 class="sec" id="event-contracts">'):page.index('<h2 class="sec" id="stocks">')]
+    events = page[page.index('<h2 class="sec" id="event-contracts">'):page.index('<h2 class="sec" id="futures">')]
     assert "kraken-s001" in crypto and "Strategy001" in crypto
     assert "longshot: buy yes when the yes mid is 0.90-0.99, within 24 h of close" in events
     assert "2.00%" in events and "3.0%" in events and "paper-longshot-cccc3333" in events
     head = lambda t: re.findall(r"<th[^>]*>([^<]+)</th>", t[t.index("<thead>"):t.index("</thead>")])  # noqa: E731
     assert head(crypto) == head(events) and "Max drawdown" in head(events)  # one scorecard, the same columns
-    stocks = page[page.index('<h2 class="sec" id="stocks">'):]
-    assert "No accounts in this league yet" in stocks.split('<h2 class="sec" id="futures">')[0]  # no stock pass has run
+    assert 'id="stocks"' not in page  # the stock league is gone (tr-688)
     assert 'id="futures"' in page and "No accounts in this league yet" in page.split('<h2 class="sec" id="futures">')[1]
 
 
@@ -358,7 +357,7 @@ def test_overview_puts_a_kpi_row_before_the_lanes(conn, signed_in):
 
 
 def test_pages_render_on_an_empty_database(conn, signed_in):
-    assert signed_in[1].get("/").text.count('<span class="pill">No data</span>') == 9  # every lane but the guard
+    assert signed_in[1].get("/").text.count('<span class="pill">No data</span>') == 8  # every lane but the guard
     for path in ("/", "/data", "/runs", "/strategies", "/walkforward", "/markets", "/links", "/markets/book", "/accounts", "/calls", "/leagues", "/today", "/history"):
         assert signed_in[1].get(path).status_code == 200, path
 
@@ -970,23 +969,19 @@ def test_a_drill_and_a_call_open_their_page(conn, signed_in):
     assert "board ousted the CEO" in call and "9.96%" in call and "10.50%" in call
 
 
-def test_a_stock_fill_shows_its_rule_its_checks_and_its_exit(conn, signed_in):
-    from lab.stocks import paper as stocks
-    from lab.tests import test_stocks as ts
-    ts.run(conn)
-    fell = {**ts.CLOSES, "SPY": ts.CLOSES["SPY"][:-1] + [100]}
-    ts.run(conn, ts.Data(fell, at=ts.LATER), now=ts.LATER)
-    pid = conn.execute("SELECT id FROM paper_orders WHERE account = %s", (ts.TREND,)).fetchone()[0]
-    _, client = signed_in
-    page = client.get("/leagues").text
-    tab = page[page.index('<h2 class="sec" id="stocks">'):page.index('<h2 class="sec" id="futures">')]
-    assert ts.TREND in tab and "fills opened today" in tab
-    assert stocks.rule_of("trend", {"sma": 3}) in tab and "No accounts in this league yet" not in tab
-    body = client.get(f"/trades/paper/{pid}").text
-    for needle in ("SPY", "Stocks", "close above average", "quote fresh", "alpaca latest quote", "Sizing and costs",
-                   "2 bp of the notional", "sold at the bid 99.99", "close below average", "Exit checks"):
+def test_a_past_stock_fill_still_reads_as_a_position(conn, signed_in):
+    """The stock league is gone (tr-688) but its rows stay: a closed stock order reads as shares bought at the ask
+    and sold at the bid, not as an event contract."""
+    conn.execute("INSERT INTO paper_accounts (account, family, venue, variant, params, capital, started_at) VALUES "
+                 "('stock-trend-v', 'trend', 'alpaca', 'v', '{}', 10000, now() - interval '2 days')")
+    pid = conn.execute("INSERT INTO paper_orders (account, market_id, side, stake, sent_at, quoted_at, contracts, price, "
+                       "fee, settled_at, payout, exit_fee, profit, exit_reason) VALUES ('stock-trend-v', 'SPY', 'long', "
+                       "1000, now() - interval '1 day', now() - interval '1 day', 9.5, 105.26, 0.2, now(), 99.99, 0.19, "
+                       "-50.45, 'sma') RETURNING id").fetchone()[0]
+    conn.commit()
+    body = signed_in[1].get(f"/trades/paper/{pid}").text
+    for needle in ('<span class="tag">Stocks</span>', "SPY", "bought 9.5000 at the ask 105.26", "sold at the bid 99.99"):
         assert needle in body, needle
-    assert "Recorded before decisions were traced" not in body
 
 
 @pytest.mark.parametrize("path", ["/trades/paper/999", "/trades/call/999", "/trades/drill/999",

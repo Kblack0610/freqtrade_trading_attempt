@@ -14,7 +14,6 @@ from psycopg.rows import dict_row
 
 from lab import inputs
 from lab.futures import paper as futures
-from lab.stocks import paper as stocks
 from lab.core.db import connect
 from lab.events import paper_venues, quiet_limits, sweep_ages
 from lab.core.config import load_config
@@ -27,7 +26,7 @@ RUN_KINDS = ("analysis", "walkforward", "reproduce")
 # forever (the agg bots renamed 2026-11-10). It stays in the table with its breach and stop state; only the
 # per-bot series skip it, and a dead watcher still ages every row of its last pass.
 WATCH = ("SELECT w.bot, w.checked_at, w.seen_at, w.state, w.capital, w.equity, w.day_open, w.breached_at, p.venue, "
-         "p.venue = 'alpaca' AS stock, w.checked_at = max(w.checked_at) OVER () AS current "
+         "w.checked_at = max(w.checked_at) OVER () AS current "
          "FROM watch w LEFT JOIN paper_accounts p ON p.account = w.bot")
 CANDLES = """
 SELECT exchange, max(last_ts) AS newest, max(updated_at) AS updated, count(*) AS series
@@ -86,12 +85,9 @@ JOIN decision_funnel f ON f.league = k.league AND f.account = k.account AND f.pa
 """
 UNTRACED = """
 SELECT 'event_contracts' AS league, count(*) AS n FROM paper_orders o JOIN paper_accounts a USING (account)
-WHERE o.contracts > 0 AND a.venue <> 'alpaca'
+WHERE o.contracts > 0 AND a.venue <> 'alpaca'  -- the retired stock league's orders (migration 063), kept as history
   AND o.sent_at >= (SELECT min(decided_at) FROM decisions WHERE league = 'event_contracts' AND action = 'enter')
   AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.fill_source = 'paper' AND d.fill_id = o.id)
-UNION ALL
-SELECT 'stocks', count(*) FROM paper_orders p JOIN paper_accounts a USING (account) WHERE a.venue = 'alpaca'
-  AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.fill_source = 'paper' AND d.fill_id = p.id)
 """
 BROKERS = "SELECT DISTINCT ON (broker) broker, paper, equity, read_at FROM broker_balances WHERE error IS NULL ORDER BY broker, read_at DESC"
 # Hourly reads in the last 3h30m (three or four runs): a name with no good read among them counts its failed ones. A
@@ -204,14 +200,11 @@ def watch_metrics(now, watch):
                  (([w["bot"]], age(now, w["seen_at"])) for w in watch))
     unseen = load_config()["watcher"].get("unseen_after_seconds", 300)
     book, venues = sweep_ages()
-    quote = stocks.load_config()["paper"]["max_quote_age_min"]
 
     def limit(w):
-        # A paper or stock account is read only when its league's pass marks it, once a 5-min CronJob at the
+        # A paper account is read only when its league's pass marks it, once a 5-min CronJob at the
         # fastest, so `unseen` (five watcher cadences) would be one pass with no slack: it gets its league's own
         # freshness limit, past which that league takes no entries either.
-        if w["stock"]:
-            return max(unseen, quote * 60)
         if w["venue"] == futures.VENUE:
             return max(unseen, futures.load_config()["paper"]["max_mark_age_h"] * 3600)
         if w["venue"]:
@@ -219,7 +212,7 @@ def watch_metrics(now, watch):
         return unseen
 
     yield family("trader_watch_unseen_limit_seconds", "Seconds unread past which the bot is blind: [watcher] "
-                 "unseen_after_seconds, or for a paper or stock account its league's freshness limit", ["bot"],
+                 "unseen_after_seconds, or for a paper account its league's freshness limit", ["bot"],
                  (([w["bot"]], limit(w)) for w in watch))
     yield family("trader_watch_running", "1 when the bot takes entries, 0 when it is paused or stopped", ["bot"],
                  (([w["bot"]], None if w["state"] is None else int(w["state"] == "running")) for w in watch))

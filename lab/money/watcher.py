@@ -21,7 +21,7 @@ way a live breach will:
   python lab/money/watcher.py --drill-end <bot>   clear the breach and start entries again
   python lab/money/watcher.py --bankroll-clear    clear a bankroll breach; a human starts each money bot again
 
-The event-contract, stock and futures leagues' accounts (lab/events/paper.py, lab/stocks/paper.py, lab/futures/paper.py) are watched the same way, one
+The event-contract and futures leagues' accounts (lab/events/paper.py, lab/futures/paper.py) are watched the same way, one
 row each, read from paper_accounts: equity is the last pass's mark, and seen_at that pass's time,
 so a dead pass job ages its rows like a dead bot. A drilled account is stopped by its watch row, which the next pass
 obeys; no API is called.
@@ -44,7 +44,6 @@ from lab.core.consts import ROSTER
 from lab.core.roster import roster_rows
 from lab.events import paper_venues
 from lab.futures.paper import VENUE as FUTURES_VENUE
-from lab.stocks.paper import VENUE as STOCK_VENUE
 from lab.core.config import load_config
 
 UPSERT = """
@@ -161,12 +160,12 @@ def tick(conn, bots: list[str], day_loss: float, fetch: Fetch, now: dt.datetime,
     unseen = [(b, r) for b, r in prev.items() if b in bots and b not in read_ok and r["dry_run"] is False]
     money += [(r["capital"], r["equity"]) for _, r in unseen if r["equity"] is not None]
     blind = [b for b, r in unseen if r["seen_at"] < blind_since]
-    # Only a [paper] venue or the stock league has a pass that marks its accounts (as web/exporter.py PAPER): one taken
+    # Only a [paper] venue or the futures league has a pass that marks its accounts (as web/exporter.py PAPER): one taken
     # out would read blind. A money account counts whatever its venue, and unmarked or stale it is blind.
     lanes = conn.execute(
         "SELECT account, capital, equity, marked_at, money FROM paper_accounts "
         "WHERE (marked_at IS NOT NULL AND venue = ANY(%s)) OR money",
-        ([*paper_venues(), STOCK_VENUE, FUTURES_VENUE],)).fetchall()
+        ([*paper_venues(), FUTURES_VENUE],)).fetchall()
     for name, capital, equity, marked_at, is_money in lanes:
         if is_money and equity is not None:
             money.append((capital, equity))

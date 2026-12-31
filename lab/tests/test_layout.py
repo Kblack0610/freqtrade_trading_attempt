@@ -5,7 +5,7 @@ import ast
 from pathlib import Path
 
 LAB = Path(__file__).resolve().parents[1]
-MARKETS = ("crypto", "events", "sports", "stocks", "futures")
+MARKETS = ("crypto", "events", "sports", "futures")
 
 
 def lab_imports(path: Path) -> set[str]:
@@ -43,7 +43,7 @@ import json
 import tomllib
 
 ROOT = LAB.parent
-LANES = ("events", "sports", "stocks", "futures", "money", "inputs", "stages")
+LANES = ("events", "sports", "futures", "money", "inputs", "stages")
 STRATEGY_HOMES = ("system", "lookahead_bias")
 RESEARCH = Path("lab/futures/research")  # by-hand futures research strategies, the futures lane's own
 ESTIMATORS = {"ewma_vol", "price_vol", "deflated_sharpe"}

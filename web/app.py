@@ -40,7 +40,6 @@ from lab.crypto import diversity, universe, variations
 from lab import metrics
 from lab.money import leagues as league_rows
 from lab.futures import paper as futures_lab
-from lab.stocks import paper as stocks_lab
 from lab.events import paper as paper_lab, paper_venues, sweep_ages as market_sweep_ages
 from web import auth, charts, exporter, glossary, history, lanes, nav
 from web import venues as venue_roster
@@ -433,7 +432,6 @@ def lane_reads(bots: list[dict], paper: list[dict]) -> dict:
     ready = "SELECT count(*) FILTER (WHERE ready) AS ready, count(*) AS n FROM readiness WHERE market = %s"
     paper_age = {c["match"]: c["max_age_h"] for v in venue_roster.load() for c in v["checks"] if c["source"] == "paper"}
     return {"stale_h": STALE.total_seconds() / 3600, "bots": bots, "paper": paper, "paper_max_age_h": paper_age,
-            "stocks": rows(PAPER_ACCOUNTS, ([stocks_lab.VENUE],)),
             "futures": rows(PAPER_ACCOUNTS, ([futures_lab.VENUE],)),
             "calls": rows(CALLS), "calls_cfg": calls_lab.load_config(), "venues": venue_roster.rows(rows),
             "recorder": rows(MARKET_VENUES), "recorder_ages": sweep_ages(),
@@ -651,7 +649,7 @@ def fills_today(source: str, venues: list[str] | None = None) -> int:
 
 def contest_table(found: list[dict]) -> list[dict]:
     """Every account of the day's ledger ranked by closed P&L, best first, an account with nothing closed last."""
-    league = {stocks_lab.VENUE: "Stocks", futures_lab.VENUE: "Futures"}
+    league = {STOCK_VENUE: "Stocks", futures_lab.VENUE: "Futures"}
     table = [{**r, "league": "Crypto" if r["source"] == "freqtrade" else league.get(r["venue"], "Event contracts")}
              for r in found]
     return sorted(table, key=lambda r: (r["pnl"] is None, -(r["pnl"] or 0), r["account"]))
@@ -673,8 +671,6 @@ def leagues(request: Request, day: str = ""):
     crypto = league_rows.crypto_rows(rows(BOT_LIST), watching, lambda s: f"{s}: {strategy_method(s, methods)['description']}")
     accounts = paper_accounts()
     events = league_rows.event_rows(accounts, profits, paper_lab.rule_of)
-    stocks = league_rows.event_rows(rows(PAPER_ACCOUNTS, ([stocks_lab.VENUE],)), profits,
-                                    stocks_lab.rule_of)
     futures = league_rows.event_rows(rows(PAPER_ACCOUNTS, ([futures_lab.VENUE],)), profits, futures_lab.rule_of)
     return page(request, "leagues.html", glossary=glossary.load(), contest=contest, day=d,
                 prev=d - dt.timedelta(days=1), next=d + dt.timedelta(days=1) if b <= now else None,
@@ -684,9 +680,6 @@ def leagues(request: Request, day: str = ""):
                        "fills": fills_today("paper", paper_venues()),
                        "forward": [a for a in accounts if a["drifted"] is not None],
                        "about": "One account per family variant, filled against the recorded books (lab/events/paper.py)."},
-                      {"id": "stocks", "title": "Stocks", "rows": stocks, "fills": fills_today("paper", [stocks_lab.VENUE]),
-                       "about": "One account per family variant on a small ETF universe, filled at Alpaca's latest "
-                                "quote with no order sent (lab/stocks/paper.py)."},
                       {"id": "futures", "title": "Futures", "rows": futures, "fills": fills_today("paper", [futures_lab.VENUE]),
                        "about": "One account per family variant (funding, and trend on the daily swap close), long or short "
                                 "on okx and kucoin perpetual swaps at the exchange's public ticker, funding charged "
@@ -741,7 +734,10 @@ WHERE o.id = %s"""
 BOT_TRADE = """SELECT t.bot, t.trade_id, t.open_date, t.pair, t.is_open, t.close_date, t.open_rate, t.close_rate,
        t.amount, t.stake_amount, t.profit_ratio, t.profit_abs, t.exit_reason, t.enter_tag
 FROM bot_trades t WHERE t.bot = %s AND t.trade_id = %s AND t.open_date = %s"""
-# An exit's decision is keyed by its account, ticker and time: the entry's decision holds the fill key.
+# The stock league ran until tr-688 and its paper_accounts, paper_orders and decisions rows stay (migration 063), so a
+# past stock fill still reads as a position. An exit's decision is keyed by its account, ticker and time: the entry's
+# decision holds the fill key.
+STOCK_VENUE = "alpaca"
 STOCK_EXIT = ("SELECT * FROM decisions WHERE league = 'stocks' AND action = 'exit' AND account = %s AND instrument = %s "
               "AND decided_at = %s")
 RECONCILE = "SELECT * FROM reconcile WHERE bot = %s AND pair = %s AND live_open = %s ORDER BY n"
@@ -779,7 +775,7 @@ def trade(request: Request, source: str, fill_id: int, bot: str = ""):
                  "funnel": funnel, "source": source}
     if source == "paper":
         o = rows(PAPER_ORDER, (fill_id,))[0]
-        if o["venue"] == stocks_lab.VENUE:
+        if o["venue"] == STOCK_VENUE:
             p = o | {"ticker": o["market_id"], "shares": o["contracts"], "entry_price": o["price"],
                      "entry_cost": o["fee"], "exited_at": o["settled_at"], "exit_price": o["payout"],
                      "exit_cost": o["exit_fee"]}
