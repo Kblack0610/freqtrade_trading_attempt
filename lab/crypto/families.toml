@@ -8,17 +8,10 @@
 [families]
 trend = "Enters with the trend: an EWMAC forecast or a Donchian breakout."
 biased-control = "Known lookahead bias; kept so the bias check has something to catch. Its results are void."
-short = "Shorts on futures; research only, outside user_data/strategies."
 
 [strategies]
 # user_data/strategies/lookahead_bias/
 wtc = { family = "biased-control", inputs = ["ohlcv"] }
-
-# lab/futures/research/
-BustShort = { family = "short", inputs = ["ohlcv", "funding"], note = "Funding is measured (funding_rates); trades before its history are counted apart (docs/short-bust.md)." }
-DonchianLongShort = { family = "trend", inputs = ["ohlcv", "funding"], note = "A Donchian ensemble both ways, on futures candles; research only (docs/short-bust.md)." }
-CarverLongShort64 = { family = "trend", inputs = ["ohlcv", "funding"], note = "AFTS 6: EWMAC(64, 256) both ways, sized flat, on futures candles; research only (docs/short-bust.md)." }
-CarverLongShort16 = { family = "trend", inputs = ["ohlcv", "funding"], note = "AFTS 8 without its buffer: EWMAC(16, 64) both ways, sized by strength, on futures candles; research only (docs/short-bust.md)." }
 
 # user_data/strategies/system/: the system, Carver's Systematic Trading Ch15 (docs/systematic-trading.md)
 SystemD = { family = "trend", inputs = ["ohlcv"], note = "EWMAC 16:64, 32:128, 64:256 combined, sized by forecast/10 with 10% inertia." }
@@ -37,7 +30,6 @@ observation = "What an official station has already measured of the quantity a m
 [family_categories]
 trend = { signal_source = "price", instrument = "crypto", horizon = "strategy-exit" }
 biased-control = { signal_source = "price", instrument = "crypto", horizon = "strategy-exit" }
-short = { signal_source = "price", instrument = "crypto-futures", horizon = "strategy-exit" }
 
 [market_categories]
 longshot = { signal_source = "structural", instrument = "event-contract", horizon = "resolution" }

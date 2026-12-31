@@ -39,7 +39,6 @@ from lab.core import taxonomy
 from lab.crypto import diversity, universe, variations
 from lab import metrics
 from lab.money import leagues as league_rows
-from lab.futures import paper as futures_lab
 from lab.events import paper as paper_lab, paper_venues, sweep_ages as market_sweep_ages
 from web import auth, charts, exporter, glossary, history, lanes, nav
 from web import venues as venue_roster
@@ -432,7 +431,6 @@ def lane_reads(bots: list[dict], paper: list[dict]) -> dict:
     ready = "SELECT count(*) FILTER (WHERE ready) AS ready, count(*) AS n FROM readiness WHERE market = %s"
     paper_age = {c["match"]: c["max_age_h"] for v in venue_roster.load() for c in v["checks"] if c["source"] == "paper"}
     return {"stale_h": STALE.total_seconds() / 3600, "bots": bots, "paper": paper, "paper_max_age_h": paper_age,
-            "futures": rows(PAPER_ACCOUNTS, ([futures_lab.VENUE],)),
             "calls": rows(CALLS), "calls_cfg": calls_lab.load_config(), "venues": venue_roster.rows(rows),
             "recorder": rows(MARKET_VENUES), "recorder_ages": sweep_ages(),
             "inputs": {r["input"]: r["newest"] for r in rows(inputs_lab.NEWEST)},
@@ -649,7 +647,7 @@ def fills_today(source: str, venues: list[str] | None = None) -> int:
 
 def contest_table(found: list[dict]) -> list[dict]:
     """Every account of the day's ledger ranked by closed P&L, best first, an account with nothing closed last."""
-    league = {STOCK_VENUE: "Stocks", futures_lab.VENUE: "Futures"}
+    league = {STOCK_VENUE: "Stocks", "futures": "Futures"}  # both leagues are gone; their closed fills stay in the ledger
     table = [{**r, "league": "Crypto" if r["source"] == "freqtrade" else league.get(r["venue"], "Event contracts")}
              for r in found]
     return sorted(table, key=lambda r: (r["pnl"] is None, -(r["pnl"] or 0), r["account"]))
@@ -671,7 +669,6 @@ def leagues(request: Request, day: str = ""):
     crypto = league_rows.crypto_rows(rows(BOT_LIST), watching, lambda s: f"{s}: {strategy_method(s, methods)['description']}")
     accounts = paper_accounts()
     events = league_rows.event_rows(accounts, profits, paper_lab.rule_of)
-    futures = league_rows.event_rows(rows(PAPER_ACCOUNTS, ([futures_lab.VENUE],)), profits, futures_lab.rule_of)
     return page(request, "leagues.html", glossary=glossary.load(), contest=contest, day=d,
                 prev=d - dt.timedelta(days=1), next=d + dt.timedelta(days=1) if b <= now else None,
                 tabs=[{"id": "crypto", "title": "Crypto", "rows": crypto, "fills": fills_today("freqtrade"),
@@ -679,11 +676,7 @@ def leagues(request: Request, day: str = ""):
                       {"id": "event-contracts", "title": "Event contracts", "rows": events,
                        "fills": fills_today("paper", paper_venues()),
                        "forward": [a for a in accounts if a["drifted"] is not None],
-                       "about": "One account per family variant, filled against the recorded books (lab/events/paper.py)."},
-                      {"id": "futures", "title": "Futures", "rows": futures, "fills": fills_today("paper", [futures_lab.VENUE]),
-                       "about": "One account per family variant (funding, and trend on the daily swap close), long or short "
-                                "on okx and kucoin perpetual swaps at the exchange's public ticker, funding charged "
-                                "while held (lab/futures/paper.py)."}],
+                       "about": "One account per family variant, filled against the recorded books (lab/events/paper.py)."}],
                 hard_stop=core_config.load_config()["book"]["hard_stop"])
 
 

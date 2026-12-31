@@ -889,7 +889,7 @@ def verdict(windows: list[dict], lockbox: list[dict] | None, pbo: float | None, 
     """The readiness gates of one variant over its test windows (module docstring). `lockbox` is its lockbox
     windows once read, or None before every other gate has passed. `forward` (forward_of) adds the betting bar's
     paper gates after the lockbox: settled bets, days, CLV interval low and ROI after fees; a family with no paper
-    league (stocks, futures) passes None."""
+    league (stocks) passes None."""
     windows = sorted(windows, key=lambda r: r["start_at"])
     returns = [x for r in windows for x in r["returns"]]
     ev = metrics.expectancy_interval(returns, seed, c, [e for r in windows for e in r["events"]])

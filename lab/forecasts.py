@@ -3,9 +3,7 @@
 Each function takes the close and returns a Series aligned to it; the value at bar t reads bars 0..t only
 (lab/tests/test_forecasts.py). A forecast averages 10 in size, is capped at 20 and is above 0 for a long: the
 strategy enters on it and sizes the stake by it. The EWMAC scalars are Carver's published values; a multiplier or
-scalar marked approximate is to be confirmed against the book. Volatility is lab/core/risk.py's one estimator. Kept
-apart from lab/channels.py so that a change here does not change the hash of, and so rerun, every trend, range,
-breakout, clock and flow strategy.
+scalar marked approximate is to be confirmed against the book. Volatility is lab/core/risk.py's one estimator.
 """
 
 import numpy as np

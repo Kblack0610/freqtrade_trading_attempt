@@ -2,7 +2,7 @@
 
 Robert Carver, *Advanced Futures Trading Strategies* (Harriman House, 2023), builds 30 strategies on more than 100 futures, each adding one idea to the last, then four tactics. This page takes each one in the book's own order and names: the rule in our words, what it becomes on the spot crypto league, our version, and when we can use it. Status and the revisit trigger live in the [avenues register](avenues.md), one row per avenue, and this page names the row; a number for any strategy we can run comes from the nightly analysis on its strategy page, never from this page.
 
-Sources: the table of contents on [Carver's book page](https://www.systematicmoney.org/advanced-futures-information); the rules of strategies 1 to 13 from public chapter notes ([majkong14/advanced-futures-notes](https://github.com/majkong14/advanced-futures-notes)); 14 to 30 from the table of contents and Carver's public writing, marked "confirm" until someone checks them against the book. The book's code and spreadsheets are for buyers only. We write our own versions in `lab/channels.py`; nothing is copied from pysystemtrade, which is GPL.
+Sources: the table of contents on [Carver's book page](https://www.systematicmoney.org/advanced-futures-information); the rules of strategies 1 to 13 from public chapter notes ([majkong14/advanced-futures-notes](https://github.com/majkong14/advanced-futures-notes)); 14 to 30 from the table of contents and Carver's public writing, marked "confirm" until someone checks them against the book. The book's code and spreadsheets are for buyers only. We write our own versions (`lab/forecasts.py`); nothing is copied from pysystemtrade, which is GPL.
 
 ## Why the book's results do not transfer
 

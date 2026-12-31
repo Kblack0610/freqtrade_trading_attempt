@@ -45,7 +45,6 @@ import tomllib
 ROOT = LAB.parent
 LANES = ("events", "sports", "futures", "money", "inputs", "stages")
 STRATEGY_HOMES = ("system", "lookahead_bias")
-RESEARCH = Path("lab/futures/research")  # by-hand futures research strategies, the futures lane's own
 ESTIMATORS = {"ewma_vol", "price_vol", "deflated_sharpe"}
 
 
@@ -55,12 +54,10 @@ def py_files(root: Path, *parts: str):
 
 def strays(root: Path) -> list[str]:
     """Strategy files outside user_data/strategies/{system,lookahead_bias}: any .py under strategies in another
-    directory or loose, and an IStrategy subclass anywhere in lab or web outside the futures research."""
+    directory or loose, and an IStrategy subclass anywhere in lab or web."""
     out = [str(p.relative_to(root)) for p in sorted((root / "user_data" / "strategies").rglob("*.py"))
            if p.relative_to(root / "user_data" / "strategies").parts[0] not in STRATEGY_HOMES]
     for p in py_files(root, "lab", "web"):
-        if RESEARCH in p.relative_to(root).parents:
-            continue
         for n in ast.walk(ast.parse(p.read_text())):
             if isinstance(n, ast.ClassDef) and any("Strategy" in ast.unparse(b) for b in n.bases):
                 out.append(f"{p.relative_to(root)}: {n.name}")
@@ -161,7 +158,6 @@ def test_the_guard_fails_on_each_planted_violation(tmp_path):
         ("lab/c.py", "import math\nv = s * math.sqrt(365)\n", second_risk_math),
         ("user_data/strategies/system/R.py", "minimal_roi = {'0': 0.02}\n", roi_tables),
         ("user_data/strategies/system/config.json", '{"minimal_roi": {"60": 0.1}}', roi_tables),
-        ("lab/futures/research/settings.toml", "[a]\nminimal_roi = { '0' = 0.5 }\n", roi_tables),
         ("lab/events/y.py", "from lab.crypto import confidence\n", lane_crypto_imports),
         ("lab/inputs/y.py", "import lab.crypto.pairs\n", lane_crypto_imports),
     ]

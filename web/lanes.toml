@@ -16,13 +16,6 @@ href = "/leagues#event-contracts"
 what = "One paper account per family variant, filled against the recorded books (lab/events/paper.py)"
 
 [[lane]]
-id = "futures"
-title = "Futures league"
-href = "/leagues#futures"
-what = "One paper account per family variant (funding and trend), long or short on okx and kucoin perpetual swaps with funding charged (lab/futures/paper.py)"
-max_age_h = 30  # daily, after the funding job; the same limit as lab/futures/futures.toml max_mark_age_h
-
-[[lane]]
 id = "calls"
 title = "Calls"
 href = "/calls"

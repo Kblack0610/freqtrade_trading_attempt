@@ -336,14 +336,14 @@ def test_the_event_contract_league_is_not_a_cohort_and_scores_beside_the_crypto_
     assert "35.00 USD" not in top  # no total across lanes
     page = client.get("/leagues").text
     crypto = page[page.index('<h2 class="sec" id="crypto">'):page.index('<h2 class="sec" id="event-contracts">')]
-    events = page[page.index('<h2 class="sec" id="event-contracts">'):page.index('<h2 class="sec" id="futures">')]
+    events = page[page.index('<h2 class="sec" id="event-contracts">'):]
     assert "kraken-s001" in crypto and "Strategy001" in crypto
     assert "longshot: buy yes when the yes mid is 0.90-0.99, within 24 h of close" in events
     assert "2.00%" in events and "3.0%" in events and "paper-longshot-cccc3333" in events
     head = lambda t: re.findall(r"<th[^>]*>([^<]+)</th>", t[t.index("<thead>"):t.index("</thead>")])  # noqa: E731
     assert head(crypto) == head(events) and "Max drawdown" in head(events)  # one scorecard, the same columns
     assert 'id="stocks"' not in page  # the stock league is gone (tr-688)
-    assert 'id="futures"' in page and "No accounts in this league yet" in page.split('<h2 class="sec" id="futures">')[1]
+    assert 'id="futures"' not in page
 
 
 def test_overview_puts_a_kpi_row_before_the_lanes(conn, signed_in):
@@ -357,7 +357,7 @@ def test_overview_puts_a_kpi_row_before_the_lanes(conn, signed_in):
 
 
 def test_pages_render_on_an_empty_database(conn, signed_in):
-    assert signed_in[1].get("/").text.count('<span class="pill">No data</span>') == 8  # every lane but the guard
+    assert signed_in[1].get("/").text.count('<span class="pill">No data</span>') == 7  # every lane but the guard
     for path in ("/", "/data", "/runs", "/strategies", "/walkforward", "/markets", "/links", "/markets/book", "/accounts", "/calls", "/leagues", "/today", "/history"):
         assert signed_in[1].get(path).status_code == 200, path
 
@@ -577,8 +577,7 @@ def test_every_strategy_class_has_a_family():
     toml = families()
     on_disk = strategy_classes(app_mod.HERE.parent / "user_data" / "strategies")
     assert {"SystemD", "wtc"} <= on_disk and "StrategyHelper" not in on_disk
-    research = strategy_classes(app_mod.HERE.parent / "lab/futures/research")
-    assert set(toml["strategies"]) == on_disk | set(research), "add the class to lab/crypto/families.toml, or drop a stale line"
+    assert set(toml["strategies"]) == on_disk, "add the class to lab/crypto/families.toml, or drop a stale line"
     assert {t["family"] for t in toml["strategies"].values()} <= set(toml["families"])
     assert all(t["inputs"] for t in toml["strategies"].values())
 

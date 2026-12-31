@@ -34,7 +34,7 @@ A trade is the same when its entry and exit dates match. Most mismatches are Fre
 
 The sweep also shows why a screen is risky here. On the full history its best set (135 days, 20% stop) returned about 4 times the as-written rule. That is in-sample tuning of a rule that is pre-registered so that it is never tuned ([the real-money bar](pipeline.md#the-real-money-bar)).
 
-**Revisit when** a generated family needs hundreds of parameter sets screened and its signals already vectorize (the `family.toml` families built on `lab/channels.py`). Before that, fix the stop-on-the-entry-candle gap and measure against hyperopt.
+**Revisit when** a generated family needs hundreds of parameter sets screened and its signals already vectorize. Before that, fix the stop-on-the-entry-candle gap and measure against hyperopt.
 
 ## barter-rs as a live executor
 

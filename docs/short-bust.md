@@ -1,8 +1,8 @@
 # Shorting a bust
 
-Research only, from `lab/futures/research/bust.py`, first run on 2026-11-05 with funding assumed, rerun on 2026-11-07 with measured funding. Nothing here trades, and `BustShort`, `DonchianLongShort` and `CarverLongShort` stay out of `user_data/strategies`, so no job or bot finds them. Every basket counts in the trial register (migrations 017, 032 and 060). Carver's long-short trend, AFTS 6 and 8 (`CarverLongShort64` and `CarverLongShort16`), was added on 2026-11-17.
+Research only, from `lab/futures/research/bust.py` (removed by tr-687, last held by `232267d`), first run on 2026-11-05 with funding assumed, rerun on 2026-11-07 with measured funding. Nothing here trades. Every basket counts in the trial register (migrations 017, 032 and 060). Carver's long-short trend, AFTS 6 and 8 (`CarverLongShort64` and `CarverLongShort16`), was added on 2026-11-17.
 
-Since 2026-12-17 the same idea is contested daily on paper: the futures league's `trend` family (`lab/futures/futures.toml` `[families.trend]`, accounts `futures-trend-*` on `/leagues#futures`) holds every okx and kucoin swap long above a zero breakout or EWMAC forecast and short below, with funding charged. Nothing there reaches an order API.
+From 2026-12-17 to 2026-12-31 the same idea was contested daily on paper: the futures league's `trend` family (`lab/futures/futures.toml`, removed by tr-687; accounts `futures-trend-*`, rows kept in the database) held every okx and kucoin swap long above a zero breakout or EWMAC forecast and short below, with funding charged. Nothing there reached an order API.
 
 ## Result
 
@@ -105,10 +105,4 @@ Equity puts and inverse ETFs need data this lab does not hold, so they stay unte
 
 ## Run it
 
-`python lab/futures/research/bust.py <userdir> [BustShort|DonchianLongShort|CarverLongShort64|CarverLongShort16]` inside the image, with `DATABASE_URL` set for the funding. It downloads into the userdir once, about 20 minutes.
-
-`python -m lab.futures.gate <userdir>` runs `DonchianLongShort`, `CarverLongShort64` and `CarverLongShort16` the same way and writes their `readiness` rows, market `futures`, one per strategy per venue, each trade net of that venue's measured funding (README, `lab/futures/gate.py`).
-
-To run it on the cluster, apply a one-off Job in namespace `freqtrade` on the live trader digest, `DATABASE_URL` from Secret `trader-db` key `database-url` (the writer), the userdir on an emptyDir, and the `freqtrade-futures` CronJob's affinity, securityContext and priority class. Never run it with `kubectl exec` in a running pod. Its printed dict is the ready count per venue; the rows it wrote are in `readiness`.
-
-The first run, Job `trader-futures-gate-tr477` on 2026-12-07 (about 33 minutes, 3Gi limit), wrote 6 rows, ready on neither venue. okx's funding series covers only 7 to 9 trades per strategy over 2 to 3 windows. kucoin covers 21 to 73 trades over 12 to 21 windows, and every strategy has a negative expectancy there (CarverLongShort64's whole interval sits below 0). All 6 rows fail the 250 out-of-sample trades gate.
+The scripts (`lab/futures/research/bust.py` and its strategies) and the gate (`lab/futures/gate.py`) were removed by tr-687 with the futures league; `232267d` is the last commit holding them. The first gate run, Job `trader-futures-gate-tr477` on 2026-12-07 (about 33 minutes, 3Gi limit), wrote 6 `readiness` rows, market `futures`, which stay in the database. It was ready on neither venue: okx's funding series covers only 7 to 9 trades per strategy over 2 to 3 windows; kucoin covers 21 to 73 trades over 12 to 21 windows, and every strategy has a negative expectancy there (CarverLongShort64's whole interval sits below 0).

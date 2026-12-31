@@ -13,7 +13,6 @@ from prometheus_client.core import GaugeMetricFamily
 from psycopg.rows import dict_row
 
 from lab import inputs
-from lab.futures import paper as futures
 from lab.core.db import connect
 from lab.events import paper_venues, quiet_limits, sweep_ages
 from lab.core.config import load_config
@@ -205,8 +204,6 @@ def watch_metrics(now, watch):
         # A paper account is read only when its league's pass marks it, once a 5-min CronJob at the
         # fastest, so `unseen` (five watcher cadences) would be one pass with no slack: it gets its league's own
         # freshness limit, past which that league takes no entries either.
-        if w["venue"] == futures.VENUE:
-            return max(unseen, futures.load_config()["paper"]["max_mark_age_h"] * 3600)
         if w["venue"]:
             return max(unseen, venues.get(w["venue"], book) * 60)
         return unseen
