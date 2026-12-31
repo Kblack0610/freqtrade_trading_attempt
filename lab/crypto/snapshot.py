@@ -19,8 +19,8 @@ and some from after it.
 
 fetch [exchange ...] (in each lab pod, before its job): downloads the latest manifest's files for those exchanges
 (all, with none named) into LAB_RESULTS/data and prints the manifest digest. A named exchange gets only the series of
-its whitelist and informative pairs (backfill.read_pairs): the listings' universe stays on the PVC, where
-lab/crypto/survivorship.py reads it, and off the walk-forward pods' disk.
+its whitelist and informative pairs (backfill.read_pairs): the listings' universe stays on the PVC. Its finished
+daily closes are copied to pair_closes for lab/system/survivorship.py.
 
 Every fetch read and download retries a transient object-store error (a 503, a throttle, a dropped connection,
 a blob whose sha256 does not match: transient()) after each of RETRY_WAITS_S, jittered so shards that failed together

@@ -33,8 +33,8 @@ def test_every_market_package_exists():
 def test_lab_imports_sees_a_market_import(tmp_path):
     """Negative control: the scanner catches both import forms."""
     f = tmp_path / "x.py"
-    f.write_text("from lab import events\nfrom lab.crypto.analyze import main\nimport lab.sports.odds\n")
-    assert lab_imports(f) == {"lab.events", "lab.crypto.analyze", "lab.sports.odds"}
+    f.write_text("from lab import events\nfrom lab.crypto.backfill import main\nimport lab.sports.odds\n")
+    assert lab_imports(f) == {"lab.events", "lab.crypto.backfill", "lab.sports.odds"}
 
 
 # The clean-root guard (docs/systematic-trading.md): one system, one risk module, no ROI table, no lane reaching into
@@ -158,7 +158,7 @@ def test_the_guard_fails_on_each_planted_violation(tmp_path):
         ("lab/c.py", "import math\nv = s * math.sqrt(365)\n", second_risk_math),
         ("user_data/strategies/system/R.py", "minimal_roi = {'0': 0.02}\n", roi_tables),
         ("user_data/strategies/system/config.json", '{"minimal_roi": {"60": 0.1}}', roi_tables),
-        ("lab/events/y.py", "from lab.crypto import confidence\n", lane_crypto_imports),
+        ("lab/events/y.py", "from lab.crypto import snapshot\n", lane_crypto_imports),
         ("lab/inputs/y.py", "import lab.crypto.pairs\n", lane_crypto_imports),
     ]
     for rel, text, scan in plants:

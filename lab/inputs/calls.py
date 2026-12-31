@@ -174,6 +174,7 @@ def add(conn, a: argparse.Namespace, now: dt.datetime) -> int:
 def main(argv: list[str] | None = None, now: dt.datetime | None = None) -> int:
     ap = argparse.ArgumentParser(prog="lab.inputs.calls")
     sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("score", help="score settled call horizons")
     p = sub.add_parser("add", help="record a call before its entry close prints")
     p.add_argument("--who", required=True, choices=("human", "agent", "rule"))
     p.add_argument("--author", required=True)
@@ -189,6 +190,8 @@ def main(argv: list[str] | None = None, now: dt.datetime | None = None) -> int:
     a = ap.parse_args(argv)
     now = now or dt.datetime.now(dt.timezone.utc)
     with connect(autocommit=True) as conn:
+        if a.cmd == "score":
+            return int(bool(run(conn, now=now)["calls_unscored"]))
         call_id = add(conn, a, now)
     print(f"calls: recorded call {call_id}", flush=True)
     return 0

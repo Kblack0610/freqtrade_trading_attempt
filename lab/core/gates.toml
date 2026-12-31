@@ -31,7 +31,7 @@ start = 2026-05-01
 
 
 [preregistered]
-# Strategies lab/crypto/walkforward.py runs as written, never tuned, each fold under the parameter defaults its source
+# Legacy preregistration settings retained until the shared-config prune (P14). Strategies ran under the defaults their source
 # declares, so each is one trial (docs/pipeline.md, The real-money bar). The value is the venues it walks on besides
 # WF_EXCHANGES.
 # The system (user_data/strategies/system/family.toml, tr-574): every number set once from the book, so the walk forward
@@ -39,7 +39,7 @@ start = 2026-05-01
 SystemD = []
 
 [confidence]
-# Whether a strategy has earned real money, from lab/crypto/confidence.py. Stricter than [promote], which only decides
+# Real-money thresholds: lab/system/gates.py reads the applicable values. [promote] historically decided
 # who enters the dry-run league. No literature sets these numbers; each one is a judgment call.
 # Every gate here passes and the score reaches this, or the strategy is not ready.
 ready_score = 90
@@ -96,7 +96,7 @@ detail_timeframe = "1m"
 # its own size, so a fold never holds a whole month of intrabar candles at once. Shorter pieces force-exit more trades at
 # their boundaries; the stored scenario counts them (boundary_exits).
 detail_chunk_days = 7
-# Survivorship (lab/crypto/survivorship.py): each venue here reruns the newest survivorship_folds tuned folds of every
+# Legacy fold settings retained until P14; the system reads survivorship_min_coverage. Each venue previously reran folds of every
 # strategy over the pairs it listed at each test month's start (pair_listings), delisted ones included. The gate passes
 # when at least survivorship_min_coverage of those pairs have candles over their listed part of the month, the reruns
 # hold min_member_trades, and their interval low is above zero. A venue not listed here fails as not tested: it has no
@@ -134,7 +134,7 @@ decay_false_alarm_trades = 1000
 
 
 [book]
-# What a scored strategy might return, from lab/crypto/book.py. Paths resample runs of this many months.
+# Legacy scoring settings retained until P14. Paths resampled runs of this many months.
 horizon_months = [12, 60]
 block_months = 3
 # Down this share of capital from peak: exit everything and stay stopped. The day limit is [watcher] day_loss.
@@ -153,7 +153,7 @@ tax_long = 0.15
 # secondary sources. Refresh it by hand; a projection holds it flat, which no real rate does.
 tbill_yield = 0.044
 # A stage may hold in open trades at most this fraction of Kelly computed on the one-sided lower bound of the edge at
-# this z (lab docs/risk.md section 4): quarter Kelly keeps 44% of the growth. lab/crypto/book.py kelly_ceiling.
+# this z (lab docs/risk.md section 4): quarter Kelly keeps 44% of the growth.
 kelly_fraction = 0.25
 kelly_z = 1.645
 # The coins whose equal-weight daily closes give that sigma, from REGIME_EXCHANGE's 1d candles: the bots are one bet
@@ -197,7 +197,7 @@ max_open = 3
 
 
 [volatility]
-# From lab/crypto/volatility.py: a day's realized variance is the sum of its squared candle log returns at this timeframe,
+# Legacy volatility-study settings retained until P14: realized variance summed squared candle log returns at this timeframe,
 # kept when it has at least this share of its candles.
 timeframe = "5m"
 min_day_share = 0.9
@@ -258,7 +258,7 @@ price_stale_hours = { crypto = 32, etf = 120 }
 
 
 [mixtures]
-# lab/crypto/mixtures.py: strategies run together, fit on past walk-forward months and scored on the next. Every spec
+# Legacy mixture-study settings retained until P14: strategies fit on past months and scored on the next. Every spec
 # scored is a `trials` row, so a bigger search raises the deflated Sharpe bar. Judgment calls, not evidence.
 # Which walk-forward return a sleeve is: tuned (hyperopt's parameters on months it never saw) or base.
 variant = "tuned"
@@ -281,7 +281,7 @@ show = 10
 
 
 [diversity]
-# lab/crypto/diversity.py: the nightly analysis groups BTC-residual daily returns into clusters, a cluster being one
+# Legacy diversity-study settings retained until P14: BTC-residual daily returns grouped into clusters, a cluster being one
 # bet whatever its family label. The strategy card reads `window` and `payoff_haircut`. Judgment calls, not evidence.
 window = "365d"
 # Two strategies whose daily returns correlate above this are one.
@@ -291,7 +291,7 @@ max_rho = 0.5
 payoff_haircut = 0.5
 
 [diagnostics]
-# The system's nightly checks (lab/crypto/diagnostics.py, Systematic Trading Ch15). They report only; nothing re-fits
+# Legacy diagnostics settings retained until P14 (Systematic Trading Ch15). They reported only; nothing re-fit
 # from them. Each reads the last `days` days and the strategy_windows row named `window`; realised volatility needs
 # min_days daily returns.
 days = 365

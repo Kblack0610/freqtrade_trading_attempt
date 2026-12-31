@@ -121,19 +121,6 @@ def test_reconnecting_gives_up_after_its_budget(conn, monkeypatch):
             r.execute("SELECT 1")
 
 
-def test_walkforward_records_its_shard_after_postgres_restarted(conn, monkeypatch):
-    """2026-11-26 and 11-27: Postgres moved hours into the night and close_shard failed on the dead connection."""
-    from lab.crypto import walkforward
-
-    monkeypatch.setattr(walkforward, "SHARDS", 1)
-    with db.Reconnecting() as r:
-        shard_id = r.execute("INSERT INTO runs (kind, name, raw, started_at) VALUES ('walkforward_shard', 'night#0', '{}', "
-                             "now()) RETURNING id").fetchone()[0]
-        kill(conn, r)
-        rows = db.close_shard(r, "walkforward", shard_id, "night", {"folds_run": 3}, True, walkforward.SHARDS)
-    assert [(ok, raw) for _, ok, raw in rows] == [(True, {"folds_run": 3})]
-
-
 class DropsBefore(db.Reconnecting):
     """Loses its connection once, just before the statement that starts with `at`, as a server reset mid-write does."""
 
@@ -169,23 +156,3 @@ def test_atomically_inside_a_transaction_still_raises(conn):
         with pytest.raises(db.psycopg.OperationalError):
             with r.transaction():
                 r.atomically(lambda: r.execute("SELECT 2"))
-
-
-def test_volatility_rewrites_its_tables_after_a_lost_connection(conn, tmp_path):
-    """2026-12-06: the analysis finished every chunk, then the server reset the connection in volatility.run's write."""
-    import numpy as np
-
-    from lab.crypto import volatility
-    from lab.tests.test_volatility import CFG, candles, persistent
-
-    path = tmp_path / "btc.feather"
-    candles(np.sqrt(persistent(1000, 20)) * 40, start="2023-08-01", seed=0).to_feather(path)
-    conn.execute("INSERT INTO vol_verdict (exchange, baseline, pairs, days, har_qlike, baseline_qlike, har_wins) "
-                 "VALUES ('stale', 'mean', 1, 1, 0, 0, false)")
-    with DropsBefore(conn, "DELETE FROM vol_forecasts") as r:
-        out = volatility.run(r, {"binanceus": {"BTC/USD": path}}, CFG)
-        assert r.at == ""
-    assert out["vol_scores"] > 0 and out["vol_forecasts"] > 0
-    assert conn.execute("SELECT count(*) FROM vol_scores").fetchone()[0] == out["vol_scores"]
-    assert conn.execute("SELECT count(*) FROM vol_forecasts").fetchone()[0] == out["vol_forecasts"]
-    assert conn.execute("SELECT count(*) FROM vol_verdict WHERE exchange = 'stale'").fetchone()[0] == 0

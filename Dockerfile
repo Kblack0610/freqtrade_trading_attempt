@@ -1,6 +1,6 @@
 # The trader image: the pinned Freqtrade release plus this repo, so the bots, the jobs
 # and the site all run one artifact. home-config pins it by digest.
-# The base is pinned by digest, so a re-pushed tag cannot change what a cached backtest ran on (lab/crypto/reproduce.py).
+# The base is pinned by digest, so a re-pushed tag cannot change the runtime behind an image build.
 ARG FREQTRADE_IMAGE=freqtradeorg/freqtrade:2026.10@sha256:0cc4b6dc9b16e0516d27efae1765e925da7d6aea5c8f3c3825930ffe3098d7c7
 FROM ${FREQTRADE_IMAGE}
 

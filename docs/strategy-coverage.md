@@ -1,5 +1,7 @@
 # Strategy coverage: every strategy in dry run, every family as a trial
 
+Historical report: scoring modules named below describe revision `6c8a640`; those modules and their scheduled jobs are retired. Current engine evidence is described in [the pipeline](pipeline.md#system-results-and-gates).
+
 Two questions from 2026-11-09: can every strategy run as a dry-run bot, and does the repo cover every strategy family people trade. Numbers measured on home-k3s that day.
 
 ## Every strategy in dry run
@@ -18,7 +20,7 @@ Freqtrade runs one strategy per process, so many strategies per bot means one pr
 
 - Several freqtrade processes in one pod: each still needs its own roughly 300 MiB (Python, ccxt, pandas), so the only saving is the PVC, which local-path does not really reserve. It breaks the one-pod-one-row roster that ingest, the watcher and the metrics read.
 - Producer and consumer mode: a consumer gets the producer's analysed dataframe, which holds one strategy's indicators, so the other strategies would not run their own logic.
-- One strategy that ORs every signal: that is a new strategy, and it forward-tests none of the originals. Running strategies together is what `lab/crypto/mixtures.py` scores.
+- One strategy that ORs every signal: that is a new strategy, and it forward-tests none of the originals. Running strategies together is what `mixtures.py` scores.
 
 ### What every strategy on one venue costs
 
@@ -88,10 +90,10 @@ The catalogue above says which mechanisms exist. A strategy's label does not pro
 | Venue | binanceus, coinbase, kraken, okx, kucoin | the backtest's exchange |
 | Trade frequency | trades a month, in terciles across the scanned strategies | trade counts |
 
-- **A cell's elite** is the strategy x venue with the highest low end of the 365-day Sharpe interval among those in the cell, the same score `aggressive` ranks by. `lab/crypto/diversity.py` builds the cells from `[diversity]` in `lab/core/gates.toml`.
+- **A cell's elite** is the strategy x venue with the highest low end of the 365-day Sharpe interval among those in the cell, the same score `aggressive` ranks by. `diversity.py` builds the cells from `[diversity]` in `lab/core/gates.toml`.
 - **Two strategies are one** when their daily returns correlate at |rho| over 0.5 (the correlation matrix behind the `max_rho` promote gate), whatever cells they sit in. A family tag that disagrees with that, such as a "trend" strategy at rho 0.9 with a mean-reversion one, is fixed in `lab/crypto/families.toml`.
 - **A diverse pick** is greedy: the best elite first, then each next elite whose edge before fees is above 0 on its own venue and on okx or kucoin, and whose BTC-residual daily returns have |rho| 0.5 or under to every one already picked (the picker was retired in tr-606). BTC is taken out first because it is the one source most strategies share: on 2026-11-09 the first principal component of the binanceus 365-day matrix was 28% of the variance at rho 0.84 with BTC, and the effective count was 10.9 raw, 27.6 with BTC removed (tr-211). The pick prints the picks' residual effective count beside that of the same number of best elites with no cut; it is a report, not a gate.
-- **Residual clusters** are the bets the returns say there are, beside the family labels, which are weak (within-family rho 0.28, across families 0.19, tr-211). The nightly analysis (`lab/crypto/analyze.py` `cluster_rows`, `lab/crypto/diversity.py` `clusters`) takes BTC out of each series' last 365 days per venue, then clusters on 1 - |rho| with average linkage cut at the same 0.5, into `residual_clusters`; `residual_venues` keeps each venue's cluster count and residual effective count. A cluster holding several families is one bet under several names.
+- **Residual clusters** are the bets the returns say there are, beside the family labels, which are weak (within-family rho 0.28, across families 0.19, tr-211). The nightly analysis (`analyze.py` `cluster_rows`, `diversity.py` `clusters`) takes BTC out of each series' last 365 days per venue, then clusters on 1 - |rho| with average linkage cut at the same 0.5, into `residual_clusters`; `residual_venues` keeps each venue's cluster count and residual effective count. A cluster holding several families is one bet under several names.
 
 ### Search wide, forward-test few
 

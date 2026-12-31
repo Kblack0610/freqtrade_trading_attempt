@@ -91,12 +91,13 @@ def test_stop_on_failure_skips_the_rest(steps_ran):
     assert calls == ["x.a"]
 
 
-def test_walkforward_stops_on_a_failed_fetch_and_expands_the_exchanges(steps_ran, monkeypatch):
+def test_stop_on_failure_expands_environment_arguments(steps_ran, monkeypatch):
     calls, codes = steps_ran
-    monkeypatch.setenv("WF_EXCHANGES", "binanceus kraken")
+    monkeypatch.setenv("TEST_EXCHANGES", "binanceus kraken")
     seen = []
     monkeypatch.setattr(jobs_main.subprocess, "call", lambda argv: seen.append(argv) or 1)
-    assert jobs_main.run("walkforward", JOBS) == 1
+    job = jobs_main.Job(["lab.crypto.snapshot fetch $TEST_EXCHANGES", "next.step"], stop_on_failure=True)
+    assert jobs_main.run("fetch", {"fetch": job}) == 1
     assert [a[2:] for a in seen] == [["lab.crypto.snapshot", "fetch", "binanceus", "kraken"]]
 
 
@@ -131,3 +132,10 @@ def test_a_skip_ends_the_job_with_0_and_runs_nothing_after_it(steps_ran):
     codes.update({"x.a": jobs_main.SKIP})
     assert jobs_main.run("j", {"j": jobs_main.Job(["x.a", "x.b", "x.c"])}) == 0
     assert calls == ["x.a"]
+
+
+def test_call_rules_scores_outcomes_even_when_the_feed_step_fails(steps_ran):
+    calls, codes = steps_ran
+    codes.update({"lab.inputs.call_rules": 1, "score": 0})
+    assert jobs_main.run("call-rules", JOBS) == 1
+    assert calls == ["lab.inputs.call_rules", "score"]

@@ -1,4 +1,4 @@
-"""The one readiness table and its one writer. Every gate (lab/crypto/confidence.py for crypto, lab/events/families.py for
+"""The one readiness table and its one writer. Every gate (lab/system/gates.py for the book, lab/events/families.py for
 event contracts) hands its verdict rows to
 store(); every reader selects from `readiness` by market.
 

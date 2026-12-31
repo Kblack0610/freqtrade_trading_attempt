@@ -4,8 +4,7 @@ Binance.US keeps a delisted symbol in api/v3/exchangeInfo as status BREAK, and i
 pair's candles (docs tr-449, findings 1-3). So the universe is every TRADING or BREAK symbol quoted in USDT, a pair's
 window is its first and last 1h candle (the venue's own record, not a metadata date), and a pair counts as listed in a
 month when its window overlaps it. `refresh` writes pair_windows and pair_listings; `backfill_universe` downloads the
-candles of every listed pair into the backfill datadir, so lab/crypto/survivorship.py can rerun a month over the pairs
-listed then. A delisted (BREAK) pair gets its whole window at every backfill timeframe, as Freqtrade's download-data
+candles of every listed pair into the backfill datadir. A delisted (BREAK) pair gets its whole window at every backfill timeframe, as Freqtrade's download-data
 would for a live one (it skips a pair the exchange no longer lists); a live pair gets UNIVERSE_TIMEFRAMES from
 UNIVERSE_FROM, the months the reruns read (1m left out: a year of it is about 500 calls a pair). A series already on disk
 is fetched from its last candle on, and a run starts no series after UNIVERSE_BUDGET_S, so the hourly backfill fills

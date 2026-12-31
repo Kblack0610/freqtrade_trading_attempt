@@ -1,12 +1,14 @@
 # Other engines
 
+Historical report: scoring modules named below describe revision `6c8a640`; those modules and their scheduled jobs are retired. Current engine evidence is described in [the pipeline](pipeline.md#system-results-and-gates).
+
 Two engines were weighed against the ones trader runs: vectorbt as a fast pre-screen ahead of the Freqtrade backtest, and barter-rs as a Rust live executor. Both are NO-GO for now ([avenues register](avenues.md)). This page holds the evidence and what would change the verdict.
 
 ## vectorbt as a pre-screen
 
 Question: can a vectorized engine rank parameter sets fast enough, and closely enough to Freqtrade, to decide which sets earn a full Freqtrade run?
 
-**Method (2026-12-02).** BtcTrend200 on Kraken BTC/USD 1d, 4,799 candles from 2013-10-11, trades from 2014-06-08 to 2026-12-01. The Freqtrade side is the production path (`Cli.backtest` in `lab/crypto/analyze.py`, one subprocess per run) with the pair whitelist cut to BTC/USD. The vectorbt side (1.2.2) uses the same candles and fee (0.0085 a side): the signal on a candle's close fills at the next open, the stop is checked on the low and priced from the fill, and the history before the start is the 240 candles Freqtrade loads. Five parameter sets (trend days, stop) went through both engines, then 1,000 sets (100 to 299 days, stops 5% to 25%) through vectorbt alone. It ran in the trader image at revision `0defb23` on asus-laptop, 4 CPUs, with vectorbt installed into the throwaway container. vectorbt is not in the image.
+**Method (2026-12-02).** BtcTrend200 on Kraken BTC/USD 1d, 4,799 candles from 2013-10-11, trades from 2014-06-08 to 2026-12-01. The Freqtrade side is the production path (`Cli.backtest` in `analyze.py`, one subprocess per run) with the pair whitelist cut to BTC/USD. The vectorbt side (1.2.2) uses the same candles and fee (0.0085 a side): the signal on a candle's close fills at the next open, the stop is checked on the low and priced from the fill, and the history before the start is the 240 candles Freqtrade loads. Five parameter sets (trend days, stop) went through both engines, then 1,000 sets (100 to 299 days, stops 5% to 25%) through vectorbt alone. It ran in the trader image at revision `0defb23` on asus-laptop, 4 CPUs, with vectorbt installed into the throwaway container. vectorbt is not in the image.
 
 **Negative control.** The as-written set through Freqtrade twice gave identical trades.
 

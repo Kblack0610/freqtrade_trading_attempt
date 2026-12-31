@@ -27,14 +27,6 @@ def test_metrics_read_the_newest_state(conn):
                  "('a', %s, false, 9, 5), ('a', %s, true, 2, 1.5), ('b', %s, NULL, NULL, -2)",
                  (NOW - dt.timedelta(hours=3), NOW - dt.timedelta(hours=1), NOW - dt.timedelta(minutes=30)))
     conn.execute("UPDATE bot_snapshots SET error = 'connection refused' WHERE bot = 'b'")
-    conn.execute("INSERT INTO runs (kind, name, raw, started_at, finished_at, ok) VALUES "
-                 "('analysis', 'old', '{}', %s, %s, true), ('analysis', 'bad', '{}', %s, %s, false), "
-                 "('analysis', 'now', '{}', %s, NULL, NULL), "
-                 "('reproduce', 'old', '{\"checked\": 4, \"mismatch\": 0}', %s, %s, true), "
-                 "('reproduce', 'new', '{\"checked\": 3, \"mismatch\": 1}', %s, %s, true)",
-                 (NOW - dt.timedelta(days=2), NOW - dt.timedelta(days=2) + dt.timedelta(hours=1),
-                  NOW - dt.timedelta(days=1), NOW - dt.timedelta(days=1) + dt.timedelta(hours=1), NOW,
-                  NOW - dt.timedelta(days=2), NOW - dt.timedelta(days=2), NOW - dt.timedelta(hours=2), NOW - dt.timedelta(hours=1)))
     conn.execute("INSERT INTO data_coverage (exchange, pair, timeframe, last_ts) VALUES "
                  "('kraken', 'BTC/USD', '5m', %s), ('kraken', 'ETH/USD', '5m', %s)",
                  (NOW - dt.timedelta(minutes=20), NOW - dt.timedelta(hours=5)))
@@ -46,6 +38,7 @@ def test_metrics_read_the_newest_state(conn):
                  "('a', 0, 'ETH/USD', 'matched', 60, 0.002, 0, -0.004), ('a', 1, 'ETH/USD', 'bt_only', NULL, NULL, NULL, NULL)")
     m = scrape(TraderCollector(db.connect))
     assert m["trader_db_up"] == 1
+    assert not [key for key in m if key.startswith(("trader_run_", "trader_repro_"))]
     assert m['trader_reconcile_trades{bot="a",kind="bt_only"}'] == 1
     assert m['trader_shortfall{bot="a",component="price"}'] == 0.002
     assert m['trader_shortfall_delay_seconds{bot="a"}'] == 60
@@ -56,11 +49,6 @@ def test_metrics_read_the_newest_state(conn):
     assert m['trader_bot_profit_pct{bot="a",cohort="league"}'] == 1.5
     assert m['trader_bot_profit_pct{bot="b",cohort="aggressive"}'] == -2
     assert 1700 < m["trader_ingest_age_seconds"] < 1900
-    assert m['trader_run_ok{kind="analysis"}'] == 0
-    assert m['trader_run_started_timestamp_seconds{kind="analysis"}'] == NOW.timestamp()
-    assert m['trader_run_last_ok_timestamp_seconds{kind="analysis"}'] == (NOW - dt.timedelta(days=2, hours=-1)).timestamp()
-    assert 'trader_run_ok{kind="walkforward"}' not in m
-    assert m["trader_repro_checked"] == 3 and m["trader_repro_mismatch"] == 1 and m['trader_run_ok{kind="reproduce"}'] == 1
     assert 1100 < m['trader_candle_age_seconds{exchange="kraken"}'] < 1300
     assert m['trader_coverage_series{exchange="kraken"}'] == 2
     assert 28700 < m['trader_futures_age_seconds{exchange="okx",kind="funding"}'] < 28900

@@ -3,7 +3,7 @@
 # with the first nonzero code. The last step replaces the runner (exec) when every step before it passed, so a one-step
 # job is PID 1 in its pod and gets the pod's SIGTERM itself, as the module path command did (the league's freqtrade).
 # A job written { steps = [...], stop_on_failure = true } stops at its first failing step instead, like `a && b`.
-# A step may name an env var ($WF_EXCHANGES); it is expanded before the step is split.
+# A step may name an env var; it is expanded before the step is split.
 # Moving a module changes this file and nothing in home-config.
 
 [jobs]
@@ -14,10 +14,6 @@ league = ["lab.crypto.bot"]
 # then copies every listed pair's daily closes into pair_closes.
 backfill = ["lab.crypto.backfill", "lab.crypto.listings"]
 ingest = ["lab.crypto.ingest"]
-# Survivorship reruns first, on the PVC that holds the listings' universe, so the analysis's confidence rows read them.
-analysis = ["lab.crypto.survivorship", "lab.crypto.analyze"]
-# A failed candle fetch must not start a walk-forward on an empty disk.
-walkforward = { steps = ["lab.crypto.snapshot fetch $WF_EXCHANGES", "lab.crypto.walkforward"], stop_on_failure = true }
 snapshot-publish = ["lab.crypto.snapshot publish"]
 # Daily funding rates and open interest of the okx and kucoin swaps (lab/futures/funding.py).
 funding = ["lab.futures.funding"]
@@ -25,7 +21,7 @@ funding = ["lab.futures.funding"]
 # and its replay on the closes stored now, the backtest to the lockbox date, then the survivorship books over every binanceus
 # pair. A failed step stops it: the paper pass must not run on a stale price table.
 system = { steps = ["lab.futures.funding", "lab.system.prices", "lab.system.run", "lab.system.backtest", "lab.system.survivorship"], stop_on_failure = true }
-call-rules = ["lab.inputs.call_rules"]
+call-rules = ["lab.inputs.call_rules", "lab.inputs.calls score"]
 wallet = ["lab.money.wallet"]
 nws = ["lab.inputs.nws"]
 nws-obs = ["lab.inputs.nws obs"]

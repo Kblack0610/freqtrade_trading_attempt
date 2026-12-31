@@ -1,6 +1,6 @@
 """Event-to-call rules: a fixture event makes exactly one call and one trial, a repeat or a second event before the
-same close makes no second call, a stale or weak event makes none, an edited rule is a new trial, rule trials stay
-out of the crypto bar, and records() judges a rule against every rule trial."""
+same close makes no second call, a stale or weak event makes none, an edited rule is a new trial,
+and records() judges a rule against every rule trial."""
 
 import datetime as dt
 
@@ -8,9 +8,7 @@ import psycopg
 import pytest
 from psycopg.types.json import Jsonb
 
-from lab.core import risk
 from lab.inputs import call_rules, calls
-from lab.crypto import confidence
 
 ET = calls.ET
 RULE = {"name": "filing-shock", "thesis": "8-K shock", "sources": ["edgar"], "event_types": ["management"],
@@ -35,12 +33,10 @@ def lab(conn):
 
 
 def test_a_rule_over_a_fixture_event_makes_one_call_and_one_trial(lab):
-    crypto = risk.trial_count(lab, confidence.other_lanes(), others=True)
     out = call_rules.run(lab, [item()], NOW, CFG)
     assert out == {"rule_trials": 1, "rule_calls": 1, "rule_events": 1}
     assert lab.execute("SELECT strategy, variant FROM trials WHERE exchange = 'calls'").fetchall() == \
         [("rule:filing-shock", call_rules.variant(RULE))]
-    assert risk.trial_count(lab, confidence.other_lanes(), others=True) == crypto  # another lane's tries do not raise the crypto bar
     got = lab.execute("SELECT who, author, ticker, direction, instrument, entry_session, horizons, benchmark, source, "
                       "signal_source, created_at FROM calls").fetchall()
     assert len(got) == 1

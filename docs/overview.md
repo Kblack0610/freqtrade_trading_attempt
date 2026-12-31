@@ -5,7 +5,7 @@ Trader is a research and paper-trading application built around Freqtrade. This 
 ## Features
 
 - Runs spot strategies in dry-run cohorts from a roster (`lab/crypto/bot.py`).
-- Collects candles and bot results, runs backtests and walk-forward folds, and scores confidence, decay, portfolios and mixtures (`lab/crypto/backfill.py`, `lab/crypto/ingest.py`, `lab/crypto/analyze.py`, `lab/crypto/walkforward.py`).
+- Collects candles and bot results (`lab/crypto/backfill.py`, `lab/crypto/ingest.py`) and stores the systematic book, its backtest and gate verdict (`lab/system/`).
 - Records event-contract markets and evaluates paper accounts across venues (`lab/events/`, [venue reference](markets.md)).
 - Reads wallet and broker balances through the paths in `lab/money/wallet.py` and `lab/money/broker.py`; the Alpaca client in `lab/money/broker.py` restricts orders to the paper endpoint.
 - Shows research results, the leagues and markets through the Forgejo-authenticated site (`web/app.py`), with Prometheus exporters and a loss watcher.

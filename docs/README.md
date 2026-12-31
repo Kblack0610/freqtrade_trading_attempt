@@ -1,20 +1,20 @@
 # Docs
 
-The repo README is the reference for layout, the analysis and the site. These pages go deeper on one subject each.
+The repo README is the reference for layout, the system and the site. These pages go deeper on one subject each.
 
 - Glossary: one vocabulary for the site (paper, league, account, cohort, lane, decision) and the trading terms from lot size to closing line value, in `web/glossary.toml` and rendered on `/guide#glossary`.
 - [Overview](overview.md): features and implementation status.
 - [Architecture](architecture.md): components, data flow and storage boundaries.
 - [Standards](standards.md): contributor checks and their scope.
 - [Deployment](operations/deploy.md): image promotion to home-k3s, verification and rollback.
-- [Pipeline](pipeline.md): the research pipeline step by step in plain words: price data, nightly analysis, walk-forward, scoring, the paper league, where the time goes and troubleshooting.
+- [Pipeline](pipeline.md): the scheduled paper research jobs, stored engine evidence and real-money bar.
 - [Survivorship bands](survivorship-bands.md): the binanceus survivorship gain split by pair volume and spread; it comes from pairs under 10k USDT a day (tr-600).
-- [Walk-forward months](walkforward-months.md): per strategy x venue, the out-of-sample months the walk-forward holds and the cause of every gap, as dated reads of the live table.
+- [Walk-forward months](walkforward-months.md): historical out-of-sample month coverage of the retired scorer.
 - [Operating rules](operating-rules.md): the rules that bind the operator, paper league included, written before any real money.
 - [Brand](brand.md): the site palette and why there is no logo.
 - [Support](support.md): where problems land when the only user is the operator.
 - [Telemetry](telemetry.md): the events the lab records, as the `## Usage events` table `event-catalogue` reads.
-- [Anytime-valid gates](anytime-gates.md): proposed confidence-sequence replacements for the drift and dry run gates, option a chosen, build queued.
+- [Anytime-valid gates](anytime-gates.md): historical confidence-sequence design for the retired per-strategy scorer.
 
 ## Plans
 

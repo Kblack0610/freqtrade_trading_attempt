@@ -16,15 +16,15 @@ Three actions, nothing else:
 
 - **No manual trade.** No forced entry, no forced exit, no order placed or closed by hand in the exchange UI, and no position added to. A bot that is wrong is paused, not overruled.
 - **No parameter edit on a bot with open trades.** The strategy file, its params file, the pair list, the timeframe, the stoploss and the caps stay as they were at the last start until the bot is flat. Change them while it is flat, through a PR, and the change takes effect at the next start.
-- **No edit during a drawdown.** A bad week is not evidence. Retiring a strategy needs the stated decay test (the "not decayed" gate of `lab/crypto/confidence.py`, README "Decay test"), not one drawdown.
-- **No promotion off the news.** A strategy goes to a bot through the trial register and `confidence.ready` only. A coin in the headlines or a hot week is not a reason.
+- **No edit during a drawdown.** A bad week is not evidence. Retiring a strategy needs the stated decay test (the "not decayed" gate of `lab/system/gates.py`).
+- **No promotion off the news.** A strategy goes to a bot through the trial register and the applicable readiness gates only. A coin in the headlines or a hot week is not a reason.
 - **News makes calls, never trades.** An event rule (`lab/inputs/call_rules.py`) may turn a feed item into a scored paper call; it never places an order and never promotes a bot.
 
 ## Cadence
 
 - Read P&L once a week, on a fixed day. The daily loss watcher acts on its own and is not a prompt to decide anything.
 - Judge a decision by whether these rules were followed over a full sample, not by last week's result.
-- Record every override, including a kill switch pull, and every trade idea of your own as a call before it plays out: `python -m lab.inputs.calls add` with the thesis as the reason (README, Calls). The server stamps it and the row cannot be edited, so the record is the one the nightly analysis scores. An override with no call did not happen under the rules.
+- Record every override, including a kill switch pull, and every trade idea of your own as a call before it plays out: `python -m lab.inputs.calls add` with the thesis as the reason (README, Calls). The server stamps it and the row cannot be edited, so the record is the one `lab.inputs.calls score` scores. An override with no call did not happen under the rules.
 
 ## What the code enforces
 

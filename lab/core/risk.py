@@ -89,8 +89,8 @@ def deflated_sharpe(returns, trials: float) -> float | None:
 def trial_count(conn, venues, others: bool = False) -> int:
     """One lane's count in the trial register, `trials`, which keeps a row when its strategy goes: the tries on `venues`,
     or with `others` every try on any other venue. Each lane counts only its own; another lane's tries do not raise its
-    bar. The crypto lab passes the other lanes' venues with `others` (lab/crypto/confidence.py other_lanes), the betting
-    lane its markets venues, the call rules their one venue."""
+    bar. The systematic book passes its system venue, the betting lane its markets venues, and the call rules their
+    one venue."""
     sql = "SELECT count(*) FROM trials WHERE " + ("NOT (exchange = ANY(%s))" if others else "exchange = ANY(%s)")
     return conn.execute(sql, (list(venues),)).fetchone()[0]
 

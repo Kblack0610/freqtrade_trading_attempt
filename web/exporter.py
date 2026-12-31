@@ -20,9 +20,7 @@ from lab.futures.funding import swap_venues
 from lab.money.watcher import BOOK, BOOK_ROW
 from lab.system import store
 from lab.system.instruments import load_registry
-from web.queries import METRIC_BOTS, METRIC_RUNS, METRIC_FUTURES
-
-RUN_KINDS = ("analysis", "walkforward", "reproduce")
+from web.queries import METRIC_BOTS, METRIC_FUTURES
 
 # Every row one watcher pass writes, read or failed, gets that pass's checked_at. A row the newest pass did not write
 # is a bot gone from the roster or an account gone from its league: no pass reads it again, so it would age as blind
@@ -35,9 +33,6 @@ CANDLES = """
 SELECT exchange, max(last_ts) AS newest, max(updated_at) AS updated, count(*) AS series
 FROM data_coverage GROUP BY exchange
 """
-# lab/crypto/reproduce.py: the newest finished reproduce run's counts.
-REPRO = ("SELECT (raw->>'checked')::int AS checked, (raw->>'mismatch')::int AS mismatch FROM runs "
-         "WHERE kind = 'reproduce' AND finished_at IS NOT NULL ORDER BY finished_at DESC LIMIT 1")
 # Event-contract markets (lab/events). A venue counts while it has a recorder sweep in the last week, so a venue
 # whose CronJob is removed stops reporting instead of alerting stale forever.
 SWEEPS = """
@@ -117,10 +112,6 @@ def age(now: dt.datetime, t: dt.datetime | None) -> float | None:
     return None if t is None else (now - t).total_seconds()
 
 
-def ts(t: dt.datetime | None) -> float | None:
-    return None if t is None else t.timestamp()
-
-
 class TraderCollector:
     """One read-only pass over the database per scrape; trader_db_up 0 when that pass fails."""
 
@@ -138,8 +129,6 @@ class TraderCollector:
                 bots = cur.execute(METRIC_BOTS).fetchall()
                 watch = cur.execute(WATCH).fetchall()
                 bank = cur.execute("SELECT breached_at FROM bankroll").fetchall()
-                runs = cur.execute(METRIC_RUNS, (list(RUN_KINDS),)).fetchall()
-                repro = cur.execute(REPRO).fetchall()
                 candles = cur.execute(CANDLES).fetchall()
                 futures = cur.execute(METRIC_FUTURES, {"venues": swap_venues()}).fetchall()
                 sweeps = cur.execute(SWEEPS).fetchall()
@@ -170,11 +159,6 @@ class TraderCollector:
         yield family("trader_bankroll_breached", "1 while the one bankroll is stopped (lab/money/watcher.py): every "
                      "money account takes no entries until a human clears it", [],
                      (([], int(b["breached_at"] is not None)) for b in bank))
-        yield from run_metrics(runs)
-        yield family("trader_repro_checked", "Cached chunks and folds the newest reproduce run ran again and compared",
-                     [], (([], r["checked"]) for r in repro))
-        yield family("trader_repro_mismatch", "Of those, how many came out different from the stored result",
-                     [], (([], r["mismatch"]) for r in repro))
         yield from candle_metrics(now, candles)
         yield family("trader_futures_age_seconds", "Seconds since the newest funding or open interest row of each exchange",
                      ["kind", "exchange"], (([f["kind"], f["exchange"]], age(now, f["newest"])) for f in futures))
@@ -242,17 +226,6 @@ def watch_metrics(now, watch):
     yield family("trader_watch_day_loss_ratio", "Equity lost since the UTC day's first reading, share of capital",
                  ["bot"], (([w["bot"]], None if w["equity"] is None else (w["day_open"] - w["equity"]) / w["capital"])
                            for w in watch))
-
-
-def run_metrics(runs):
-    yield family("trader_run_started_timestamp_seconds", "Start of the newest run of each kind", ["kind"],
-                 (([r["kind"]], ts(r["started_at"])) for r in runs))
-    yield family("trader_run_finished_timestamp_seconds", "End of the newest finished run of each kind", ["kind"],
-                 (([r["kind"]], ts(r["finished_at"])) for r in runs))
-    yield family("trader_run_ok", "1 when the newest finished run of each kind succeeded", ["kind"],
-                 (([r["kind"]], None if r["ok"] is None else int(r["ok"])) for r in runs))
-    yield family("trader_run_last_ok_timestamp_seconds", "End of the newest successful run of each kind", ["kind"],
-                 (([r["kind"]], ts(r["last_ok_at"])) for r in runs))
 
 
 def candle_metrics(now, candles):

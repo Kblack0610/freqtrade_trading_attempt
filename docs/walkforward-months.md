@@ -1,6 +1,8 @@
 # Walk-forward out-of-sample months
 
-Which test months the nightly walk-forward ([pipeline Step 3](pipeline.md#step-3-walk-forward-tuning-tested-on-unseen-months), `lab/crypto/walkforward.py`) holds per strategy x venue, and why each month it lacks is missing. Each section is one dated read of the live `walkforward` table against one named run; a newer section supersedes the older one.
+Historical report: scoring modules named below describe revision `6c8a640`; those modules and their scheduled jobs are retired. Current engine evidence is described in [the pipeline](pipeline.md#system-results-and-gates).
+
+Which test months the nightly walk-forward (`walkforward.py`) holds per strategy x venue, and why each month it lacks is missing. Each section is one dated read of the live `walkforward` table against one named run; a newer section supersedes the older one.
 
 How a section is read: the expected months are `walkforward.folds()` for the live settings (every whole month before the lockbox whose 180-day training span starts on or after the venue's first candle), the first candle is `analyze.coverage()` over `data_coverage`, and each expected month is either an ok row, a failed row (its stored error), or no row. The rows' fold keys cannot be recomputed off the cluster (the candle digests read the lab's candle files), so a stored ok row may still be one the run counts in `folds_left`; the run's own counts say how many.
 

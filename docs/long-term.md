@@ -1,5 +1,7 @@
 # Long term against short term
 
+Historical report: scoring modules named below describe revision `6c8a640`; those modules and their scheduled jobs are retired. Current engine evidence is described in [the pipeline](pipeline.md#system-results-and-gates).
+
 The written answer to work order 7 of the real-money plan (calm-lagoon, tr-110): does an active strategy beat holding BTC, BTC and ETH, monthly DCA, a 200-day trend filter, or cash in T-bills, on return, drawdown and tax drag? Numbers are from the live trader DB, read on 2026-12-01 after the 02:45 analysis and the 01:00 walk-forward. Nothing here trades: a core holding is the human's own purchase, and the guard rules in [live.md](live.md) and [the real-money bar](pipeline.md#the-real-money-bar) still govern any active sleeve.
 
 ## Recommendation
@@ -15,7 +17,7 @@ Hold a core position of BTC and keep the active sleeve at zero for now. Active m
 
 ## The benchmark rows
 
-From the `benchmarks` table, rebuilt by every analysis from daily BTC and ETH closes (`lab/crypto/book.py` `benchmark_rows`). Every row in a window starts on the same day. A fee of 0.4% a side (`[book] benchmark_fee`) is taken on each buy and sell. Tax is 24% short term and 15% long term (`[book] tax_short`, `tax_long`), labelled guesses until a CPA answers; this is not tax advice. Drag is the share of the pre-tax gain that tax takes. DCA's return is the mean over its monthly lots, so it has no annual rate.
+From the `benchmarks` table, rebuilt by every analysis from daily BTC and ETH closes (`book.py` `benchmark_rows`). Every row in a window starts on the same day. A fee of 0.4% a side (`[book] benchmark_fee`) is taken on each buy and sell. Tax is 24% short term and 15% long term (`[book] tax_short`, `tax_long`), labelled guesses until a CPA answers; this is not tax advice. Drag is the share of the pre-tax gain that tax takes. DCA's return is the mean over its monthly lots, so it has no annual rate.
 
 | Window | Row | Return | A year | Worst drawdown | After tax | Drag | Trades |
 |---|---|---|---|---|---|---|---|
@@ -45,7 +47,7 @@ The whole-history window starts on 2016-12-05, the first day BTC's 200-day mean 
 
 Two stores compare strategies with hold, and they disagree. Only one of them measures wallet returns.
 
-**The readiness gate is the one to read.** `readiness` (`lab/crypto/confidence.py`) scores each strategy and venue on out-of-sample walk-forward trades. Its excess-over-hold gate weights each trade by its capital share, so it is a wallet return set against hold over the same days. Of 1,013 crypto rows, 71 have a score, 0 are ready, and 10 have the low end of that excess above zero. All 10 fail other gates:
+**The readiness gate is the one to read.** `readiness` (`confidence.py`) scores each strategy and venue on out-of-sample walk-forward trades. Its excess-over-hold gate weights each trade by its capital share, so it is a wallet return set against hold over the same days. Of 1,013 crypto rows, 71 have a score, 0 are ready, and 10 have the low end of that excess above zero. All 10 fail other gates:
 
 | Venue | Strategy | Score | Excess over hold, low | Gates failed include |
 |---|---|---|---|---|

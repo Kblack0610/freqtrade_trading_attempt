@@ -198,8 +198,7 @@ def declared_informative(root: Path) -> set[tuple[str, str]]:
 
 
 def read_pairs(exchange: str) -> set[str]:
-    """The pairs a backtest or walk-forward on this venue reads: its whitelist and declared informative pairs. The
-    listings' universe (lab/crypto/listings.py) shares the datadir but only lab/crypto/survivorship.py reads it."""
+    """The snapshot pairs: whitelist and declared informative pairs, excluding the listings' universe."""
     return {*pairs_of(exchange), *(p for p, _ in informative_of(exchange))}
 
 

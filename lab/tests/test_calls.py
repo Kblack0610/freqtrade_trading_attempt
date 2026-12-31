@@ -171,3 +171,16 @@ def test_add_refuses_an_entry_whose_close_has_printed(conn):
     cid = calls.add(conn, argparse.Namespace(**{**vars(a), "entry": None}), at(D(2026, 11, 13), 17))
     assert conn.execute("SELECT ticker, benchmark, entry_session, horizons FROM calls WHERE id = %s", (cid,)).fetchone() \
         == ("NVDA", "SMH", D(2026, 11, 16), [1, 5])
+
+
+@pytest.mark.parametrize("counts,code", [
+    ({"calls_scored": 1, "calls_pending": 0, "calls_unscored": 0}, 0),
+    ({"calls_scored": 0, "calls_pending": 1, "calls_unscored": 0}, 0),
+    ({"calls_scored": 0, "calls_pending": 0, "calls_unscored": 1}, 1),
+])
+def test_score_command_keeps_the_overdue_failure_contract(conn, monkeypatch, counts, code):
+    seen = []
+    monkeypatch.setattr(calls, "run", lambda c, now: seen.append((c, now)) or counts)
+    now = dt.datetime(2026, 11, 20, tzinfo=dt.timezone.utc)
+    assert calls.main(["score"], now=now) == code
+    assert len(seen) == 1 and seen[0][1] == now

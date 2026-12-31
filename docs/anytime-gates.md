@@ -1,12 +1,14 @@
 # Anytime-valid paper gates (proposed design)
 
+Historical report: scoring modules named below describe revision `6c8a640`; those modules and their scheduled jobs are retired. Current engine evidence is described in [the pipeline](pipeline.md#system-results-and-gates).
+
 Status: built 2026-11-11 (task tr-180) as option a. Ask K21YCW was answered "a" by the fleet judge the same day, and the human can override it. This is phase 8 of the plan `magical-stargazing-owl`.
 
 What differs from the design below: both sequences use the betting confidence sequence (`metrics.confidence_sequence`), not the empirical-Bernstein boundary for drift, so there is one method to test; the alpha split is Bonferroni over the bots live now; drift gaps are now stored per trade (`drift.gaps`, migration 040), so the "no recompute" line holds only for returns. Bounds (`drift_bound`, `live_return_bounds`) and alpha are in `[confidence]` of `lab/core/gates.toml`; removed keys: `min_drift_trades`, `min_live_trades`.
 
 ## What it would replace
 
-Two gates in `lab/crypto/confidence.py` judge a candidate by its paper (dry-run) bot:
+Two gates in `confidence.py` judge a candidate by its paper (dry-run) bot:
 
 | Gate | Today (`[confidence]` in `lab/core/gates.toml`) | What it costs |
 |---|---|---|
@@ -76,7 +78,7 @@ One PR in this repo:
 
 - `lab/metrics.py`: the two confidence sequences, numpy, each with a coverage test that simulates optional stopping (the negative control: a fixed-sample t test read every night breaks its alpha; the sequence keeps it).
 - `lab/core/gates.toml` `[confidence]`: the alpha and the floors the answer names; removed keys go in the same PR.
-- `lab/crypto/confidence.py`: the drift and dry run gates read the sequences.
+- `confidence.py`: the drift and dry run gates read the sequences.
 - `docs/pipeline.md`: the gate table rows for drift and dry run.
 
 No cache key changes and no recompute: the sequences read paper trades and drift rows that ingest already stores.
