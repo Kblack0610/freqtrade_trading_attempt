@@ -1,0 +1,253 @@
+# The instrument registry (lab/system/instruments.py): one table per underlying, each appearing once. Adding an
+# instrument is a row here; nothing else names it.
+#
+# class     asset class: etf or crypto
+# group     the handcrafting group its weight comes from ([groups] below)
+# venue     where its prices come from and where a fill would go: alpaca (US ETFs) or okx (USDT perpetual swaps)
+# symbol    the venue's symbol (ccxt's unified symbol for okx)
+# days      trading days a year, which annualise its daily volatility: 252 for an ETF, 365 for a coin
+# short     whether the book may hold it short
+# cost_bps  cost per side as a fraction of the notional, in basis points: an ETF's half spread (Alpaca charges no
+#           commission), a swap's okx taker fee of 5 plus a 1 bp half spread
+# block     the smallest quantity the venue fills, in units: okx's contract value times its lot size (read from
+#           /api/v5/public/instruments on 2026-12-31); for an ETF 0.001 share, under Alpaca's 1 USD fractional minimum
+
+# Handcrafting (Ch4 Table 8, Ch11): with no correlations to group by, each group gets an equal share and each
+# instrument an equal share of its group. Relative weights, normalised over the groups that hold a tradable instrument.
+[groups]
+equity = 1.0
+bonds = 1.0
+metals = 1.0
+commodities = 1.0
+fx = 1.0
+crypto = 1.0
+
+[instrument.SPY]
+class = "etf"
+group = "equity"
+venue = "alpaca"
+symbol = "SPY"
+days = 252
+short = true
+cost_bps = 2
+block = 0.001
+
+[instrument.QQQ]
+class = "etf"
+group = "equity"
+venue = "alpaca"
+symbol = "QQQ"
+days = 252
+short = true
+cost_bps = 2
+block = 0.001
+
+[instrument.IWM]
+class = "etf"
+group = "equity"
+venue = "alpaca"
+symbol = "IWM"
+days = 252
+short = true
+cost_bps = 2
+block = 0.001
+
+[instrument.DIA]
+class = "etf"
+group = "equity"
+venue = "alpaca"
+symbol = "DIA"
+days = 252
+short = true
+cost_bps = 2
+block = 0.001
+
+[instrument.XLE]
+class = "etf"
+group = "equity"
+venue = "alpaca"
+symbol = "XLE"
+days = 252
+short = true
+cost_bps = 2
+block = 0.001
+
+[instrument.XLF]
+class = "etf"
+group = "equity"
+venue = "alpaca"
+symbol = "XLF"
+days = 252
+short = true
+cost_bps = 2
+block = 0.001
+
+[instrument.XLK]
+class = "etf"
+group = "equity"
+venue = "alpaca"
+symbol = "XLK"
+days = 252
+short = true
+cost_bps = 2
+block = 0.001
+
+[instrument.XLV]
+class = "etf"
+group = "equity"
+venue = "alpaca"
+symbol = "XLV"
+days = 252
+short = true
+cost_bps = 2
+block = 0.001
+
+[instrument.TLT]
+class = "etf"
+group = "bonds"
+venue = "alpaca"
+symbol = "TLT"
+days = 252
+short = true
+cost_bps = 2
+block = 0.001
+
+[instrument.IEF]
+class = "etf"
+group = "bonds"
+venue = "alpaca"
+symbol = "IEF"
+days = 252
+short = true
+cost_bps = 2
+block = 0.001
+
+[instrument.GLD]
+class = "etf"
+group = "metals"
+venue = "alpaca"
+symbol = "GLD"
+days = 252
+short = true
+cost_bps = 2
+block = 0.001
+
+[instrument.DBC]
+class = "etf"
+group = "commodities"
+venue = "alpaca"
+symbol = "DBC"
+days = 252
+short = true
+cost_bps = 2
+block = 0.001
+
+[instrument.UUP]
+class = "etf"
+group = "fx"
+venue = "alpaca"
+symbol = "UUP"
+days = 252
+short = true
+cost_bps = 2
+block = 0.001
+
+[instrument.BTC]
+class = "crypto"
+group = "crypto"
+venue = "okx"
+symbol = "BTC/USDT:USDT"
+days = 365
+short = true
+cost_bps = 6
+block = 0.0001
+
+[instrument.ETH]
+class = "crypto"
+group = "crypto"
+venue = "okx"
+symbol = "ETH/USDT:USDT"
+days = 365
+short = true
+cost_bps = 6
+block = 0.001
+
+[instrument.SOL]
+class = "crypto"
+group = "crypto"
+venue = "okx"
+symbol = "SOL/USDT:USDT"
+days = 365
+short = true
+cost_bps = 6
+block = 0.01
+
+[instrument.XRP]
+class = "crypto"
+group = "crypto"
+venue = "okx"
+symbol = "XRP/USDT:USDT"
+days = 365
+short = true
+cost_bps = 6
+block = 1.0
+
+[instrument.ADA]
+class = "crypto"
+group = "crypto"
+venue = "okx"
+symbol = "ADA/USDT:USDT"
+days = 365
+short = true
+cost_bps = 6
+block = 10.0
+
+[instrument.DOGE]
+class = "crypto"
+group = "crypto"
+venue = "okx"
+symbol = "DOGE/USDT:USDT"
+days = 365
+short = true
+cost_bps = 6
+block = 10.0
+
+[instrument.LINK]
+class = "crypto"
+group = "crypto"
+venue = "okx"
+symbol = "LINK/USDT:USDT"
+days = 365
+short = true
+cost_bps = 6
+block = 0.1
+
+[instrument.LTC]
+class = "crypto"
+group = "crypto"
+venue = "okx"
+symbol = "LTC/USDT:USDT"
+days = 365
+short = true
+cost_bps = 6
+block = 0.1
+
+[instrument.AVAX]
+class = "crypto"
+group = "crypto"
+venue = "okx"
+symbol = "AVAX/USDT:USDT"
+days = 365
+short = true
+cost_bps = 6
+block = 0.1
+
+[instrument.DOT]
+class = "crypto"
+group = "crypto"
+venue = "okx"
+symbol = "DOT/USDT:USDT"
+days = 365
+short = true
+cost_bps = 6
+block = 1.0

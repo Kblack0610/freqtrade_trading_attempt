@@ -40,6 +40,7 @@ freqtrade_trading_attempt/
 | Package | What it holds |
 |---|---|
 | `lab/core/` | What every market shares: `db.py`, `util.py`, `decisions.py` (the decision record), `readiness.py` (the one gate table and writer), `grid.py`, and `api.py` with `budget.py`, the one paced HTTP client |
+| `lab/system/` | The systematic engine, one book across ETFs and crypto: the registries `instruments.toml` and `rules.toml`, the book's settings `book.toml`, and the pure modules `instruments.py` (weights, cost and size filters), `rules.py` (forecasts, carry) and `engine.py` (combine, size, portfolio, buffer: `rebalance`). No database or venue import (`lab/tests/test_system.py`). Prices, the daily pass and the backtest come in later phases of epic tr-681 |
 | `lab/market.py` | The contract every market adapter implements, with the cost and fill models |
 | `lab/stages/` | One driver per stage, each over any adapter: `recorder.py` (record), `paper.py` (the one paper pass), `live.py` (the one live door), `drill.py` (an order path proven on mock funds, and the `balance` and `drill` command line every `lab/events/*_trade.py` shares) |
 | `lab/money/` | The live guard, broker and wallet reads, the league scorecard (`leagues.py`) and the loss watcher |

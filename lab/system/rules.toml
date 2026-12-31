@@ -1,0 +1,48 @@
+# The trading rules (lab/system/rules.py): one table per rule variation. Adding one is a row here, or one pure
+# function in rules.py FUNCTIONS plus a row. The weights sum to 1; raising a weight is a reviewed change to this file,
+# never an automatic one. A rule at weight 0 is calculated and shown but moves no position.
+#
+# function  ewmac (App B, scalar from lab/forecasts.py EWMAC_SCALAR), breakout (AFTS strategy 21, not a Systematic
+#           Trading rule), or carry (App B: annual net expected return over annual volatility, times `scalar`)
+
+# Ch8: the three slow EWMAC variations at the handcrafted 42/16/42 the book derives from Table 8 row 11 for one EWMAC
+# group; carry is the book's second rule, kept at 0 until a reviewed change.
+[rule.ewmac16_64]
+function = "ewmac"
+fast = 16
+weight = 0.42
+
+[rule.ewmac32_128]
+function = "ewmac"
+fast = 32
+weight = 0.16
+
+[rule.ewmac64_256]
+function = "ewmac"
+fast = 64
+weight = 0.42
+
+[rule.breakout20]
+function = "breakout"
+window = 20
+weight = 0.0
+
+[rule.breakout80]
+function = "breakout"
+window = 80
+weight = 0.0
+
+[rule.carry]
+function = "carry"
+scalar = 30.0
+weight = 0.0
+
+# Forecast correlations between rule variations, "a b" either order, for the FDM (Ch8 Table 19, from App C). Every
+# pair of rules with a weight above 0 needs one.
+[correlation]
+"ewmac16_64 ewmac32_128" = 0.9
+"ewmac32_128 ewmac64_256" = 0.9
+"ewmac16_64 ewmac64_256" = 0.6
+"ewmac16_64 carry" = 0.25
+"ewmac32_128 carry" = 0.25
+"ewmac64_256 carry" = 0.25
