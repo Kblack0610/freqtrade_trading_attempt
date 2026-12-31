@@ -27,7 +27,7 @@ RUN freqtrade create-userdir --userdir user_data && rm user_data/strategies/samp
 # After a kit bump run `kit-lock bump web/kit.lock`, which rewrites this ADD line too.
 # Both fetches read Forgejo's mirror of dotfiles: inside the runners' BuildKit, raw.githubusercontent.com
 # served a different wrong body on each of runs 5 and 7. A bumped commit must have reached the mirror first.
-ADD --chown=ftuser:ftuser --chmod=644 --checksum=sha256:37527446e053ddcaf0c00abc9fdf163db3b63f3be824e5c030c2b27b3ddb4e0d https://git.kblab.me/kblack0610/.dotfiles/raw/commit/4c746910b2711ea79dbf332c7f50077cd50a4833/.local/src/web-kit/fetch-kit.py /tmp/fetch-kit.py
+ADD --chown=ftuser:ftuser --chmod=644 --checksum=sha256:37527446e053ddcaf0c00abc9fdf163db3b63f3be824e5c030c2b27b3ddb4e0d https://git.kblab.me/kblack0610/.dotfiles/raw/commit/ee216bc52e8e26b08396c42bb813b06f98bb8c06/.local/src/web-kit/fetch-kit.py /tmp/fetch-kit.py
 RUN python /tmp/fetch-kit.py web/kit.lock web/static/kit --url 'https://git.kblab.me/kblack0610/.dotfiles/raw/commit/{commit}/{path}/{name}'
 # The entrypoint stays freqtrade's: every workload in home-config sets its own command.
 # Healthy when the bot API (lab/crypto/bot.py, :8080) or the site (web/app.py, :8000) answers. Docker
