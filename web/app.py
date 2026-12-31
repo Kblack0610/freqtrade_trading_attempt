@@ -8,16 +8,13 @@ Run: uvicorn web.app:app (env: DATABASE_URL plus the web/auth.py Config variable
 
 import atexit
 import datetime as dt
-import math
 import os
-import re
 import threading
 import time
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from pathlib import Path
 from zoneinfo import ZoneInfo
-from urllib.parse import urlencode, urljoin
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
@@ -29,21 +26,18 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from lab.core import config as core_config
-from lab.crypto import book as book_lab
 from lab.money import guard as guard_lab
 from lab import inputs as inputs_lab
 from lab.inputs import call_rules
 from lab.inputs import calls as calls_lab
-from lab.core import db, readiness, risk
+from lab.core import db, readiness
 from lab.core import taxonomy
-from lab.crypto import diversity, universe, variations
-from lab import metrics
 from lab.money import leagues as league_rows
 from lab.events import paper as paper_lab, paper_venues, sweep_ages as market_sweep_ages
 from lab.system import store as system_store
-from web import auth, charts, exporter, glossary, history, lanes, nav, system
+from web import auth, charts, exporter, history, lanes, nav, results, system
 from web import venues as venue_roster
-from web.queries import BOT_LIST, BOT_DETAIL, OPEN_BOT_TRADES, FUTURES_COVERAGE, ANALYSIS_RUNS
+from web.queries import FUTURES_COVERAGE
 
 HERE = Path(__file__).resolve().parent
 TZ = ZoneInfo(os.environ.get("TRADER_WEB_TZ", "UTC"))
@@ -53,92 +47,7 @@ POOL_MAX = 4  # connections per pod; a request holds one for its whole life, the
 # Ingest and the markets recorder write no runs row, so their data shows within CACHE_TTL.
 CACHE_TTL = 60.0
 CACHE_MAX = 512  # entries; the oldest goes first
-TF_ORDER = ["1m", "5m", "15m", "30m", "1h", "4h", "1d"]
-FAMILIES = HERE.parent / "lab" / "crypto" / "families.toml"
 MARKETS = HERE.parent / "lab" / "events" / "markets.toml"
-LIVE_POLL = "30s"  # the table re-fetches this often; ingest writes the numbers, so this only bounds how late they show
-TF_SECONDS = {"m": 60, "h": 3600, "d": 86400, "w": 604800}
-# The last snapshot of each hour, so the chart's points stay one per hour however often ingest runs.
-BOT_SERIES = """
-SELECT DISTINCT ON (date_trunc('hour', ts)) ts, profit_all_pct FROM bot_snapshots
-WHERE bot = %s AND profit_all_pct IS NOT NULL ORDER BY date_trunc('hour', ts), ts DESC
-"""
-# The newest 100 trades of each chunk through backtest_trades (chunk_id, close_date), then the newest 100 of those,
-# so the page never sorts every trade a strategy has.
-STRATEGY_TRADES = """
-SELECT t.* FROM backtest_chunks c
-CROSS JOIN LATERAL (SELECT * FROM backtest_trades WHERE chunk_id = c.id ORDER BY close_date DESC LIMIT 100) t
-WHERE c.strategy = %s AND c.exchange = %s AND c.overlay = '' ORDER BY t.close_date DESC LIMIT 100
-"""
-COVERAGE_BY_EXCHANGE = """
-SELECT exchange, count(*) AS series, count(*) FILTER (WHERE oldest_reached) AS at_oldest,
-       min(first_ts) AS first_ts, max(last_ts) AS last_ts
-FROM data_coverage GROUP BY exchange ORDER BY exchange
-"""
-COVERAGE = "SELECT * FROM data_coverage ORDER BY exchange, array_position(%s, timeframe), pair"
-UNIVERSE = "SELECT raw->'universe' AS universe FROM runs WHERE kind = 'analysis' AND raw ? 'universe' ORDER BY started_at DESC NULLS LAST, id DESC LIMIT 1"
-WINDOWS = ["30d", "90d", "180d", "365d", "all"]
-CONFIDENCE = f"SELECT * FROM ({readiness.CRYPTO_ROWS}) c ORDER BY ready DESC, score DESC NULLS LAST, passed DESC, strategy, exchange"
-BOOK = f"""
-SELECT c.strategy, c.exchange, c.score, c.ready, c.passed, jsonb_array_length(c.gates) AS gates, w.trades, w.fee_per_trade
-FROM ({readiness.CRYPTO_ROWS}) c LEFT JOIN strategy_windows w ON w.strategy = c.strategy AND w.exchange = c.exchange AND w.win = '365d'
-WHERE c.score IS NOT NULL ORDER BY c.ready DESC, c.score DESC, c.strategy, c.exchange
-"""
-# Until confidence.scores() has min_population members it scores nobody; these show how far off that is.
-MEMBERS = f"SELECT count(*) AS n FROM ({readiness.CRYPTO_ROWS}) c WHERE oos_trades >= %s"
-NEAR = f"""SELECT strategy, exchange, oos_trades, oos_expectancy FROM ({readiness.CRYPTO_ROWS}) c WHERE oos_trades > 0
-ORDER BY oos_trades DESC, strategy, exchange LIMIT 30"""
-MIN_TRADES = 20  # below this a window's numbers are shown but not ranked
-# Lookahead bias voids the backtest, so it ranks last. Recursive bias only warns: the flagged indicator may not feed a signal.
-BIAS = """SELECT strategy, bool_or(has_bias) FILTER (WHERE kind = 'lookahead') AS biased,
-                 bool_or(has_bias) FILTER (WHERE kind = 'recursive') AS unstable,
-                 count(*) FILTER (WHERE has_bias IS NULL) AS unchecked FROM bias_checks GROUP BY strategy"""
-# Ranked by the low end of the Sharpe interval: a strategy has to be good even on its unlucky draw.
-LEADERBOARD = f"""
-SELECT w.*, s.timeframe, e.p10, e.p50, e.p90, e.prob_loss, b.biased, b.unstable, b.unchecked,
-       EXISTS (SELECT 1 FROM bots WHERE strategy = w.strategy AND exchange = w.exchange) AS in_league
-FROM strategy_windows w
-JOIN strategies s ON s.name = w.strategy
-LEFT JOIN estimates e ON e.strategy = w.strategy AND e.exchange = w.exchange AND e.horizon_days = 90
-LEFT JOIN ({BIAS}) b ON b.strategy = w.strategy
-WHERE w.win = %s
-ORDER BY b.biased IS TRUE, w.trades < {MIN_TRADES}, w.sharpe_lo DESC NULLS LAST, w.sharpe DESC NULLS LAST
-"""
-# Fees differ about tenfold between venues, so this sets each venue's fee against how many strategies keep an edge,
-# next to how likely the best backtest there is overfit.
-VENUES = f"""
-SELECT w.exchange, count(*) AS strategies, avg(w.fee_per_trade) AS fee,
-       count(*) FILTER (WHERE w.gross_expectancy_lo > 0) AS gross_edge,
-       count(*) FILTER (WHERE w.expectancy_lo > 0) AS net_edge,
-       o.pbo, o.strategies AS pbo_strategies
-FROM strategy_windows w LEFT JOIN ({BIAS}) b ON b.strategy = w.strategy
-LEFT JOIN overfit o ON o.exchange = w.exchange AND o.win = w.win
-WHERE w.win = %s AND w.trades >= {MIN_TRADES} AND b.biased IS NOT TRUE
-GROUP BY w.exchange, o.pbo, o.strategies ORDER BY w.exchange
-"""
-REGIME_SPLIT = """
-SELECT coalesce(r.trend, 'any') AS trend, coalesce(r.vol_bucket, 'any') AS vol, count(*) AS days, sum(d.trades) AS trades,
-       avg(d.ret) AS mean, stddev_samp(d.ret) AS sd
-FROM strategy_daily d JOIN regimes r USING (day)
-WHERE d.strategy = %s AND d.exchange = %s AND r.trend IS NOT NULL
-GROUP BY GROUPING SETS ((r.trend), (r.vol_bucket)) ORDER BY 1, array_position(ARRAY['low', 'mid', 'high', 'any'], coalesce(r.vol_bucket, 'any'))
-"""
-# /calendar: per day, the BTC climate label, the system's return and each EWMAC variation's would-have return. A day
-# with no row stays NULL, so the page shows it missing, never as a flat day.
-CALENDAR_VENUES = """
-SELECT exchange, min(day) AS first, max(day) AS last
-FROM (SELECT exchange, day FROM variation_daily UNION ALL SELECT exchange, day FROM strategy_daily WHERE strategy = %s) d
-GROUP BY exchange ORDER BY exchange
-"""
-CALENDAR = """
-SELECT g.day::date AS day, r.trend, r.vol_bucket, s.ret AS system, v.rets
-FROM generate_series(%(first)s::date, %(last)s::date, interval '1 day') g(day)
-LEFT JOIN regimes r ON r.day = g.day::date
-LEFT JOIN strategy_daily s ON s.day = g.day::date AND s.strategy = %(system)s AND s.exchange = %(exchange)s
-LEFT JOIN (SELECT day, jsonb_object_agg(variation, ret) AS rets FROM variation_daily
-           WHERE exchange = %(exchange)s AND day BETWEEN %(first)s AND %(last)s GROUP BY day) v ON v.day = g.day::date
-ORDER BY g.day
-"""
 
 # Event-contract markets (lab/events): the recorder's health per venue, the history backfill, cross-venue links,
 # backtests and the paper league. Counts come from the sweeps, never count(*) over markets: the archive is millions.
@@ -290,17 +199,8 @@ def tv(v) -> str:
     return gv(v)
 
 
-def skip_groups(skipped: list[str]) -> list[tuple[str, list[str]]]:
-    """Skip lines ("<strategy> on <where>: <why>") grouped by where and why, so a venue still backfilling is one line."""
-    groups: dict[str, list[str]] = {}
-    for line in skipped:
-        name, on, rest = line.partition(" on ")
-        groups.setdefault(rest if on else line, []).extend([name] if on else [])
-    return [(why, sorted(names)) for why, names in groups.items()]
-
-
-templates.env.filters.update(local=local, ago=ago, num=num, pct=pct, tone=tone, gv=gv, tv=tv, skip_groups=skip_groups)
-templates.env.globals.update(nav_groups=nav.groups, stale=stale, tz=str(TZ), min_trades=MIN_TRADES)
+templates.env.filters.update(local=local, ago=ago, num=num, pct=pct, tone=tone, gv=gv, tv=tv)
+templates.env.globals.update(nav_groups=nav.groups, stale=stale, tz=str(TZ))
 
 
 class SignIn(Exception):
@@ -448,174 +348,39 @@ def rules_page(request: Request):
     return page(request, "rules.html", **system.rules_view(rows))
 
 
-@app.get("/overview", response_class=HTMLResponse)
-def overview(request: Request):
-    user_of(request)
-    bots = rows(BOT_LIST)
-    snaps = [b for b in bots if b["ts"]]
-    paper = paper_accounts()
-    read = lane_reads(bots, paper)
-    shown = lanes.cards(read)
-    return page(request, "overview.html", lanes=shown, kpis=lanes.kpis(read, shown),
-                live_bots=[b["name"] for b in snaps if b["dry_run"] is False],
-                top=[r for r in rows(LEADERBOARD, ("365d",)) if not r["biased"] and r["trades"] >= MIN_TRADES][:5])
-
-
-def lane_reads(bots: list[dict], paper: list[dict]) -> dict:
-    """The rows each lane card maps (web/lanes.py), from the same SQL as the lane's own tab."""
-    ready = "SELECT count(*) FILTER (WHERE ready) AS ready, count(*) AS n FROM readiness WHERE market = %s"
-    paper_age = {c["match"]: c["max_age_h"] for v in venue_roster.load() for c in v["checks"] if c["source"] == "paper"}
-    return {"stale_h": STALE.total_seconds() / 3600, "bots": bots, "paper": paper, "paper_max_age_h": paper_age,
-            "calls": rows(CALLS), "calls_cfg": calls_lab.load_config(), "venues": venue_roster.rows(rows),
-            "recorder": rows(MARKET_VENUES), "recorder_ages": sweep_ages(),
-            "inputs": {r["input"]: r["newest"] for r in rows(inputs_lab.NEWEST)},
-            "coverage": rows(COVERAGE_BY_EXCHANGE), "runs": rows(ANALYSIS_RUNS + " LIMIT 50"),
-            "confidence": rows(ready, (readiness.CRYPTO,))[0], "readiness": rows(ready, (readiness.EVENTS,))[0],
-            "bankroll": next(iter(rows("SELECT * FROM bankroll")), None), "watch": rows(KILL_SWITCH),
-            "guard_lifted": guard_lab.GUARD_LIFTED}
-
-
-def tf_seconds(tf: str | None) -> int | None:
-    """A freqtrade timeframe ("5m", "1h") in seconds."""
-    if not tf or tf[-1] not in TF_SECONDS or not tf[:-1].isdigit():
-        return None
-    return int(tf[:-1]) * TF_SECONDS[tf[-1]]
-
-
-def live_view() -> dict:
-    """Each bot with its open positions, and the totals over them. A candle is late when the bot's newest one was
-    more than two timeframes old at snapshot time: its prices had stopped moving, whatever the snapshot age says."""
-    bots: dict[str, dict] = {}
-    for r in rows(OPEN_BOT_TRADES):
-        b = bots.setdefault(r["name"], {k: r[k] for k in ("name", "exchange", "strategy", "ts", "error", "timeframe")}
-                            | {"positions": []})
-        if r["trade_id"] is None:
-            continue
-        ms = (r["candles"] or {}).get(r["pair"])
-        candle = dt.datetime.fromtimestamp(ms / 1000, dt.timezone.utc) if ms else None
-        step = tf_seconds(b["timeframe"])
-        r["candle"] = candle
-        r["candle_late"] = bool(candle and step and b["ts"] and (b["ts"] - candle).total_seconds() > 2 * step)
-        b["positions"].append(r)
-    found = list(bots.values())
-    open_ = [p for b in found for p in b["positions"]]
-    return {"bots": found, "poll": LIVE_POLL, "positions": len(open_),
-            "unrealized": sum(p["profit_abs"] or 0 for p in open_), "stake": sum(p["stake_amount"] or 0 for p in open_),
-            "newest": max((b["ts"] for b in found if b["ts"]), default=None)}
-
-
-# Each paper account's settled profits, oldest first: the curve its max drawdown is read from.
-PAPER_PROFITS = """
-SELECT account, array_agg(profit ORDER BY settled_at, id) AS profits FROM paper_orders
-WHERE contracts > 0 AND settled_at IS NOT NULL GROUP BY account
-"""
-# /today: every dry run of one UTC day, the one-day case of web/history.py.
-TODAY_BEST = """
-SELECT f.*, m.title FROM fills f
-LEFT JOIN markets m ON f.source = 'paper' AND m.venue = f.venue AND m.market_id = f.instrument
-WHERE f.source = ANY(%s) AND f.close_date >= %s AND f.close_date < %s AND f.profit_ratio IS NOT NULL
-ORDER BY f.profit_ratio {order}, f.fill_id LIMIT 10
-"""
-TODAY_ACTIVE = """
-SELECT 'paper' AS source, venue, family FROM paper_accounts WHERE retired_at IS NULL GROUP BY 2, 3
-"""
-
-
-def today_board(found: list[dict], active: list[dict]) -> dict:
-    """The /today table: one row per (source, venue, family), the day's totals, and the families that run but placed nothing."""
-    table = [{**r, "label": r["venue"] if r["source"] != "freqtrade" else f"{r['venue']} ({r['accounts']} bots)",
-              "family": r["family"] or f"{r['strategies']} strategies"} for r in found]
-    seen = {(r["source"], r["venue"], r["family"]) for r in found}
-    table.sort(key=lambda r: (-r["orders"], r["label"], r["family"]))
-    return {"table": table,
-            "idle": sorted((a["source"], a["venue"], a["family"]) for a in active
-                           if (a["source"], a["venue"], a["family"]) not in seen)}
-
-
-def utc_day(d: dt.date) -> dt.datetime:
-    return dt.datetime.combine(d, dt.time(), dt.timezone.utc)
-
-
-def parse_day(s: str, what: str) -> dt.date:
-    try:
-        return dt.date.fromisoformat(s)
-    except ValueError:
-        raise HTTPException(404, f"{what} is YYYY-MM-DD")
-
-
-@app.get("/today", response_class=HTMLResponse)
-def today(request: Request, day: str = ""):
-    """Every dry run of one UTC day on one page: orders, fills and day P&L per venue and family, the day's best and worst."""
-    user_of(request)
-    d = parse_day(day, "day") if day else dt.datetime.now(dt.timezone.utc).date()
-    a, b = utc_day(d), utc_day(d + dt.timedelta(days=1))
-    day_ledger = history.rollup(rows, a, b, ("source", "venue", "family"))
-    board = today_board(day_ledger["rows"], rows(TODAY_ACTIVE))
-    t = day_ledger["total"]
-    return page(request, "today.html", day=d, prev=d - dt.timedelta(days=1),
-                next=d + dt.timedelta(days=1) if b <= dt.datetime.now(dt.timezone.utc) else None, **board,
-                orders=t["orders"], fills=t["fills"], markets=t["markets"], venues=t["venues"],
-                best=rows(TODAY_BEST.format(order="DESC"), (list(history.DRY_SOURCES), a, b)),
-                worst=rows(TODAY_BEST.format(order="ASC"), (list(history.DRY_SOURCES), a, b)))
-
-
-# /history: the ledger over any UTC date range, grouped by time or category, every number from web/history.py.
-HISTORY_DAYS = 30  # the default range, ending today
-HISTORY_PRESETS = (("7 days", 7), ("30 days", 30), ("90 days", 90))
-HISTORY_BY = {"day": "Day", "week": "Week", "month": "Month", "source": "League", "venue": "Venue", "family": "Family",
-              "account": "Account"}
-HISTORY_FIRST = "SELECT least((SELECT min(open_date) FROM bot_trades), (SELECT min(sent_at) FROM paper_orders)) AS first"
-HISTORY_CHOICES = """
-SELECT 'venue' AS col, venue AS value FROM paper_accounts UNION SELECT 'venue', exchange FROM bots
-UNION SELECT 'family', family FROM paper_accounts ORDER BY 1, 2
-"""
-
-
-def history_link(from_: dt.date, to: dt.date, by: str, filters: dict) -> str:
-    """The /history URL for one view: the URL is the page's whole state."""
-    q = [("from", from_.isoformat()), ("to", to.isoformat()), ("by", by)]
-    q += [(c, v) for c in history.COLUMNS for v in filters.get(c, [])]
-    return "/history?" + urlencode(q)
-
-
-def history_drill(r: dict, by: str, first: dt.date, to: dt.date, filters: dict) -> str:
-    """Where a bucket row leads: a day to its /today, a week or month to its days, a category to the page narrowed to it."""
-    if by == "day":
-        return f"/today?day={r['day'].isoformat()}"
-    if by in history.TIME:
-        return history_link(max(r[by], first), min(history.next_start(r[by], by) - dt.timedelta(days=1), to), "day", filters)
-    if r[by] is None:  # the freqtrade family: its bots are the freqtrade league
-        narrowed = {**filters, "source": ["freqtrade"]}
-    else:
-        narrowed = {**filters, by: sorted({*filters.get(by, []), r[by]})}
-    return history_link(first, to, "day", narrowed)
-
-
-@app.get("/history", response_class=HTMLResponse)
-def history_page(request: Request, from_: str = Query("", alias="from"), to: str = "", by: str = "day",
-                 source: list[str] = Query([]), venue: list[str] = Query([]), family: list[str] = Query([]),
-                 account: list[str] = Query([])):
-    """The paper ledger over any UTC date range: totals beside the previous period, cumulative P&L, one row per bucket."""
+@app.get("/results", response_class=HTMLResponse)
+def results_page(request: Request, from_: str = Query("", alias="from"), to: str = "", by: str = "day",
+                 venue: list[str] = Query([]), family: list[str] = Query([]), account: list[str] = Query([])):
+    """What the book and the paper accounts earned: the systematic book against the real-money gates, the event-contract
+    accounts' scorecard, and the paper ledger over any UTC date range (web/results.py, web/history.py)."""
     user_of(request)
     today_d = dt.datetime.now(dt.timezone.utc).date()
-    if by not in HISTORY_BY:
-        raise HTTPException(404, f"by is one of {', '.join(HISTORY_BY)}")
+    if by not in results.LEDGER_BY:
+        raise HTTPException(404, f"by is one of {', '.join(results.LEDGER_BY)}")
     end = min(parse_day(to, "to") if to else today_d, today_d)
-    start = parse_day(from_, "from") if from_ else end - dt.timedelta(days=HISTORY_DAYS - 1)
-    filters = {c: v for c, v in (("source", source), ("venue", venue), ("family", family), ("account", account)) if v}
-    first = (rows(HISTORY_FIRST)[0]["first"] or utc_day(today_d)).astimezone(dt.timezone.utc).date()
-    presets = [(label, history_link(today_d - dt.timedelta(days=n - 1), today_d, by, filters)) for label, n in HISTORY_PRESETS]
-    presets += [("Year to date", history_link(today_d.replace(month=1, day=1), today_d, by, filters)),
-                ("All", history_link(min(first, today_d), today_d, by, filters))]
-    choices: dict[str, list[str]] = {"source": list(history.DRY_SOURCES)}
-    for r in rows(HISTORY_CHOICES):
+    start = parse_day(from_, "from") if from_ else end - dt.timedelta(days=results.LEDGER_DAYS - 1)
+    filters = {c: v for c, v in (("venue", venue), ("family", family), ("account", account)) if v}
+    first = (rows(results.LEDGER_FIRST)[0]["first"] or utc_day(today_d)).astimezone(dt.timezone.utc).date()
+    link = results.ledger_link
+    presets = [(label, link(today_d - dt.timedelta(days=n - 1), today_d, by, filters)) for label, n in results.LEDGER_PRESETS]
+    presets += [("Year to date", link(today_d.replace(month=1, day=1), today_d, by, filters)),
+                ("All", link(min(first, today_d), today_d, by, filters))]
+    choices: dict[str, list[str]] = {}
+    for r in rows(results.LEDGER_CHOICES):
         choices.setdefault(r["col"], []).append(r["value"])
-    ctx = {"start": start, "end": end, "by": by, "by_options": HISTORY_BY, "filters": filters, "presets": presets,
-           "choices": choices,
-           "unfilter": [(c, v, history_link(start, end, by, {**filters, c: [x for x in filters[c] if x != v]}))
-                        for c in filters for v in filters[c]]}
+    accounts_ = paper_accounts()
+    profits = {r["account"]: r["profits"] for r in rows(results.PAPER_PROFITS)}
+    view = results.system_view(rows, core_config.load_config())
+    ctx = {**view, "paper_chart": charts.line(view["paper"], label="Paper equity", fmt="%Y-%m-%d"),
+           "backtest_chart": charts.line(view["backtest"], label="Backtest equity", fmt="%Y-%m-%d"), "start": start, "end": end, "by": by,
+           "by_options": results.LEDGER_BY, "filters": filters, "presets": presets, "choices": choices,
+           "unfilter": [(c, v, link(start, end, by, {**filters, c: [x for x in filters[c] if x != v]}))
+                        for c in filters for v in filters[c]],
+           "event_rows": league_rows.event_rows(accounts_, profits, paper_lab.rule_of),
+           "forward": [a for a in accounts_ if a["drifted"] is not None],
+           "hard_stop": core_config.load_config()["book"]["hard_stop"]}
     if start > end:
-        return page(request, "history.html", **ctx, error=f"The from date {start} is after the to date {end}.")
+        return page(request, "results.html", **ctx, error=f"The from date {start} is after the to date {end}.")
     days = (end - start).days + 1
     a, b = utc_day(start), utc_day(end + dt.timedelta(days=1))
     prev_start, prev_end = start - dt.timedelta(days=days), start - dt.timedelta(days=1)
@@ -632,392 +397,121 @@ def history_page(request: Request, from_: str = Query("", alias="from"), to: str
         table = sorted(now["rows"], key=lambda r: (-r["orders"], -r["fills"], str(r[by])))
     top = history.best(rows, a, b, by, filters)
     for r in table:
-        r["link"] = history_drill(r, by, start, end, filters)
+        r["link"] = results.ledger_drill(r, by, start, end, filters)
         r["best"] = top.get(r[by])
-    return page(request, "history.html", **ctx, days=days, total=now["total"], prev=prev,
-                prev_link=history_link(prev_start, prev_end, by, filters),
-                next_link=history_link(end + dt.timedelta(days=1), min(end + dt.timedelta(days=days), today_d), by, filters)
+    return page(request, "results.html", **ctx, days=days, total=now["total"], prev=prev,
+                prev_link=link(prev_start, prev_end, by, filters),
+                next_link=link(end + dt.timedelta(days=1), min(end + dt.timedelta(days=days), today_d), by, filters)
                 if end < today_d else None,
                 chart=charts.line(points, unit="", label="Cumulative P&L", fmt="%b %d"), table=table)
 
 
-# /desk: the lot-size notes and the weather bets on one page; each day's best dry run is /history's Best column. A weather order is
-# "extreme" when it bought a side at 90c or more, or 10c or less: the market already called it.
-DESK_DAYS = 14
-DESK_WEATHER_FAMILIES = ("weather", "observed")
-DESK_EXTREME = 0.90
-DESK_WEATHER = """
-SELECT o.account, a.family, o.side, o.price, o.contracts, o.stake, o.sent_at, o.settled_at, o.profit, m.title, m.subtitle
-FROM paper_orders o JOIN paper_accounts a USING (account)
-LEFT JOIN markets m ON m.venue = a.venue AND m.market_id = o.market_id
-WHERE a.family = ANY(%s) AND o.contracts > 0 ORDER BY o.sent_at DESC, o.id DESC LIMIT 200
-"""
-
-
-def weather_bets(orders: list[dict]) -> list[dict]:
-    """Mark each weather order extreme when its side was bought at DESK_EXTREME or more, or at 1 - DESK_EXTREME or less; extremes first."""
-    marked = [{**o, "extreme": o["price"] is not None and (o["price"] >= DESK_EXTREME or o["price"] <= 1 - DESK_EXTREME)}
-              for o in orders]
-    return sorted(marked, key=lambda o: not o["extreme"])
-
-
-@app.get("/desk", response_class=HTMLResponse)
-def desk(request: Request):
-    """Lot-size notes and the weather bets, together."""
+# The lanes' rows (web/lanes.py), each from the same SQL as the lane's own tab, so a card and its tab cannot disagree.
+@app.get("/status", response_class=HTMLResponse)
+def status_page(request: Request):
+    """What is running and how fresh it is: a card per lane, the stored prices and the swap data the carry rule reads."""
     user_of(request)
-    today_d = dt.datetime.now(dt.timezone.utc).date()
-    g = glossary.load()
-    return page(request, "desk.html", best_link=history_link(today_d - dt.timedelta(days=DESK_DAYS - 1), today_d, "day", {}),
-                extreme=DESK_EXTREME,
-                sizing=[t for t in g["trading"] if t["group"] == "Sizing"],
-                weather=weather_bets(rows(DESK_WEATHER, (list(DESK_WEATHER_FAMILIES),))))
+    watcher = core_config.load_config()["watcher"]
+    paper = paper_accounts()
+    prices = system.price_ages(rows, watcher)
+    paper_age = {c["match"]: c["max_age_h"] for v in venue_roster.load() for c in v["checks"] if c["source"] == "paper"}
+    read = {"stale_h": STALE.total_seconds() / 3600, "paper": paper, "paper_max_age_h": paper_age, "calls": rows(CALLS),
+            "calls_cfg": calls_lab.load_config(), "venues": venue_roster.rows(rows), "recorder": rows(MARKET_VENUES),
+            "recorder_ages": sweep_ages(), "inputs": {r["input"]: r["newest"] for r in rows(inputs_lab.NEWEST)},
+            "bankroll": next(iter(rows("SELECT * FROM bankroll")), None), "watch": rows(KILL_SWITCH),
+            "guard_lifted": guard_lab.GUARD_LIFTED, "prices": prices, "book_late_h": watcher["book_late_seconds"] / 3600,
+            "system_day": (rows(system.LAST_DAY, (system_store.PAPER, None, None)) or [None])[0]}
+    shown = lanes.cards(read)
+    return page(request, "status.html", lanes=shown, kpis=lanes.kpis(read, shown), prices=prices, futures=rows(FUTURES_COVERAGE))
 
 
-def fills_today(source: str, venues: list[str] | None = None) -> int:
-    """Fills a league opened today (UTC), for the count that links to /today; `venues` narrows a paper source."""
-    start = dt.datetime.combine(dt.datetime.now(dt.timezone.utc).date(), dt.time(), dt.timezone.utc)
-    return rows("SELECT count(*) AS n FROM fills WHERE source = %s AND open_date >= %s AND (%s::text[] IS NULL OR venue = ANY(%s))",
-                (source, start, venues, venues))[0]["n"]
 
 
-def contest_table(found: list[dict]) -> list[dict]:
-    """Every account of the day's ledger ranked by closed P&L, best first, an account with nothing closed last."""
-    league = {STOCK_VENUE: "Stocks", "futures": "Futures"}  # both leagues are gone; their closed fills stay in the ledger
-    table = [{**r, "league": "Crypto" if r["source"] == "freqtrade" else league.get(r["venue"], "Event contracts")}
-             for r in found]
-    return sorted(table, key=lambda r: (r["pnl"] is None, -(r["pnl"] or 0), r["account"]))
 
 
-@app.get("/leagues", response_class=HTMLResponse)
-def leagues(request: Request, day: str = ""):
-    """How the paper accounts are doing: one scorecard, the same columns for every league; the day's fills are /today.
-    The contest table ranks every account by one UTC day's closed P&L with its long and short split, read from the
-    one ledger (web/history.py), so each account's P&L is /history?by=account for that day."""
-    user_of(request)
-    now = dt.datetime.now(dt.timezone.utc)
-    d = parse_day(day, "day") if day else now.date()
-    a, b = utc_day(d), utc_day(d + dt.timedelta(days=1))
-    contest = contest_table(history.rollup(rows, a, b, ("source", "venue", "account"))["rows"])
-    methods = core_config.load_config(FAMILIES)
-    watching = {w["bot"]: w for w in rows(KILL_SWITCH)}
-    profits = {r["account"]: r["profits"] for r in rows(PAPER_PROFITS)}
-    crypto = league_rows.crypto_rows(rows(BOT_LIST), watching, lambda s: f"{s}: {strategy_method(s, methods)['description']}")
-    accounts = paper_accounts()
-    events = league_rows.event_rows(accounts, profits, paper_lab.rule_of)
-    return page(request, "leagues.html", glossary=glossary.load(), contest=contest, day=d,
-                prev=d - dt.timedelta(days=1), next=d + dt.timedelta(days=1) if b <= now else None,
-                tabs=[{"id": "crypto", "title": "Crypto", "rows": crypto, "fills": fills_today("freqtrade"),
-                       "about": "Freqtrade spot bots on live prices (lab/crypto/bot.py)."},
-                      {"id": "event-contracts", "title": "Event contracts", "rows": events,
-                       "fills": fills_today("paper", paper_venues()),
-                       "forward": [a for a in accounts if a["drifted"] is not None],
-                       "about": "One account per family variant, filled against the recorded books (lab/events/paper.py)."}],
-                hard_stop=core_config.load_config()["book"]["hard_stop"])
 
 
-@app.get("/live", response_class=HTMLResponse)
-def live(request: Request):
-    user_of(request)
-    return page(request, "live.html", **live_view())
 
 
-@app.get("/live/rows", response_class=HTMLResponse)
-def live_rows(request: Request):
-    user_of(request)
-    return page(request, "_live.html", **live_view())
 
 
-@app.get("/bots/{name}", response_class=HTMLResponse)
-def bot(request: Request, name: str):
-    user_of(request)
-    found = rows(BOT_DETAIL, (name,))
-    if not found:
-        raise HTTPException(404, f"No bot named {name}")
-    series = rows(BOT_SERIES, (name,))
-    trades = rows("SELECT * FROM bot_trades WHERE bot = %s ORDER BY is_open DESC, "
-                  "coalesce(close_date, open_date) DESC LIMIT 500", (name,))
-    chart = charts.line([(r["ts"].astimezone(TZ), r["profit_all_pct"]) for r in series], label=f"{name} profit over time")
-    return page(request, "bot.html", bot=found[0], trades=trades, chart=chart,
-                drift=(rows("SELECT * FROM drift WHERE bot = %s", (name,)) or [None])[0])
 
 
-# One fill or trade of any league with everything recorded about it (plan recorder-links-vivid-stream P2): the
-# `fills` view row is the key; a freqtrade trade id is per bot, so its URL carries ?bot=.
-TRADE_SOURCES = ("paper", "freqtrade", "drill", "call")
-FILL = "SELECT * FROM fills WHERE source = %s AND fill_id = %s AND (%s = '' OR account = %s) ORDER BY open_date DESC LIMIT 1"
-# A crypto decision is the bot trade's (lab/crypto/ingest.py, migration 057): same bot and open_date.
-DECISION = """SELECT * FROM decisions WHERE fill_source = %s AND fill_id = %s AND account = %s
-AND (fill_source <> 'freqtrade' OR decided_at = %s)"""
-NEAR_MISSES = """SELECT d.instrument, d.checks, m.title FROM decisions d
-LEFT JOIN markets m ON m.venue = d.venue AND m.market_id = d.instrument
-WHERE d.league = %s AND d.account = %s AND d.decided_at = %s AND d.action = 'near_miss' ORDER BY d.id LIMIT 20"""
-FUNNEL = "SELECT reason, n FROM decision_funnel WHERE league = %s AND account = %s AND pass_at = %s ORDER BY n DESC, reason"
-PAPER_ORDER = """
-SELECT o.*, a.params, a.family, a.venue, m.title, m.subtitle, m.close_time, r.result, r.value AS paid,
-       r.settled_at AS resolved_at
-FROM paper_orders o JOIN paper_accounts a USING (account)
-LEFT JOIN markets m ON m.venue = a.venue AND m.market_id = o.market_id
-LEFT JOIN resolutions r ON r.venue = a.venue AND r.market_id = o.market_id
-WHERE o.id = %s"""
-BOT_TRADE = """SELECT t.bot, t.trade_id, t.open_date, t.pair, t.is_open, t.close_date, t.open_rate, t.close_rate,
-       t.amount, t.stake_amount, t.profit_ratio, t.profit_abs, t.exit_reason, t.enter_tag
-FROM bot_trades t WHERE t.bot = %s AND t.trade_id = %s AND t.open_date = %s"""
-# The stock league ran until tr-688 and its paper_accounts, paper_orders and decisions rows stay (migration 063), so a
-# past stock fill still reads as a position. An exit's decision is keyed by its account, ticker and time: the entry's
-# decision holds the fill key.
-STOCK_VENUE = "alpaca"
-STOCK_EXIT = ("SELECT * FROM decisions WHERE league = 'stocks' AND action = 'exit' AND account = %s AND instrument = %s "
-              "AND decided_at = %s")
-RECONCILE = "SELECT * FROM reconcile WHERE bot = %s AND pair = %s AND live_open = %s ORDER BY n"
+def utc_day(d: dt.date) -> dt.datetime:
+    return dt.datetime.combine(d, dt.time(), dt.timezone.utc)
 
 
-def near_miss_reasons(near: list[dict]) -> list[tuple[str, int]]:
-    """The same pass's near-misses counted by the one check each failed."""
-    counts: dict[str, int] = {}
-    for d in near:
-        d["failed"] = next((c for c in d["checks"] if not c["pass"]), None)
-        name = d["failed"]["name"] if d["failed"] else "-"
-        counts[name] = counts.get(name, 0) + 1
-    return sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+def parse_day(s: str, what: str) -> dt.date:
+    try:
+        return dt.date.fromisoformat(s)
+    except ValueError:
+        raise HTTPException(404, f"{what} is YYYY-MM-DD")
 
 
-@app.get("/trades/{source}/{fill_id}", response_class=HTMLResponse)
-def trade(request: Request, source: str, fill_id: int, bot: str = ""):
-    """Why a fill happened and how it went: the decision recorded with it (rule, checks, inputs, sizing), the same
-    pass's near-misses and funnel, and per source the order, market and resolution, reconcile, or scores."""
-    user_of(request)
-    if source not in TRADE_SOURCES:
-        raise HTTPException(404, f"No trade source {source}")
-    if source == "freqtrade" and not bot:
-        raise HTTPException(404, "A crypto trade id is per bot: add ?bot=<name>")
-    found = rows(FILL, (source, fill_id, bot, bot))
-    if not found:
-        raise HTTPException(404, f"No {source} fill {fill_id}")
-    fill = found[0]
-    decision = (rows(DECISION, (source, fill_id, fill["account"], fill["open_date"])) or [None])[0]
-    near, funnel = [], []
-    if decision:
-        key = (decision["league"], decision["account"], decision["decided_at"])
-        near, funnel = rows(NEAR_MISSES, key), rows(FUNNEL, key)
-    ctx: dict = {"fill": fill, "decision": decision, "near": near, "near_reasons": near_miss_reasons(near),
-                 "funnel": funnel, "source": source}
-    if source == "paper":
-        o = rows(PAPER_ORDER, (fill_id,))[0]
-        if o["venue"] == STOCK_VENUE:
-            p = o | {"ticker": o["market_id"], "shares": o["contracts"], "entry_price": o["price"],
-                     "entry_cost": o["fee"], "exited_at": o["settled_at"], "exit_price": o["payout"],
-                     "exit_cost": o["exit_fee"]}
-            ctx |= {"position": p, "exit": (rows(STOCK_EXIT, (p["account"], p["ticker"], p["exited_at"])) or [None])[0]}
-        else:
-            cost = o["contracts"] * o["price"] + o["fee"]
-            ctx |= {"order": o, "cost": cost, "if_win": o["contracts"] - cost, "if_lose": -cost}
-    elif source == "freqtrade":
-        key = (fill["account"], fill_id, fill["open_date"])
-        ctx |= {"bot_trade": rows(BOT_TRADE, key)[0], "reconcile": rows(RECONCILE, (fill["account"], fill["instrument"], fill["open_date"]))}
-    elif source == "drill":
-        ctx["drill"] = rows("SELECT * FROM demo_orders WHERE id = %s", (fill_id,))[0]
-    else:
-        ctx |= {"call": rows("SELECT * FROM calls WHERE id = %s", (fill_id,))[0],
-                "scores": rows("SELECT * FROM call_scores WHERE call_id = %s ORDER BY horizon", (fill_id,))}
-    return page(request, "trade.html", **ctx)
 
 
-@app.get("/data", response_class=HTMLResponse)
-def data(request: Request):
-    user_of(request)
-    return page(request, "data.html", by_exchange=rows(COVERAGE_BY_EXCHANGE), series=rows(COVERAGE, (TF_ORDER,)),
-                futures=rows(FUTURES_COVERAGE))
 
 
-@app.get("/strategies", response_class=HTMLResponse)
-def strategies(request: Request, win: str = "365d"):
-    user_of(request)
-    if win not in WINDOWS:
-        raise HTTPException(404, f"No window {win}")
-    last = (rows(ANALYSIS_RUNS) or [None])[0]
-    return page(request, "strategies.html", win=win, windows=WINDOWS, board=rows(LEADERBOARD, (win,)),
-                venues=rows(VENUES, (win,)),
-                broken=rows("SELECT name, file, load_error FROM strategies WHERE load_error IS NOT NULL ORDER BY name"),
-                skipped=last["raw"].get("skipped", []) if last else [], last_run=last)
 
 
-def equity_points(daily: list[dict], most: int = 400) -> list[tuple[dt.datetime, float]]:
-    """Cumulative return in percent, thinned to at most `most` points for the SVG."""
-    out, eq = [], 1.0
-    step = max(1, math.ceil(len(daily) / most))
-    for i, d in enumerate(daily):
-        eq *= 1.0 + d["ret"]
-        if i % step == 0 or i == len(daily) - 1:
-            out.append((dt.datetime.combine(d["day"], dt.time(), dt.timezone.utc), 100 * (eq - 1.0)))
-    return out
 
 
-@app.get("/strategies/{name}", response_class=HTMLResponse)
-def strategy(request: Request, name: str, exchange: str = ""):
-    user_of(request)
-    found = rows("SELECT * FROM strategies WHERE name = %s", (name,))
-    if not found:
-        raise HTTPException(404, f"No strategy named {name}")
-    exchanges = [r["exchange"] for r in rows("SELECT DISTINCT exchange FROM backtest_chunks WHERE strategy = %s "
-                                             "ORDER BY exchange", (name,))]
-    exchange = exchange or (exchanges[0] if exchanges else "")
-    key = (name, exchange)
-    dcfg = diversity.config()
-    daily = rows("SELECT day, ret FROM strategy_daily WHERE strategy = %s AND exchange = %s ORDER BY day", key)
-    regimes = rows(REGIME_SPLIT, key)
-    for r in regimes:
-        r["sharpe"] = r["mean"] / r["sd"] * math.sqrt(risk.YEAR) if r["sd"] else None
-        r["annual"] = (1 + r["mean"]) ** risk.YEAR - 1 if r["mean"] is not None and r["mean"] > -1 else None
-    return page(
-        request, "strategy.html", s=found[0], exchange=exchange, exchanges=exchanges, method=strategy_method(name),
-        max_cost_sr=core_config.load_config()["risk"]["max_cost_sr"],
-        windows=sorted(rows("SELECT * FROM strategy_windows WHERE strategy = %s AND exchange = %s", key),
-                       key=lambda w: WINDOWS.index(w["win"])),
-        chart=charts.line(equity_points(daily), label=f"{name} on {exchange} cumulative return", fmt="%Y-%m-%d"),
-        estimates=rows("SELECT * FROM estimates WHERE strategy = %s AND exchange = %s ORDER BY horizon_days", key),
-        bias=rows("SELECT * FROM bias_checks WHERE strategy = %s ORDER BY kind", (name,)),
-        regimes=regimes,
-        wf=[(pooled(f), f) for f in walkforward_by_pair("WHERE strategy = %s", (name,)).values()],
-        correlations=rows("SELECT * FROM correlations WHERE strategy = %s AND exchange = %s ORDER BY abs(rho) DESC", key),
-        chunks=rows("SELECT * FROM backtest_chunks WHERE strategy = %s AND exchange = %s AND overlay = '' "
-                    "ORDER BY chunk_start DESC", key),
-        trades=rows(STRATEGY_TRADES, key),
-        card=card(rows("SELECT * FROM strategy_windows WHERE strategy = %s AND exchange = %s AND win = %s",
-                       (*key, dcfg["window"])),
-                  rows(f"SELECT * FROM ({readiness.CRYPTO_ROWS}) c WHERE strategy = %s AND exchange = %s", key),
-                  walkforward_by_pair("WHERE strategy = %s AND exchange = %s", key).get(key, []), dcfg["payoff_haircut"]))
 
 
-def card(window: list[dict], conf: list[dict], folds: list[dict], haircut: float) -> dict:
-    """Pure: the strategy card (docs/strategy-coverage.md, The strategy card) for one strategy x exchange. A field
-    with no input is None, and the template says why it is missing. The payoff ratio is the average win over the
-    average loss; `haircut` is the per-trade expectancy with every win cut to that share of its size."""
-    w = window[0] if window else None
-    win, loss, rate = (w.get("avg_win"), w.get("avg_loss"), w["winrate"]) if w else (None, None, None)
-    c = conf[0] if conf else None
-    return {
-        "window": w and w["win"], "cagr": w and w["cagr"], "sharpe_lo": w and w["sharpe_lo"], "sharpe_hi": w and w["sharpe_hi"],
-        "expectancy": w and w["expectancy"], "expectancy_lo": w and w["expectancy_lo"],
-        "expectancy_hi": w and w["expectancy_hi"], "winrate": rate, "trades": w and w["trades"],
-        "wins": w and w.get("wins"), "losses": w and w.get("losses"), "breakeven_winrate": w and w.get("breakeven_winrate"),
-        "payoff": win / loss if win is not None and loss else None, "haircut_share": haircut,
-        "haircut": rate * haircut * (win or 0.0) - (1 - rate) * (loss or 0.0)
-        if rate is not None and (win is not None or loss is not None) else None,
-        "per_month": w["trades"] / w["days"] * diversity.DAYS_A_MONTH if w and w["days"] else None,
-        "median_hold_hours": w and w.get("median_hold_hours"),
-        "oos_months": len({(f["fold_start"].year, f["fold_start"].month) for f in folds if f["ok"]}),
-        "passed": c and c["passed"], "gates": c and len(c["gates"] or []), "ready": c and c["ready"],
-        "missed": [g["gate"] for g in (c["gates"] or []) if not g["pass"]] if c else []}
 
 
-def pooled(folds: list[dict]) -> dict:
-    """One strategy x exchange's walk-forward folds as pooled out-of-sample numbers with 90% intervals."""
-    tuned = [f for f in folds if f["ok"] and f["params"]]
-    t = [x for f in tuned for x in (f["tuned_returns"] or [])]
-    b = [x for f in tuned for x in (f["base_returns"] or [])]
-    seed = metrics.seed_of(folds[0]["strategy"], folds[0]["exchange"], "wf")
-    t_lo, t_hi = metrics.mean_ci(t, seed)
-    b_lo, b_hi = metrics.mean_ci(b, seed)
-    test_days = sum((f["test_end"] - f["fold_start"]).days for f in tuned)
-    train_days = sum((f["fold_start"] - f["train_start"]).days for f in tuned)
-    oos = sum(f["tuned_profit"] or 0.0 for f in tuned)
-    ins = sum(f["is_profit"] or 0.0 for f in tuned)
-    return {"strategy": folds[0]["strategy"], "exchange": folds[0]["exchange"], "folds": len(folds),
-            "tuned_folds": len(tuned), "beat": sum((f["tuned_profit"] or 0) > (f["base_profit"] or 0) for f in tuned),
-            "tuned_trades": len(t), "tuned_mean": sum(t) / len(t) if t else None, "tuned_lo": t_lo, "tuned_hi": t_hi,
-            "base_trades": len(b), "base_mean": sum(b) / len(b) if b else None, "base_lo": b_lo, "base_hi": b_hi,
-            # walk-forward efficiency: the tuned return per day out of sample over the same in sample
-            "wfe": (oos / test_days) / (ins / train_days) if test_days and train_days and ins > 0 else None,
-            "failed": sum(not f["ok"] for f in folds)}
 
 
-def walkforward_by_pair(where: str = "", params: tuple = ()) -> dict[tuple[str, str], list[dict]]:
-    out: dict = {}
-    for r in rows(f"SELECT * FROM walkforward {where} ORDER BY strategy, exchange, fold_start", params):
-        out.setdefault((r["strategy"], r["exchange"]), []).append(r)
-    return out
 
 
-@app.get("/walkforward", response_class=HTMLResponse)
-def walkforward(request: Request):
-    user_of(request)
-    board = [pooled(f) for f in walkforward_by_pair().values()]
-    board.sort(key=lambda r: -(r["tuned_lo"] if r["tuned_lo"] is not None else -math.inf))
-    last = (rows("SELECT id, name, started_at, finished_at, ok, raw, finished_at - started_at AS took FROM runs "
-                 "WHERE kind = 'walkforward' ORDER BY started_at DESC NULLS LAST, id DESC LIMIT 1") or [None])[0]
-    return page(request, "walkforward.html", board=board, last_run=last)
 
 
-def population(c: dict) -> dict:
-    """How many strategies count toward the score's population, and the ones with out-of-sample trades so far."""
-    return {"have": rows(MEMBERS, (c["min_member_trades"],))[0]["n"], "need": c["min_population"],
-            "member_trades": c["min_member_trades"], "rows": rows(NEAR)}
 
 
-@app.get("/guide", response_class=HTMLResponse)
-def guide(request: Request):
-    user_of(request)
-    c = core_config.load_config()["confidence"]
-    return page(request, "guide.html", need=c["min_population"], member_trades=c["min_member_trades"],
-                ready=c["ready_score"], oos=c["min_oos_trades"], glossary=glossary.load())
 
 
-@app.get("/confidence", response_class=HTMLResponse)
-def confidence(request: Request):
-    user_of(request)
-    board = rows(CONFIDENCE)
-    pop = None if any(r["score"] is not None for r in board) else population(core_config.load_config()["confidence"])
-    return page(request, "confidence.html", board=board, pop=pop)
 
 
-MIXTURES = "SELECT * FROM mixtures ORDER BY baseline DESC, lo DESC NULLS LAST, name LIMIT %s"
 
 
-def survivor_venues() -> dict[str, dict]:
-    """Venues of the latest analysis whose pair list is not point-in-time, so their results are an upper bound."""
-    latest = rows(UNIVERSE)
-    return {ex: u for ex, u in (latest[0]["universe"] if latest else {}).items() if u["source"] != universe.POINT_IN_TIME}
 
 
-@app.get("/book", response_class=HTMLResponse)
-def book(request: Request):
-    user_of(request)
-    cfg = core_config.load_config()
-    bands = {(r["strategy"], r["exchange"], r["basis"], r["horizon_months"]): {**r, "after_tax": book_lab.median_after_tax(r, cfg)}
-             for r in rows("SELECT * FROM book")}
-    board = rows(BOOK)
-    # The ceiling rests on the record of the strategy a step would run: the top of the board.
-    edge = (rows("SELECT * FROM book_edge WHERE strategy = %s AND exchange = %s",
-                 (board[0]["strategy"], board[0]["exchange"])) or [None])[0] if board else None
-    kelly = {k: edge[k] for k in ("mu", "sigma", "years")} if edge else {}
-    return page(request, "book.html", survivors=survivor_venues(), board=board, bands=bands, pop=None if board else population(cfg["confidence"]),
-                budget=book_lab.budget(cfg, **kelly), edge=edge,
-                hurdle=book_lab.hurdle(cfg), yield_=cfg["book"]["tbill_yield"], tax=cfg["book"]["tax_short"],
-                mixtures=rows(MIXTURES, (cfg["mixtures"]["show"] + 1,)),
-                vol=rows("SELECT * FROM vol_verdict ORDER BY exchange, baseline"),
-                vol_days=cfg["volatility"]["baseline_days"], vol_level=cfg["volatility"]["level"],
-                trend_days=cfg["book"]["trend_days"],
-                benchmarks=rows("SELECT * FROM benchmarks ORDER BY end_day - start_day, name"),
-                short=cfg["book"]["horizon_months"][0], long=cfg["book"]["horizon_months"][-1],
-                stake=cfg["book"]["stages"][0]["stake"],
-                bankroll=next(iter(rows("SELECT * FROM bankroll")), None))
 
 
-@app.get("/runs", response_class=HTMLResponse)
-def runs(request: Request):
-    user_of(request)
-    return page(request, "runs.html", runs=rows(ANALYSIS_RUNS))
 
 
-@app.get("/runs/{run_id}", response_class=HTMLResponse)
-def run(request: Request, run_id: int):
-    user_of(request)
-    found = [r for r in rows(ANALYSIS_RUNS) if r["id"] == run_id]
-    if not found:
-        raise HTTPException(404, f"No run {run_id}")
-    failed = rows("SELECT strategy, exchange, overlay, chunk_start, attempts, error FROM backtest_chunks "
-                  "WHERE run_id = %s AND NOT ok ORDER BY strategy, exchange, chunk_start", (run_id,))
-    return page(request, "run.html", run=found[0], failed=failed)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 def sweep_ages() -> tuple[int, dict[str, int]]:
@@ -1076,116 +570,7 @@ def calls(request: Request):
 @app.get("/accounts", response_class=HTMLResponse)
 def accounts(request: Request):
     """Every account we hold or paper-trade, read only: the newest read of each, and the watcher's kill-switch state."""
-    user = user_of(request)
-    brokers, wallets, bots, paper = rows(BROKERS), rows(WALLETS), rows(BOT_LIST), paper_accounts()
-    refs = [{"id": f"broker:{b['broker']}", "label": f"Broker: {b['broker']}"} for b in brokers]
-    refs += [{"id": f"wallet:{w['coin']}:{w['account']}", "label": f"Wallet: {w['account']} ({w['coin']})"} for w in wallets]
-    refs += [{"id": f"bot:{b['name']}", "label": f"Bot: {b['name']}"} for b in bots]
-    refs += [{"id": f"paper:{a['account']}", "label": f"Paper: {a['account']}"} for a in paper]
-    catalog = research_catalog()
-    methods = core_config.load_config(FAMILIES)
-    research = {"user": user, "accounts": refs,
-                "strategies": [{"name": name, **strategy_method(name, methods), "venues": venues}
-                               for name, venues in catalog.items()]}
-    return page(request, "accounts.html", guard_lifted=guard_lab.GUARD_LIFTED, brokers=brokers, wallets=wallets,
-                watch=rows(KILL_SWITCH), bots=bots, paper_accounts=paper, research=research,
-                venues=venue_roster.rows(rows), stale_before=dt.datetime.now(dt.timezone.utc) - STALE)
-
-
-def strategy_method(name: str, config: dict | None = None) -> dict:
-    config = config if config is not None else core_config.load_config(FAMILIES)
-    tag = config["strategies"].get(name, {})
-    family = tag.get("family", "Not classified")
-    return {"family": family, "description": config["families"].get(family, "Not classified"),
-            "inputs": tag.get("inputs", []), "note": tag.get("note", "")}
-
-
-def research_catalog() -> dict[str, list[str]]:
-    """Known strategy/venue pairs, including bots waiting for their first backtest."""
-    found = rows("SELECT s.name, p.exchange FROM strategies s LEFT JOIN ("
-                 "SELECT strategy, exchange FROM strategy_windows UNION "
-                 "SELECT strategy, exchange FROM backtest_chunks UNION "
-                 "SELECT strategy, exchange FROM bots) p ON p.strategy = s.name ORDER BY s.name, p.exchange")
-    catalog: dict[str, list[str]] = {}
-    for r in found:
-        venues = catalog.setdefault(r["name"], [])
-        if r["exchange"]:
-            venues.append(r["exchange"])
-    return catalog
-
-
-@app.get("/accounts/evidence")
-def account_evidence(request: Request, strategy: str, exchange: str):
     user_of(request)
-    if exchange not in research_catalog().get(strategy, []):
-        raise HTTPException(404, "Unknown strategy and venue. Choose a pair listed on Accounts.")
-    result = rows("SELECT start_day, end_day, days, trades, total_return, max_drawdown, computed_at "
-                  "FROM strategy_windows WHERE strategy = %s AND exchange = %s AND win = '365d'", (strategy, exchange))
-    checks = rows("SELECT * FROM (" + BIAS + ") b WHERE strategy = %s", (strategy,))
-    bias = checks[0]["biased"] if checks else None
-    unstable = checks[0]["unstable"] if checks else None
-    confidence = rows(f"SELECT ready FROM ({readiness.CRYPTO_ROWS}) c WHERE strategy = %s AND exchange = %s", (strategy, exchange))
-    return {"strategy": strategy, "exchange": exchange, "window": "365d", "available": bool(result),
-            "start_day": None, "end_day": None, "days": None, "trades": None, "total_return": None,
-            "max_drawdown": None, "computed_at": None, **(result[0] if result else {}),
-            "bias": "not checked" if bias is None else "biased" if bias else "clean",
-            "stability": "not checked" if unstable is None else "unstable" if unstable else "stable",
-            "confidence": ("ready" if confidence[0]["ready"] else "not ready") if confidence else "not checked",
-            **strategy_method(strategy)}
-
-
-@app.get("/avenues", response_class=HTMLResponse)
-def avenues(request: Request):
-    user_of(request)
-    lines = (HERE.parent / "docs" / "avenues.md").read_text().splitlines()
-    table = [[cell.strip() for cell in line.strip().strip("|").split("|")]
-             for line in lines if line.startswith("|")]
-    avenues = []
-    for row in table[2:]:
-        evidence = []
-        for part in re.split(r"(\[[^]]+\]\([^)]+\))", row[3]):
-            link = re.fullmatch(r"\[([^]]+)\]\(([^)]+)\)", part)
-            evidence.append({"text": link[1] if link else part,
-                             "url": urljoin("https://github.com/Kblack0610/freqtrade_trading_attempt/blob/master/docs/",
-                                            link[2]) if link else None})
-        avenues.append({"cells": row, "evidence": evidence})
-    return page(request, "avenues.html", avenues=avenues)
-
-
-@app.get("/calendar", response_class=HTMLResponse)
-def calendar(request: Request, exchange: str = "", month: str = ""):
-    """One venue's month, a cell per day: the climate label, the system's return, each variation's, and the system's
-    running total. A view only: Ch3 Table 5 says weights never follow who won a week (docs/systematic-trading.md)."""
-    user_of(request)
-    fam = variations.system_family()
-    system, labels = variations.system(fam), variations.variation_labels(fam)
-    venues = {r["exchange"]: r for r in rows(CALENDAR_VENUES, (system,))}
-    if not venues:
-        return page(request, "calendar.html", system=system, labels=labels, venues=[], days=[])
-    exchange = exchange or next(iter(venues))
-    if exchange not in venues:
-        raise HTTPException(404, f"No calendar for {exchange}")
-    span = venues[exchange]
-    try:
-        first = dt.datetime.strptime(month, "%Y-%m").date() if month else span["last"].replace(day=1)
-    except ValueError:
-        raise HTTPException(404, f"No month {month}: use YYYY-MM") from None
-    after = (first + dt.timedelta(days=32)).replace(day=1)
-    days = rows(CALENDAR, {"first": first, "last": min(after - dt.timedelta(days=1), span["last"]), "system": system,
-                           "exchange": exchange}) if first <= span["last"] else []
-    today = dt.datetime.now(dt.timezone.utc).date()
-    days = [d for d in days if d["day"] <= today]
-    run = None
-    for d in days:
-        d["label"] = f"{d['trend']} / {d['vol_bucket'] or 'unlabelled'} vol" if d["trend"] else None
-        d["variations"] = [(d["rets"] or {}).get(name) for name in labels]
-        if d["system"] is not None:
-            run = (1 + (run or 0.0)) * (1 + d["system"]) - 1
-        d["cumulative"] = run if d["system"] is not None else None
-    slots = [None] * first.weekday() + [first + dt.timedelta(days=i) for i in range((after - first).days)]
-    slots += [None] * (-len(slots) % 7)
-    before = (first - dt.timedelta(days=1)).replace(day=1)
-    return page(request, "calendar.html", system=system, labels=labels, venues=list(venues), exchange=exchange,
-                month=first, days=days, total=run, slots=slots, by_day={d["day"]: d for d in days}, today=today,
-                prev=before.strftime("%Y-%m") if before >= span["first"].replace(day=1) else None,
-                next=after.strftime("%Y-%m") if after <= span["last"] else None)
+    return page(request, "accounts.html", guard_lifted=guard_lab.GUARD_LIFTED, brokers=rows(BROKERS), wallets=rows(WALLETS),
+                watch=rows(KILL_SWITCH), paper_accounts=paper_accounts(), venues=venue_roster.rows(rows),
+                stale_before=dt.datetime.now(dt.timezone.utc) - STALE)

@@ -1,9 +1,0 @@
-{% extends "base.html" %}
-{% block title %}Live{% endblock %}
-{% block body %}
-{% from "_head.html" import page_head %}
-{{ page_head("Live") }}
-<div id="live" hx-get="/live/rows" hx-trigger="every {{ poll }}" hx-swap="innerHTML">
-{% include "_live.html" %}
-</div>
-{% endblock %}

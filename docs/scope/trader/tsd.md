@@ -23,7 +23,7 @@ Postgres database `trader`, schema from numbered files in `lab/migrations/` appl
 | AC2 | One paper pass and ledger; every client listed on a money map | `lab/tests/test_money.py` |
 | AC3 | Registry `lab/jobs.toml` resolved by `python -m lab run <job>` | `lab/tests/test_jobs.py` |
 | AC4 | Block bootstrap intervals, deflated Sharpe over the one trial count (`risk.trial_count`) and gates as data in `lab/core/gates.toml` | `lab/tests/` for `metrics`, `risk`, `confidence` and `diagnostics` |
-| AC5 | `web/auth.py` gates every route; no write routes | `web/tests` |
+| AC5 | `web/auth.py` gates every route; no write routes | `lab/tests/test_web.py` |
 
 ## Risks
 

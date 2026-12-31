@@ -1,18 +1,17 @@
-# The overview's lane cards (web/lanes.py), in this order before the state sort puts red and amber first. One card per
+# The status page's lane cards (web/lanes.py), in this order before the state sort puts red and amber first. One card per
 # lane: what the lane is and the tab that is its home. A card counts only what its tab's rows already hold, under the
-# tab's own stale rule (web/app.py STALE, web/venues.toml, lab/events/markets.toml), so the two cannot disagree; only research,
-# which no tab marks stale, sets max_age_h here.
+# tab's own stale rule (web/app.py STALE, web/venues.toml, lab/events/markets.toml), so the two cannot disagree.
 
 [[lane]]
-id = "crypto"
-title = "Crypto league"
-href = "/leagues#crypto"
-what = "Freqtrade spot bots on live prices, paper only (lab/crypto/bot.py)"
+id = "system"
+title = "Systematic book"
+href = "/"
+what = "The daily pass and the prices it reads (lab/system/run.py, lab/system/prices.py)"
 
 [[lane]]
 id = "betting"
 title = "Event-contract league"
-href = "/leagues#event-contracts"
+href = "/results#event-contracts"
 what = "One paper account per family variant, filled against the recorded books (lab/events/paper.py)"
 
 [[lane]]
@@ -32,19 +31,6 @@ id = "recorder"
 title = "Market recorder"
 href = "/markets"
 what = "Event-contract venues swept for quotes and resolutions (lab/stages/recorder.py)"
-
-[[lane]]
-id = "prices"
-title = "Price data"
-href = "/data"
-what = "Candles per exchange that analysis and the bots read (lab/crypto/backfill.py)"
-
-[[lane]]
-id = "research"
-title = "Research gates"
-href = "/confidence"
-what = "Strategy and venue pairs that pass every confidence gate, and the nightly analysis behind them"
-max_age_h = 30  # nightly, with slack for a long run
 
 [[lane]]
 id = "money"

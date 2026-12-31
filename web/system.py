@@ -116,3 +116,12 @@ def rules_view(rows: Rows, rule_set: RuleSet | None = None) -> dict:
     corr = sorted(((sorted(pair), c) for pair, c in rule_set.corr.items()), key=lambda x: x[0])
     return {"rules": list(rule_set.rules.values()), "corr": corr, "variant": variant,
             "trial": (rows(TRIAL, (variant,)) or [None])[0], "day": day, "grid": sorted(grid.items())}
+
+
+def price_ages(rows: Rows, watcher: dict, registry: Registry | None = None) -> list[dict]:
+    """Each instrument's newest stored close with the hours its class may go without a new final one
+    (gates.toml [watcher] price_stale_hours), for the Status page."""
+    registry = registry or load_registry()
+    limits = watcher["price_stale_hours"]
+    return [{**c, "max_h": limits[registry.instruments[c["instrument"]].asset_class]}
+            for c in rows(CLOSES) if c["instrument"] in registry.instruments]

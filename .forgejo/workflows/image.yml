@@ -54,8 +54,6 @@ jobs:
         run: npm run typecheck
       - name: Lint
         run: npm run lint
-      - name: Research setup validation
-        run: npm run test:web
 
   # A PR may not add a copy of code that already exists (jscpd 5.4.3, pinned by sha256;
   # .jscpd.json): jscpd scans the merge base and the PR with the same config and fails on a clone

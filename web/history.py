@@ -16,7 +16,7 @@ an event contract, so long_pnl + short_pnl is pnl wherever a split exists (tr-64
 import datetime as dt
 from typing import Callable
 
-DRY_SOURCES = ("freqtrade", "paper")
+DRY_SOURCES = ("paper",)
 
 Query = Callable[..., list[dict]]
 
@@ -25,15 +25,14 @@ TIME = ("day", "week", "month")
 COLUMNS = ("source", "venue", "family", "account")
 BY = (*TIME, *COLUMNS)
 
-# A freqtrade family is NULL: its bots run many strategies, so the family is the paper account's.
 EVENTS = """
 WITH ev AS (
   SELECT 'open' AS kind, f.open_date AS ts, f.source, f.venue,
-         CASE WHEN f.source = 'freqtrade' THEN NULL ELSE f.strategy END AS family, f.account, f.strategy, f.instrument,
+         f.strategy AS family, f.account, f.strategy, f.instrument,
          NULL::double precision AS profit, NULL::double precision AS stake, 1::bigint AS n, f.side
   FROM fills f WHERE f.source = ANY(%(src)s) AND f.open_date >= %(a)s AND f.open_date < %(b)s
   UNION ALL
-  SELECT 'close', f.close_date, f.source, f.venue, CASE WHEN f.source = 'freqtrade' THEN NULL ELSE f.strategy END,
+  SELECT 'close', f.close_date, f.source, f.venue, f.strategy,
          f.account, f.strategy, f.instrument, f.profit_abs, f.stake, 1, f.side
   FROM fills f WHERE f.source = ANY(%(src)s) AND f.close_date >= %(a)s AND f.close_date < %(b)s
   UNION ALL
@@ -129,7 +128,7 @@ def filled(found: list[dict], a: dt.date, b: dt.date, unit: str) -> list[dict]:
 BEST = """
 SELECT b.*, m.title FROM (
   SELECT DISTINCT ON ({group}) {key}, c.fill_id, c.source AS fill_source, c.account AS fill_account, c.instrument, c.venue AS fill_venue, c.profit_abs, c.profit_ratio
-  FROM (SELECT f.*, f.close_date AS ts, CASE WHEN f.source = 'freqtrade' THEN NULL ELSE f.strategy END AS family FROM fills f
+  FROM (SELECT f.*, f.close_date AS ts, f.strategy AS family FROM fills f
         WHERE f.source = ANY(%(src)s) AND f.close_date >= %(a)s AND f.close_date < %(b)s AND f.profit_ratio IS NOT NULL) c
   WHERE (%(f_source)s::text[] IS NULL OR source = ANY(%(f_source)s)) AND (%(f_venue)s::text[] IS NULL OR venue = ANY(%(f_venue)s))
     AND (%(f_family)s::text[] IS NULL OR family = ANY(%(f_family)s)) AND (%(f_account)s::text[] IS NULL OR account = ANY(%(f_account)s))
@@ -139,7 +138,7 @@ LEFT JOIN markets m ON b.fill_source = 'paper' AND m.venue = b.fill_venue AND m.
 
 
 def best(query: Query, a: dt.datetime, b: dt.datetime, by: str, filters: dict | None = None) -> dict:
-    """The best closed fill (by return) of each `by` bucket, keyed by the bucket's value (None is the freqtrade family)."""
+    """The best closed fill (by return) of each `by` bucket, keyed by the bucket's value."""
     key = key_sql(by)
     p = {"a": a, "b": b, "src": list(DRY_SOURCES), **{f"f_{c}": list((filters or {}).get(c) or []) or None for c in COLUMNS}}
     return {r[by]: r for r in query(BEST.format(key=key, group=key.rsplit(" AS ", 1)[0]), p)}

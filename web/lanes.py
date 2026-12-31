@@ -1,4 +1,4 @@
-"""The overview's lane cards (web/lanes.toml): one per lane, a big counted number in its state hue, labelled parts and
+"""The status page's lane cards (web/lanes.toml): one per lane, a big counted number in its state hue, labelled parts and
 up to three rows to look at first.
 
 A card counts nothing of its own: it maps rows the lane's tab already reads (web/app.py passes them in), under the
@@ -49,28 +49,20 @@ def empty(unit: str, counted: str) -> dict:
     return card("-", unit, "nodata", counted)
 
 
-def crypto(read: dict, now: dt.datetime, cfg: dict) -> dict:
-    bots = read["bots"]
-    if not bots:
-        return empty("no bots on the roster", "bots table: no rows")
-    live = [b for b in bots if b["ts"] and b["dry_run"] is False]
-    down = [b for b in bots if b["error"]]
-    late = [b for b in bots if not b["error"] and old(b["ts"], now, read["stale_h"])]
-    fresh = len(bots) - len(down) - len(late)
-    first = [row(b["name"], "not dry run", "red", f"/bots/{b['name']}", b["ts"]) for b in live]
-    first += [row(b["name"], f"unreachable: {b['error']}", "amber", f"/bots/{b['name']}", b["ts"]) for b in down]
-    first += [row(b["name"], "no snapshot" if not b["ts"] else "last snapshot", "amber", f"/bots/{b['name']}", b["ts"])
-              for b in late]
-    snaps = [b for b in bots if b["ts"] and b["profit_all_abs"] is not None]
-    parts = [part("open trades", sum(b["open_trades"] or 0 for b in snaps)),
-             part("closed trades", sum(b["closed_trades"] or 0 for b in snaps)),
-             part("paper P&L", usd(sum(b["profit_all_abs"] for b in snaps)))]
-    parts += [part("stale", len(late), "amber")] if late else []
-    parts += [part("unreachable", len(down), "amber")] if down else []
-    parts += [part("not dry run", len(live), "red")] if live else []
-    level = "red" if live else "amber" if down or late else "green"
-    return card(fresh, f"of {len(bots)} bots reporting", level,
-                f"each bot's newest snapshot; stale past {read['stale_h']:g} h", parts, first)
+def system_book(read: dict, now: dt.datetime, cfg: dict) -> dict:
+    day, prices = read["system_day"], read["prices"]
+    if not day:
+        return empty("no paper pass yet", "system_daily: no paper rows")
+    late = old(day["written_at"], now, read["book_late_h"])
+    stale = [p for p in prices if old(p["final_at"], now, p["max_h"])]
+    parts = [part("newest day", day["day"].isoformat()), part("instruments priced", len(prices) - len(stale))]
+    parts += [part("stale prices", len(stale), "amber")] if stale else []
+    first = [row("paper pass", "last written", "amber", "/", day["written_at"])] if late else []
+    first += [row(p["instrument"], "newest close final" if p["final_at"] else "no close", "amber", f"/instruments/{p['instrument']}",
+                  p["final_at"]) for p in stale]
+    return card(len(prices) - len(stale), f"of {len(prices)} instruments priced", "amber" if late or stale else "green",
+                f"the paper book's newest write, stale past {read['book_late_h']:g} h; each instrument's newest final close, "
+                "stale past its class's price_stale_hours (lab/core/gates.toml [watcher])", parts, first)
 
 
 def betting(read: dict, now: dt.datetime, cfg: dict) -> dict:
@@ -86,7 +78,7 @@ def betting(read: dict, now: dt.datetime, cfg: dict) -> dict:
              part("open positions", sum(a["open_positions"] or 0 for a in marked)),
              part("paper P&L", usd(sum(a["equity"] - a["capital"] for a in marked)))]
     parts += [part("stale", len(late), "amber")] if late else []
-    first = [row(a["account"], "never marked" if not a["marked_at"] else "last marked", "amber", "/leagues#event-contracts",
+    first = [row(a["account"], "never marked" if not a["marked_at"] else "last marked", "amber", "/results#event-contracts",
                  a["marked_at"]) for a in late]
     return card(len(accounts) - len(late), f"of {len(accounts)} accounts marked", "amber" if late else "green",
                 "each account's newest mark; stale past its venue's paper age in web/venues.toml", parts, first)
@@ -156,58 +148,19 @@ def recorder(read: dict, now: dt.datetime, cfg: dict) -> dict:
                 "each input's newest reading, stale past its fresh_min (lab/inputs/inputs.toml)", parts, first)
 
 
-def prices(read: dict, now: dt.datetime, cfg: dict) -> dict:
-    found = read["coverage"]
-    if not found:
-        return empty("no candles yet", "data_coverage: no rows")
-    late = [c for c in found if old(c["last_ts"], now, read["stale_h"])]
-    parts = [part("series", sum(c["series"] for c in found)), part("full history", sum(c["at_oldest"] for c in found))]
-    parts += [part("stale", len(late), "amber")] if late else []
-    first = [row(c["exchange"], "newest candle" if c["last_ts"] else "no candles", "amber", "/data", c["last_ts"]) for c in late]
-    return card(len(found) - len(late), f"of {len(found)} exchanges fresh", "amber" if late else "green",
-                f"each exchange's newest candle; stale past {read['stale_h']:g} h", parts, first)
-
-
-def research(read: dict, now: dt.datetime, cfg: dict) -> dict:
-    runs, crypto_, betting_ = read["runs"], read["confidence"], read["readiness"]
-    if not runs and not crypto_["n"] and not betting_["n"]:
-        return empty("no analysis has run", "runs, readiness: no rows")
-    parts = [part("crypto pairs ready", f"{crypto_['ready']} of {crypto_['n']}"),
-             part("betting variants ready", f"{betting_['ready']} of {betting_['n']}")]
-    newest = runs[0] if runs else None
-    good = next((r for r in runs if r["ok"] and r["finished_at"]), None)
-    first, level = [], "green"
-    if newest is None:
-        level = "nodata"
-    elif newest["finished_at"] and newest["ok"] is False:
-        first, level = [row(f"analysis {newest['name']}", "failed", "red", f"/runs/{newest['id']}",
-                            newest["finished_at"])], "red"
-    elif good is None or old(good["finished_at"], now, cfg["max_age_h"]):
-        if newest is not good:
-            first.append(row(f"analysis {newest['name']}", "started, not finished", "amber", f"/runs/{newest['id']}",
-                             newest["started_at"]))
-        first.append(row("last good analysis", good["name"] if good else "none", "amber",
-                         f"/runs/{good['id']}" if good else "/runs", good["finished_at"] if good else None))
-        level = "amber"
-    return card(crypto_["ready"] + betting_["ready"], "pass every gate", level,
-                f"readiness rows with ready set; the newest good analysis, stale past "
-                f"{cfg['max_age_h']} h", parts, first)
-
-
 def money(read: dict, now: dt.datetime, cfg: dict) -> dict:
     bank, watch = read["bankroll"], read["watch"]
-    live = [b for b in read["bots"] if b["ts"] and b["dry_run"] is False]
     stopped = [w for w in watch if w["stopped_at"] or w["breached_at"]]
-    first = [row(b["name"], "not dry run", "red", f"/bots/{b['name']}", b["ts"]) for b in live]
+    first = []
     if bank and bank["breached_at"]:
-        first.append(row("bankroll", f"stopped: {bank['reason']}", "red", "/book", bank["breached_at"]))
+        first.append(row("bankroll", f"stopped: {bank['reason']}", "red", "/accounts", bank["breached_at"]))
     first += [row(w["bot"], "entries stopped" if w["stopped_at"] else "loss limit breached", "amber", "/accounts",
                   w["stopped_at"] or w["breached_at"]) for w in stopped]
     parts = [part("guard", "lifted" if read["guard_lifted"] else "locked"),
              part("money accounts", bank["accounts"] if bank else 0),
              part("watched", len(watch))]
     parts += [part("stopped", len(stopped), "amber")] if stopped else []
-    level = "red" if live or (bank and bank["breached_at"]) else "amber" if stopped else "green"
+    level = "red" if bank and bank["breached_at"] else "amber" if stopped else "green"
     if read["guard_lifted"] and bank:
         big, unit = f"{bank['equity']:,.0f}", f"USD equity of a {bank['cap']:,.0f} USD cap"
     else:
@@ -216,9 +169,7 @@ def money(read: dict, now: dt.datetime, cfg: dict) -> dict:
 
 
 READERS: dict[str, Callable[[dict, dt.datetime, dict], dict]] = {
-    "crypto": crypto, "betting": betting, "calls": calls, "venues": venues,
-    "recorder": recorder,
-    "prices": prices, "research": research, "money": money,
+    "system": system_book, "betting": betting, "calls": calls, "venues": venues, "recorder": recorder, "money": money,
 }
 
 
@@ -230,12 +181,13 @@ def cards(read: dict, now: dt.datetime | None = None) -> list[dict]:
 
 
 def kpis(read: dict, shown: list[dict]) -> list[dict]:
-    """The overview's KPI row: the crypto and venues cards' big numbers over their totals, then how many lanes sit at
-    each level but green. Counts the cards from cards(), so the row and the cards cannot disagree."""
+    """The status KPI row: the system and venues cards' big numbers, then how many lanes sit at each level but green.
+    Counts the cards from cards(), so the row and the cards cannot disagree."""
     by = {c["id"]: c for c in shown}
-    tiles = [{"label": label, "value": by[lane]["big"], "sub": f"of {len(read[key])}" if read[key] else "",
-              "tone": TONES.get(by[lane]["level"], "")}
-             for lane, key, label in (("venues", "venues", "Venues connected"), ("crypto", "bots", "Bots reporting"))]
+    tiles = [{"label": "Instruments priced", "value": by["system"]["big"], "sub": f"of {len(read['prices'])}" if read["prices"] else "",
+              "tone": TONES.get(by["system"]["level"], "")},
+             {"label": "Venues connected", "value": by["venues"]["big"], "sub": f"of {len(read['venues'])}" if read["venues"] else "",
+              "tone": TONES.get(by["venues"]["level"], "")}]
     for level, label in (("red", "Lanes broken"), ("amber", "Lanes to look at"), ("nodata", "Lanes with no data")):
         n = sum(c["level"] == level for c in shown)
         tiles.append({"label": label, "value": str(n), "sub": "", "tone": TONES.get(level, "") if n else ""})

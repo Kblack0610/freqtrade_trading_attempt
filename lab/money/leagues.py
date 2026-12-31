@@ -1,4 +1,4 @@
-"""The one league scorecard: every paper league's accounts as the same columns (web/glossary.toml [[column]]).
+"""The one league scorecard: every paper league's accounts as the same columns.
 
 `row` is the single place the columns are computed. Each league has a small adapter that maps its own rows into it,
 so the definition of Return, Max drawdown and Watch lives here and not in three templates.
@@ -45,22 +45,3 @@ def event_rows(accounts: list[dict], profits: dict[str, list[float]], rule_of) -
                 drawdown(a["capital"], profits.get(a["account"], [])),
                 watch_state(a["retired_at"], a["stopped_at"], a["breached_at"], a["state"]), a["marked_at"])
             for a in accounts]
-
-
-def crypto_rows(bots: list[dict], watching: dict[str, dict], rule_of) -> list[dict]:
-    """The crypto league: each bot's newest snapshot, the kill-switch row of its name, a function from strategy
-    to the rule in words. Capital is the balance less all
-    profit, the balance the bot started with."""
-    out = []
-    for b in bots:
-        reported = b["ts"] is not None and b["balance_total"] is not None
-        w = watching.get(b["name"], {})
-        dd = b["max_drawdown_pct"]
-        out.append(row(b["name"], f"/bots/{b['name']}", rule_of(b["strategy"]),
-                       b["balance_total"] - (b["profit_all_abs"] or 0) if reported else None,
-                       b["balance_total"] if reported else None, b["profit_closed_abs"],
-                       b["open_trades"], (b["closed_trades"] or 0) + (b["open_trades"] or 0) if reported else None,
-                       b["closed_trades"], None if dd is None else dd / 100,
-                       watch_state(None, w.get("stopped_at"), w.get("breached_at"), w.get("state")),
-                       b["ts"]))
-    return out

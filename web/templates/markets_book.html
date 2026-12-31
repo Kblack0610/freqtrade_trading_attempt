@@ -54,7 +54,7 @@
 {% else %}<p class="muted">No split yet: it fills when a backtest next runs.</p>{% endif %}
 
 <h2 class="sec" id="paper">Paper league</h2>
-<p class="muted">The paper league moved to <a href="/leagues#event-contracts">Leagues</a>, beside the other leagues, with the same scorecard.</p>
+<p class="muted">The paper league moved to <a href="/results#event-contracts">Results</a>, with the same scorecard.</p>
 
 <h2 class="sec">Demo orders</h2>
 <p class="muted">Each order path on mock funds, the Kalshi demo exchange, Manifold play money and the Alpaca paper API: the drill rests one order far from the market and cancels it.</p>
@@ -63,7 +63,7 @@
   <thead><tr><th>Placed</th><th>Venue</th><th>Ticker</th><th class="n">Price</th><th class="n">Count</th><th>Status</th><th>Canceled</th><th>Error</th></tr></thead>
   <tbody>
   {% for d in demo %}
-  <tr><td>{% if d.status in ("executed", "filled") %}<a href="/trades/drill/{{ d.id }}">{{ d.placed_at | local }}</a>{% else %}{{ d.placed_at | local }}{% endif %}</td><td>{{ d.venue }}</td><td>{{ d.ticker }}</td><td class="n">{{ d.price | num(2) }}</td><td class="n">{{ d.count }}</td>
+  <tr><td>{{ d.placed_at | local }}</td><td>{{ d.venue }}</td><td>{{ d.ticker }}</td><td class="n">{{ d.price | num(2) }}</td><td class="n">{{ d.count }}</td>
     <td>{{ d.status or "-" }}</td><td>{{ d.canceled_at | local }}</td><td>{% if d.error %}<code class="down">{{ d.error }}</code>{% endif %}</td></tr>
   {% endfor %}
   </tbody>

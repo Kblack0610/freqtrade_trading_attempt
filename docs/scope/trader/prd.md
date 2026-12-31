@@ -25,7 +25,7 @@ Out: real-money trading (guarded off, `docs/live.md`), a public product, user ac
 2. AC2: paper money adds up and every outbound client is on the money map. Check: `lab/tests/test_money.py`.
 3. AC3: every nightly job runs by name from `lab/jobs.toml`. Check: `lab/tests/test_jobs.py`.
 4. AC4: a result states its uncertainty, so the system goes to real money only past the gates in `lab/core/gates.toml`. Check: `lab/tests/` for `metrics` and `confidence`.
-5. AC5: the site needs a Forgejo sign-in on every page but `/healthz` and offers no trade control. Check: `web/tests`.
+5. AC5: the site needs a Forgejo sign-in on every page but `/healthz` and offers no trade control. Check: `lab/tests/test_web.py`.
 
 ## Success metrics
 

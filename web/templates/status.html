@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Status{% endblock %}
+{% block body %}
+{% from "_head.html" import page_head %}
+{{ page_head("Status") }}
+<section class="kb-tiles" aria-label="Headline numbers">
+{% for t in kpis %}<div class="kb-tile"{% if t.tone %} data-tone="{{ t.tone }}"{% endif %}><span class="tl">{{ t.label }}</span><span class="tv">{{ t.value }}</span>{% if t.sub %}<span class="ts1">{{ t.sub }}</span>{% endif %}</div>
+{% endfor %}</section>
+
+{% include "_lanes.html" %}
+
+<h2 class="sec">Prices</h2>
+<p class="muted">The newest stored close of each instrument (<code>instrument_prices</code>, written by <code>lab/system/prices.py</code>). A coin closes every day at 00:00 UTC, an ETF at 16:00 New York on weekdays; a close is stale past its class's limit in <code>lab/core/gates.toml</code> [watcher].</p>
+{% if prices %}
+<div class="scroll"><table>
+  <thead><tr><th>Instrument</th><th>Newest close</th><th class="n">Close</th><th>Final</th><th class="n">Limit (h)</th></tr></thead>
+  <tbody>
+  {% for p in prices %}
+  <tr><td><a href="/instruments/{{ p.instrument | urlencode }}">{{ p.instrument }}</a></td><td>{{ p.day }}</td><td class="n">{{ p.close | num(2) }}</td>
+    <td class="{{ 'down' if p.final_at is none or stale(p.final_at, p.max_h * 3600) }}">{{ p.final_at | local }}</td><td class="n">{{ p.max_h }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}<p class="muted">No close is stored yet: the <code>system</code> job fills them on its first run.</p>{% endif %}
+
+<h2 class="sec">Perpetual swaps</h2>
+<p class="muted">Funding rates and daily open interest from the okx and kucoin swap of each spot pair, collected daily. The carry rule reads the funding. The exchanges serve only a few months of either, so this history starts when collection began and grows from there.</p>
+{% if futures %}
+<div class="scroll"><table>
+  <thead><tr><th>Data</th><th>Exchange</th><th class="n">Pairs</th><th class="n">Rows</th><th>Oldest</th><th>Newest</th></tr></thead>
+  <tbody>
+  {% for f in futures %}
+  <tr><td>{{ f.kind }}</td><td>{{ f.exchange }}</td><td class="n">{{ f.pairs }}</td><td class="n">{{ "{:,}".format(f.n) }}</td>
+    <td>{{ f.first_ts | local("%Y-%m-%d") }}</td><td class="{{ 'down' if stale(f.last_ts, 2 * 86400) }}">{{ f.last_ts | local }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}
+<p>No swap data collected yet.</p>
+{% endif %}
+{% endblock %}
