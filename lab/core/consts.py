@@ -20,6 +20,6 @@ TRAIN_DAYS = int(os.environ.get("WF_TRAIN_DAYS", "180"))  # the walk-forward's t
 BASE = "base"  # the roster's word for no overlay
 QUOTE = "USDT"
 SOURCE = "paper"  # the fills view's source: one paper ledger
-KUCOIN = "kucoin"  # the venue kucoin_listings reads and carry measures
+KUCOIN = "kucoin"  # the venue carry measures
 SKIP = 99  # a job step's "nothing to do": lab/__main__.py ends the job there, the rest unrun
 CCXT_ID = {"okx": "okx", "kucoin": "kucoinfutures"}  # a futures venue's ccxt exchange id

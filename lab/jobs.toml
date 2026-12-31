@@ -12,10 +12,6 @@ watcher = ["lab.money.watcher"]
 league = ["lab.crypto.bot"]
 # Listings after the backfill: its data_coverage prune drops the delisted series, which the second step records again.
 backfill = ["lab.crypto.backfill", "lab.crypto.listings"]
-# Hours of archive reads (two files per id): run by hand or on its own schedule, never inside the backfill.
-okx-listings = ["lab.crypto.okx_listings"]
-# Thousands of archive reads (a listing and two files per symbol): run by hand or on its own schedule.
-kucoin-listings = ["lab.crypto.kucoin_listings"]
 ingest = ["lab.crypto.ingest"]
 # Survivorship reruns first, on the PVC that holds the listings' universe, so the analysis's confidence rows read them.
 analysis = ["lab.crypto.survivorship", "lab.crypto.analyze"]
