@@ -25,14 +25,14 @@ The book's frame is three trader types: the asset allocating investor, the semi-
 
 | Rule | Status | Where | Closes |
 |---|---|---|---|
-| Intro: pick the trader type, because the type sets the achievable Sharpe, volatility target and speed limit (Ch12 Table 34 and 35, Ch9 Table 25) | follows: the zoo retired (tr-575); one framework, SystemD, runs as the Ch15 staunch systems trader on three paper bots | `user_data/strategies/system/family.toml` | P4, P5 |
+| Intro: pick the trader type, because the type sets the achievable Sharpe, volatility target and speed limit (Ch12 Table 34 and 35, Ch9 Table 25) | follows: the zoo retired (tr-575); one engine runs as the Ch15 staunch systems trader, one paper book | `lab/system/engine.py` | P4, P5 |
 
 ## Chapter 1, The Flawed Human Brain
 
 | Rule | Status | Where | Closes |
 |---|---|---|---|
 | Ch1: people take small profits early and hold losses (prospect theory); the book back-tests the mirror rule, an early loss taker, and it beat the early profit taker on 27 of 31 futures | follows: the system has no ROI target and no stop (ROI 100, stoploss -0.99), so the forecast alone closes a trade; the ROI tables left with the zoo (tr-575) | `user_data/strategies/system/SystemD.py` (`minimal_roi`, `stoploss`) | P4, P5 |
-| Ch1: be objective, so a computer can run the system and a back-test can check it; automate end to end to resist meddling, with an override that is rarely used | follows: every strategy is code, dry run only, no manual trades | `lab/crypto/live.py`, `docs/operating-rules.md` | - |
+| Ch1: be objective, so a computer can run the system and a back-test can check it; automate end to end to resist meddling, with an override that is rarely used | follows: every strategy is code, paper only, no manual trades | `lab/stages/live.py`, `docs/operating-rules.md` | - |
 | Ch1: meddling comes from overconfidence; a commitment mechanism (Odysseus, the loss limit) stops it | follows in part: the guard and the lockbox are commitment mechanisms; "news makes calls, never trades" is the same rule for news | `docs/operating-rules.md`, `lab/core/gates.toml` | - |
 | Ch1: three design pitfalls, over-fitting, overtrading (costs and overconfidence) and over-betting (leverage) | follows: daily bars only; a pair trades only under a standardised cost of 0.01 a round trip (`max_std_cost`), a rule under the 0.13 speed limit (`max_cost_sr`), and the book sizes to one 20% volatility target with no leverage | `user_data/strategies/system/family.toml` `[instruments]`, `lab/core/gates.toml` `[risk]` | P4, P5 |
 | Ch1: prefer simple, transparent systems with an explanation for why they earn, over data-mined ones | follows: the 208 back-test-picked strategies retired (tr-575); the system runs three EWMAC variations set once from the book | `user_data/strategies/system/family.toml` | P5 |
@@ -75,13 +75,13 @@ The book's frame is three trader types: the asset allocating investor, the semi-
 |---|---|---|---|
 | Ch5: the framework is instruments, forecasts, combined forecast, volatility target, position sizing, portfolio of instruments; one pipeline for all three trader types | follows for the system: one family runs instruments, combined forecast, volatility target, position and portfolio in that order on every venue; the other strategies are still their own pipelines until P5 | `user_data/strategies/system/SystemD.py`, `lab/families/generate.py` `render_system` | P4 |
 | Ch5: stops come from market volatility, never from capital, and there are no profit targets; a trailing stop of about 4 daily price vols if you use one | follows for the system, which has no stop and no profit target (Ch15's staunch trader); differs elsewhere: ROI tables and fixed stoplosses | `user_data/strategies/system/SystemD.py:26-27`, `lab/families/generate.py:56,94` | P4, P5 |
-| Ch5: run the framework in the same order for every trader type, only the settings differ | follows: the three system bots run one strategy with the same settings; only the venue differs | `user_data/strategies/system/SystemD.py` | P4 |
+| Ch5: run the framework in the same order for every trader type, only the settings differ | follows: every instrument goes through the one daily step with the same settings | `lab/system/engine.py` | P4 |
 
 ## Chapter 6, Instruments
 
 | Rule | Status | Where | Closes |
 |---|---|---|---|
-| Ch6: drop instruments that are pegged, very low volatility, or near-duplicates; cost rises as liquidity falls | follows for the system: pegged and wrapped coins are dropped, and a pair whose standardised cost per round trip passes 0.01 SR is not traded (low volatility raises it); at kraken's and coinbase's fees every pair fails, so those two bots hold nothing | `user_data/strategies/system/SystemD.py:47`, `user_data/strategies/system/family.toml` `[instruments]` | P4 |
+| Ch6: drop instruments that are pegged, very low volatility, or near-duplicates; cost rises as liquidity falls | follows for the system: pegged and wrapped coins are dropped, and a pair whose standardised cost per round trip passes 0.01 SR is not traded (low volatility raises it) | `user_data/strategies/system/SystemD.py:47`, `user_data/strategies/system/family.toml` `[instruments]` | P4 |
 | Ch6: diversify across instruments, because overconfidence shows as a concentrated book | follows for the system: one slot per pair (10), each at an instrument weight of 0.1; still one asset class | `user_data/strategies/system/config.json`, `user_data/strategies/system/SystemD.py:33` | P4 |
 | Ch6 and Ch12: instrument minimum size limits who can trade what; keep at least 4 minimum lots at forecast 20 | follows for the system: no entry unless the forecast-20 position is at least 4 venue minimum orders, on a $10,000 paper wallet; other bots keep $1,000 | `user_data/strategies/system/SystemD.py:69`, `user_data/strategies/system/config.json` | P4 |
 
@@ -101,7 +101,7 @@ The book's frame is three trader types: the asset allocating investor, the semi-
 |---|---|---|---|
 | Ch8: forecast weights by handcrafting; the combined forecast is the weighted mean times a forecast diversification multiplier, capped at 20 | follows for the system: EWMAC 16:64, 32:128, 64:256 at 42/16/42 (Ch15's weights without carry) times an FDM of 1.10 from Table 19's correlations, capped at 20; the forecast family keeps equal weights and its FDM 1.13 until it retires | `lab/forecasts.py` `combined`, `user_data/strategies/system/family.toml` `[forecast]` | P4 |
 | Ch8, App D: FDM is 1 over the square root of w H w', on forecast correlations, negatives floored at 0; floor 1.0, cap 2.5 | follows: tested on two rules at 0.9 (1.026), three at 0 (1.73), seven at 0 (the 2.5 cap; six at 0 is 2.45) and a floored negative | `lab/core/risk.py` `diversification_multiplier` | - |
-| Ch8: each variation running as its own bot is the overconfidence chapter three warns about | follows: one SystemD bot per venue combines the three variations into one forecast | `user_data/strategies/system/family.toml` | P4, P5 |
+| Ch8: each variation running as its own bot is the overconfidence chapter three warns about | follows: one book combines every rule variation into one forecast per instrument | `lab/system/engine.py` | P4, P5 |
 
 ## Chapter 9, Volatility Targeting
 
@@ -110,7 +110,7 @@ The book's frame is three trader types: the asset allocating investor, the semi-
 | Ch9: one annual percentage volatility target on current capital, recomputed at least daily | follows for the system: `risk.book_vol_target` (20% at 0.40) on the wallet's current total each time a position is sized; the trend and forecast sleeves size once at entry | `lab/core/risk.py` `book_vol_target`, `position_value`, `user_data/strategies/system/SystemD.py:65` | P4 |
 | Ch9: the maximum target is half Kelly on a realistic Sharpe, never above 50% | follows: `kelly` 0.5 and `vol_target_cap` 0.5; the `[book]` quarter-Kelly flag still sizes nothing | `lab/core/risk.py` `vol_target`, `lab/core/gates.toml` `[risk]` | - |
 | Ch9 Table 25: cut the system's target for negative skew (column B halves it); it applies to the system's target and leaves a rule's share alone | follows in the function (`negative_skew=True` halves it); the system passes its own skew | `lab/core/risk.py` `vol_target` | P4 |
-| Ch9: a leveraged book needs a volatility target you can live with; losses scale with the target | follows in part: dry run only, no leverage | `lab/crypto/live.py` | - |
+| Ch9: a leveraged book needs a volatility target you can live with; losses scale with the target | follows in part: paper only, no leverage | `lab/stages/live.py` | - |
 
 ## Chapter 10, Position Sizing
 
@@ -126,7 +126,7 @@ The book's frame is three trader types: the asset allocating investor, the semi-
 |---|---|---|---|
 | Ch11 Table 32: position = subsystem position times instrument weight times an instrument diversification multiplier | follows for the system: subsystem position times an instrument weight of 0.1 times an IDM of 1.33 | `user_data/strategies/system/SystemD.py:31-33`, `lab/families/generate.py` `multipliers` | P4 |
 | Ch11: instrument weights handcrafted by correlation; subsystem return correlation is about 0.7 times the price correlation (App C); IDM capped at 2.5 | follows: equal weights for 10 similar coins; the IDM is App D's on 0.7 times their measured mean price correlation of 0.735 (binance.us, 637 days to 2026-12-09), 1.33 | `lab/core/risk.py` `subsystem_corr`, `diversification_multiplier`, `user_data/strategies/system/family.toml` `[instruments]` | P4 |
-| Ch11 Table 33, "Position inertia" box: no trade while the current position is within 10% of the rounded target; fewer trades for slow rules | follows for the system in paper: no trade while the position is within 10% of its target, else a trade to the target; the live overlay still turns position adjustment off | `lab/core/risk.py` `inertia`, `user_data/strategies/system/SystemD.py:77-85`, `lab/crypto/live.py:42,70` | P4 |
+| Ch11 Table 33, "Position inertia" box: no trade while the current position is within 10% of the rounded target; fewer trades for slow rules | follows for the system in paper: no trade while the position is within 10% of its target, else a trade to the target | `lab/core/risk.py` `inertia`, `user_data/strategies/system/SystemD.py:77-85` | P4 |
 | Ch11: no check that open positions are not all the same bet | differs: the IDM prices the coins' correlation into every position, but no check stops ten coins becoming one bet | `user_data/strategies/system/SystemD.py:32` | - |
 
 ## Chapter 12, Speed and Size

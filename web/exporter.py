@@ -1,4 +1,4 @@
-"""Prometheus metrics for the league and the lab, read from the trader database at scrape time.
+"""Prometheus metrics for the paper books and the lab, read from the trader database at scrape time.
 
 Served on its own port (METRICS_PORT, default 9100) so the public Ingress, which routes only the
 site port, never exposes it. home-config scrapes it with a ServiceMonitor and alerts on it.
@@ -20,12 +20,11 @@ from lab.futures.funding import swap_venues
 from lab.money.watcher import BOOK, BOOK_ROW
 from lab.system import store
 from lab.system.instruments import load_registry
-from web.queries import METRIC_BOTS, METRIC_FUTURES
+from web.queries import METRIC_FUTURES
 
 # Every row one watcher pass writes, read or failed, gets that pass's checked_at. A row the newest pass did not write
-# is a bot gone from the roster or an account gone from its league: no pass reads it again, so it would age as blind
-# forever (the agg bots renamed 2026-11-10). It stays in the table with its breach and stop state; only the
-# per-bot series skip it, and a dead watcher still ages every row of its last pass.
+# is an account gone from its league: no pass reads it again, so it would age as blind forever. It stays in the table
+# with its breach and stop state; only the per-account series skip it, and a dead watcher still ages every row of its last pass.
 WATCH = ("SELECT w.bot, w.checked_at, w.seen_at, w.state, w.capital, w.equity, w.day_open, w.breached_at, p.venue, "
          "w.checked_at = max(w.checked_at) OVER () AS current "
          "FROM watch w LEFT JOIN paper_accounts p ON p.account = w.bot")
@@ -49,9 +48,6 @@ SELECT DISTINCT ON (venue) venue, seen, changes, extract(epoch FROM finished_at 
 FROM market_sweeps WHERE ok AND started_at > now() - interval '7 days' ORDER BY venue, started_at DESC
 """
 LINKS = "SELECT split_part(source, ':', 1) AS source, status, count(*) AS n FROM market_links GROUP BY 1, 2"
-# metrics.reconcile: per bot, paper trades against the drift backtest and the shortfall.
-RECONCILE = ("SELECT bot, kind, count(*) AS n, avg(delay_s) AS delay_s, avg(price_gap) AS price, avg(fee_gap) AS fee, "
-             "avg(profit_gap) AS profit FROM reconcile GROUP BY 1, 2")
 # Each venue's newest paper order, filled or not: a venue in [paper] venues past its quiet_after_h while its recorder is
 # fresh is a league that stopped placing orders (0 from 2026-11-15 to 11-17 with every job green; tr-327).
 # Read per account from paper_orders_account_sent_at: a GROUP BY over the join seq-scans every order each scrape (tr-667).
@@ -126,7 +122,6 @@ class TraderCollector:
         try:
             with self.conn_factory() as c, c.cursor(row_factory=dict_row) as cur:
                 now = cur.execute("SELECT now() AS now").fetchone()["now"]
-                bots = cur.execute(METRIC_BOTS).fetchall()
                 watch = cur.execute(WATCH).fetchall()
                 bank = cur.execute("SELECT breached_at FROM bankroll").fetchall()
                 candles = cur.execute(CANDLES).fetchall()
@@ -141,7 +136,6 @@ class TraderCollector:
                 untraced = cur.execute(UNTRACED).fetchall()
                 brokers = cur.execute(BROKERS).fetchall()
                 broker_fails = cur.execute(BROKER_FAILS).fetchall()
-                rec = cur.execute(RECONCILE).fetchall()
                 newest = {r["input"]: r["newest"] for r in cur.execute(inputs.NEWEST).fetchall()}
                 registry = load_registry()
                 books = cur.execute(SYSTEM_BOOKS).fetchall()
@@ -154,7 +148,6 @@ class TraderCollector:
             return
         up.add_metric([], 1)
         yield up
-        yield from bot_metrics(now, bots)
         yield from watch_metrics(now, watch)
         yield family("trader_bankroll_breached", "1 while the one bankroll is stopped (lab/money/watcher.py): every "
                      "money account takes no entries until a human clears it", [],
@@ -166,7 +159,6 @@ class TraderCollector:
         yield from paper_metrics(now, paper, orders)
         yield from decision_metrics(decisions, funnel, untraced)
         yield from broker_metrics(now, brokers, broker_fails)
-        yield from reconcile_metrics(rec)
         yield from input_metrics(now, newest)
         yield from system_metrics(now, registry, books, drift, paper_book, prices)
 
@@ -179,31 +171,13 @@ def family(name: str, doc: str, labels: list[str], items) -> GaugeMetricFamily:
     return g
 
 
-def bot_metrics(now, bots):
-    yield family("trader_bot_dry_run", "1 when the bot's newest snapshot reports dry run, 0 when it trades for real",
-                 ["bot"], (([b["bot"]], None if b["dry_run"] is None else int(b["dry_run"])) for b in bots))
-    yield family("trader_bot_snapshot_age_seconds", "Seconds since the newest ingest snapshot of the bot",
-                 ["bot"], (([b["bot"]], age(now, b["ts"])) for b in bots))
-    yield family("trader_bot_snapshot_error", "1 when the newest snapshot holds an API error instead of numbers",
-                 ["bot"], (([b["bot"]], int(b["error"] is not None)) for b in bots))
-    yield family("trader_bot_open_trades", "Open trades in the newest snapshot", ["bot"],
-                 (([b["bot"]], b["open_trades"]) for b in bots))
-    yield family("trader_bot_closed_trades", "Closed trades in the newest snapshot", ["bot"],
-                 (([b["bot"]], b["closed_trades"]) for b in bots))
-    yield family("trader_bot_profit_pct", "Profit of all trades, percent of starting balance, newest snapshot",
-                 ["bot", "cohort"], (([b["bot"], b["cohort"]], b["profit_all_pct"]) for b in bots))
-    newest = max((b["ts"] for b in bots), default=None)
-    yield family("trader_ingest_age_seconds", "Seconds since any bot snapshot was written", [],
-                 [([], age(now, newest))])
-
-
 def watch_metrics(now, watch):
     yield family("trader_watch_age_seconds", "Seconds since the watcher last finished a pass", [],
                  [([], age(now, max((w["checked_at"] for w in watch), default=None)))])
     watch = [w for w in watch if w["current"]]
-    yield family("trader_watch_unseen_seconds", "Seconds since the watcher last read the bot", ["bot"],
+    yield family("trader_watch_unseen_seconds", "Seconds since the watcher last read the account", ["bot"],
                  (([w["bot"]], age(now, w["seen_at"])) for w in watch))
-    unseen = load_config()["watcher"].get("unseen_after_seconds", 300)
+    unseen = load_config()["watcher"]["unseen_after_seconds"]
     book, venues = sweep_ages()
 
     def limit(w):
@@ -216,12 +190,12 @@ def watch_metrics(now, watch):
             return load_config()["watcher"]["book_late_seconds"]
         return unseen
 
-    yield family("trader_watch_unseen_limit_seconds", "Seconds unread past which the bot is blind: [watcher] "
+    yield family("trader_watch_unseen_limit_seconds", "Seconds unread past which the account is blind: [watcher] "
                  "unseen_after_seconds, or for a paper account its league's freshness limit", ["bot"],
                  (([w["bot"]], limit(w)) for w in watch))
-    yield family("trader_watch_running", "1 when the bot takes entries, 0 when it is paused or stopped", ["bot"],
+    yield family("trader_watch_running", "1 when the account takes entries, 0 when it is paused or stopped", ["bot"],
                  (([w["bot"]], None if w["state"] is None else int(w["state"] == "running")) for w in watch))
-    yield family("trader_watch_breached", "1 when the bot broke the daily loss limit this UTC day", ["bot"],
+    yield family("trader_watch_breached", "1 when the account broke the daily loss limit this UTC day", ["bot"],
                  (([w["bot"]], int(w["breached_at"] is not None)) for w in watch))
     yield family("trader_watch_day_loss_ratio", "Equity lost since the UTC day's first reading, share of capital",
                  ["bot"], (([w["bot"]], None if w["equity"] is None else (w["day_open"] - w["equity"]) / w["capital"])
@@ -328,16 +302,6 @@ def broker_metrics(now, brokers, fails):
                  (([b["broker"]], age(now, b["read_at"])) for b in brokers))
     yield family("trader_broker_failed_reads", "Failed reads of a broker account or source in the last 3h30m, 0 when it "
                  "also read well in that time", ["broker"], (([f["broker"]], f["failed"]) for f in fails))
-
-
-def reconcile_metrics(rec):
-    yield family("trader_reconcile_trades", "Paper trades against the drift backtest: matched, live_only or bt_only",
-                 ["bot", "kind"], (([r["bot"], r["kind"]], r["n"]) for r in rec))
-    matched = [r for r in rec if r["kind"] == "matched"]
-    yield family("trader_shortfall", "Mean paper minus backtest gap per matched trade, as a ratio: price, fee or profit",
-                 ["bot", "component"], (([r["bot"], c], r[c]) for r in matched for c in ("price", "fee", "profit")))
-    yield family("trader_shortfall_delay_seconds", "Mean paper minus backtest entry time per matched trade", ["bot"],
-                 (([r["bot"]], r["delay_s"]) for r in matched))
 
 
 def serve(port: int | None = None) -> CollectorRegistry:

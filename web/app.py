@@ -44,7 +44,7 @@ TZ = ZoneInfo(os.environ.get("TRADER_WEB_TZ", "UTC"))
 STALE = dt.timedelta(hours=2)
 POOL_MAX = 4  # connections per pod; a request holds one for its whole life, the rest wait for it
 # Query results are keyed on the newest runs.finished_at, so a finished analysis or walk-forward shows at once.
-# Ingest and the markets recorder write no runs row, so their data shows within CACHE_TTL.
+# The markets recorder writes no runs row, so its data shows within CACHE_TTL.
 CACHE_TTL = 60.0
 CACHE_MAX = 512  # entries; the oldest goes first
 MARKETS = HERE.parent / "lab" / "events" / "markets.toml"
@@ -96,7 +96,7 @@ ORDER BY a.equity DESC NULLS LAST, a.account
 DEMO_ORDERS = "SELECT * FROM demo_orders ORDER BY placed_at DESC, id DESC LIMIT 20"
 BROKERS = "SELECT DISTINCT ON (broker) * FROM broker_balances ORDER BY broker, read_at DESC"
 WALLETS = "SELECT DISTINCT ON (account, coin) * FROM wallet_balances ORDER BY account, coin, read_at DESC"
-# Only the newest pass: a bot the watcher no longer reads keeps its last row, with a checked_at that stopped advancing.
+# Only the newest pass: an account the watcher no longer reads keeps its last row, with a checked_at that stopped advancing.
 KILL_SWITCH = """
 SELECT * FROM watch WHERE checked_at = (SELECT max(checked_at) FROM watch)
 ORDER BY stopped_at IS NULL, breached_at IS NULL, bot"""

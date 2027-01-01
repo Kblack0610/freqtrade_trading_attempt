@@ -21,12 +21,6 @@ def test_metrics_read_the_newest_state(conn):
 
     NOW = dt.datetime.now(dt.timezone.utc)  # at the test, not at import: the ages below are read against the clock
 
-    conn.execute("INSERT INTO bots (name, exchange, strategy, cohort) VALUES ('a', 'kraken', 'S', 'league'), "
-                 "('b', 'kraken', 'S', 'aggressive')")
-    conn.execute("INSERT INTO bot_snapshots (bot, ts, dry_run, open_trades, profit_all_pct) VALUES "
-                 "('a', %s, false, 9, 5), ('a', %s, true, 2, 1.5), ('b', %s, NULL, NULL, -2)",
-                 (NOW - dt.timedelta(hours=3), NOW - dt.timedelta(hours=1), NOW - dt.timedelta(minutes=30)))
-    conn.execute("UPDATE bot_snapshots SET error = 'connection refused' WHERE bot = 'b'")
     conn.execute("INSERT INTO data_coverage (exchange, pair, timeframe, last_ts) VALUES "
                  "('kraken', 'BTC/USD', '5m', %s), ('kraken', 'ETH/USD', '5m', %s)",
                  (NOW - dt.timedelta(minutes=20), NOW - dt.timedelta(hours=5)))
@@ -34,42 +28,14 @@ def test_metrics_read_the_newest_state(conn):
                  "('kucoin', 'BTC/USDT:USDT', %s, 0.0001)", (NOW - dt.timedelta(hours=8), NOW - dt.timedelta(days=3)))
     conn.execute("INSERT INTO open_interest (exchange, pair, ts, value_usd) VALUES ('kucoin', 'BTC/USDT:USDT', %s, 1)",
                  (NOW - dt.timedelta(days=3),))
-    conn.execute("INSERT INTO reconcile (bot, n, pair, kind, delay_s, price_gap, fee_gap, profit_gap) VALUES "
-                 "('a', 0, 'ETH/USD', 'matched', 60, 0.002, 0, -0.004), ('a', 1, 'ETH/USD', 'bt_only', NULL, NULL, NULL, NULL)")
     m = scrape(TraderCollector(db.connect))
     assert m["trader_db_up"] == 1
-    assert not [key for key in m if key.startswith(("trader_run_", "trader_repro_"))]
-    assert m['trader_reconcile_trades{bot="a",kind="bt_only"}'] == 1
-    assert m['trader_shortfall{bot="a",component="price"}'] == 0.002
-    assert m['trader_shortfall_delay_seconds{bot="a"}'] == 60
-    assert m['trader_bot_dry_run{bot="a"}'] == 1
-    assert 'trader_bot_dry_run{bot="b"}' not in m
-    assert m['trader_bot_snapshot_error{bot="b"}'] == 1 and m['trader_bot_snapshot_error{bot="a"}'] == 0
-    assert m['trader_bot_open_trades{bot="a"}'] == 2
-    assert m['trader_bot_profit_pct{bot="a",cohort="league"}'] == 1.5
-    assert m['trader_bot_profit_pct{bot="b",cohort="aggressive"}'] == -2
-    assert 1700 < m["trader_ingest_age_seconds"] < 1900
+    assert not [key for key in m if key.startswith(("trader_run_", "trader_repro_", "trader_bot", "trader_ingest", "trader_shortfall"))]
     assert 1100 < m['trader_candle_age_seconds{exchange="kraken"}'] < 1300
     assert m['trader_coverage_series{exchange="kraken"}'] == 2
     assert 28700 < m['trader_futures_age_seconds{exchange="okx",kind="funding"}'] < 28900
     assert 'trader_futures_age_seconds{exchange="okx",kind="open_interest"}' not in m
     assert not [k for k in m if k.startswith("trader_futures_age_seconds") and 'exchange="kucoin"' in k]  # no swap of the registry is on kucoin
-
-
-def test_a_bot_off_the_roster_stops_reporting(conn):
-    from lab.core import db
-    from web.exporter import TraderCollector
-
-    NOW = dt.datetime.now(dt.timezone.utc)
-    passes = [NOW - dt.timedelta(minutes=m) for m in (30, 20, 10)]  # three ingest passes, the newest one half written
-    conn.execute("INSERT INTO bots (name, exchange, strategy) VALUES ('early', 'kraken', 'S'), ('late', 'kraken', 'S'), "
-                 "('retired', 'kraken', 'S')")
-    conn.execute("INSERT INTO bot_snapshots (bot, ts, error) VALUES ('retired', %s, 'connection refused'), "
-                 "('early', %s, NULL), ('late', %s, NULL), ('early', %s, NULL)", (passes[0], passes[1], passes[1], passes[2]))
-    m = scrape(TraderCollector(db.connect))
-    assert 'trader_bot_snapshot_error{bot="retired"}' not in m
-    assert m['trader_bot_snapshot_error{bot="early"}'] == 0 and m['trader_bot_snapshot_error{bot="late"}'] == 0
-    assert 1100 < m['trader_bot_snapshot_age_seconds{bot="late"}'] < 1300
 
 
 def test_an_unreadable_database_reports_down():
@@ -109,8 +75,8 @@ def test_a_stopped_bankroll_is_exported(conn):
     assert scrape(TraderCollector(db.connect))["trader_bankroll_breached"] == 1
 
 
-def test_a_bot_the_newest_pass_did_not_write_is_not_exported_and_a_down_one_is(conn):
-    """A renamed bot's old row is read by no pass, so it aged as unseen forever (TraderWatchBotBlind on the 2026-11-10
+def test_an_account_the_newest_pass_did_not_write_is_not_exported_and_a_down_one_is(conn):
+    """A renamed account's old row is read by no pass, so it aged as unseen forever (TraderWatchBotBlind on the 2026-11-10
     renames, still firing five days later). The row stays, with its stop, for the kill switch."""
     from lab.core import db
     from web.exporter import TraderCollector
@@ -149,8 +115,8 @@ def test_a_paper_account_on_a_slow_venue_is_blind_only_past_its_venue_limit(conn
 
 def test_an_account_marked_by_a_5_minute_pass_is_not_blind_when_one_pass_ends_late(conn):
     """A kalshi account is marked once a */5 pass, so a 300 s limit was one pass with no slack: half the gaps
-    run 300 to 412 s, and TraderWatchBotBlind fired for a dozen accounts every hour (2026-11-18). A bot the watcher
-    reads itself keeps [watcher] unseen_after_seconds."""
+    run 300 to 412 s, and TraderWatchBotBlind fired for a dozen accounts every hour (2026-11-18). An account of no
+    paper venue keeps [watcher] unseen_after_seconds."""
     from lab.core import db
     from web.exporter import TraderCollector
 

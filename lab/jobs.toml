@@ -1,7 +1,7 @@
 # Job name -> the commands a pod runs, so home-config names jobs and never module paths.
 # `python -m lab run <job>` runs each step in order as `python -m <step>` (cwd /repo), always all of them, and exits
 # with the first nonzero code. The last step replaces the runner (exec) when every step before it passed, so a one-step
-# job is PID 1 in its pod and gets the pod's SIGTERM itself, as the module path command did (the league's freqtrade).
+# job is PID 1 in its pod and gets the pod's SIGTERM itself, as the module path command did.
 # A job written { steps = [...], stop_on_failure = true } stops at its first failing step instead, like `a && b`.
 # A step may name an env var; it is expanded before the step is split.
 # Moving a module changes this file and nothing in home-config.
@@ -9,11 +9,9 @@
 [jobs]
 migrate = ["lab.migrate"]
 watcher = ["lab.money.watcher"]
-league = ["lab.crypto.bot"]
 # Listings after the backfill: its data_coverage prune drops the delisted series, which the second step records again,
 # then copies every listed pair's daily closes into pair_closes.
 backfill = ["lab.crypto.backfill", "lab.crypto.listings"]
-ingest = ["lab.crypto.ingest"]
 snapshot-publish = ["lab.crypto.snapshot publish"]
 # Daily funding rates and open interest of the okx and kucoin swaps (lab/futures/funding.py).
 funding = ["lab.futures.funding"]

@@ -239,13 +239,13 @@ def test_the_forward_check_flags_paper_that_parts_from_its_backtest(conn, paper_
 def test_the_watcher_drill_stops_a_paper_account_and_ending_it_starts_it_again(conn):
     seed(conn)
     paper.run_pass(conn, "kalshi", cfg(), NOW)
-    watcher.tick(conn, [], 0.03, None, NOW, BANK)
+    watcher.tick(conn, 0.03, NOW, BANK)
     w = conn.execute("SELECT dry_run, state, equity, seen_at FROM watch WHERE bot = %s", (ACCOUNT,)).fetchone()
     assert w == (True, "running", pytest.approx(999.76), NOW)
 
     watcher.drill(conn, ACCOUNT)
     later = NOW + dt.timedelta(minutes=1)
-    watcher.tick(conn, [], 0.03, None, later, BANK)
+    watcher.tick(conn, 0.03, later, BANK)
     assert conn.execute("SELECT state, stopped_at, breached_at FROM watch WHERE bot = %s",
                         (ACCOUNT,)).fetchone() == ("paused", later, later)
     # a new market qualifies, but the stopped account takes no entry; its marks go on
@@ -254,8 +254,8 @@ def test_the_watcher_drill_stops_a_paper_account_and_ending_it_starts_it_again(c
     assert out["stopped"] == [ACCOUNT] and ACCOUNT not in out["accounts"] and len(orders(conn)) == 1
     assert equity(conn)[3] == later + dt.timedelta(minutes=1)
 
-    watcher.drill_end(conn, ACCOUNT, [], None)  # no API to call: fetch is never touched
-    watcher.tick(conn, [], 0.03, None, later + dt.timedelta(minutes=2), BANK)
+    watcher.drill_end(conn, ACCOUNT)
+    watcher.tick(conn, 0.03, later + dt.timedelta(minutes=2), BANK)
     out = paper.run_pass(conn, "kalshi", cfg(), later + dt.timedelta(minutes=3))
     assert out["accounts"][ACCOUNT]["fills"] == 1 and [o[1] for o in orders(conn)] == ["A", "C"]
 
@@ -263,9 +263,9 @@ def test_the_watcher_drill_stops_a_paper_account_and_ending_it_starts_it_again(c
 def test_a_paper_loss_past_the_day_limit_breaches_without_stopping(conn):
     seed(conn)
     paper.run_pass(conn, "kalshi", cfg(), NOW)
-    watcher.tick(conn, [], 0.03, None, NOW, BANK)
+    watcher.tick(conn, 0.03, NOW, BANK)
     conn.execute("UPDATE paper_accounts SET equity = 960, marked_at = %s", (NOW + dt.timedelta(minutes=5),))
-    watcher.tick(conn, [], 0.03, None, NOW + dt.timedelta(minutes=6), BANK)
+    watcher.tick(conn, 0.03, NOW + dt.timedelta(minutes=6), BANK)
     breached, stopped, seen = conn.execute("SELECT breached_at, stopped_at, seen_at FROM watch WHERE bot = %s",
                                            (ACCOUNT,)).fetchone()
     assert breached is not None and stopped is None and seen == NOW + dt.timedelta(minutes=5)
@@ -280,7 +280,7 @@ def test_the_watcher_skips_an_account_whose_venue_left_paper(conn):
                  "marked_at) VALUES ('paper-tt_totals-gone', 'tt_totals', 'odds_api', 'v', '{}', 1000, %s, 1000, %s)",
                  (NOW, NOW))
     assert "odds_api" not in load_config()["paper"]["venues"]
-    watcher.tick(conn, [], 0.03, None, NOW, BANK)
+    watcher.tick(conn, 0.03, NOW, BANK)
     assert {b for (b,) in conn.execute("SELECT bot FROM watch")} == {ACCOUNT}
 
 

@@ -29,7 +29,7 @@ An exchange with no OHLCV history (FORWARD_EXCHANGES, i.e. Kraken, which serves 
 720 candles) takes its past from the exchange's published archive (lab/crypto/archive.py), once per series,
 and is collected forward instead: each run fetches those candles through ccxt and merges
 them into the same Freqtrade files. A run at least every 12 hours keeps 1m gap-free (60 hours for 5m). These are the
-candles the live bots trade on, and nothing else has them until the next quarterly archive, so the files are kept
+newest Kraken candles, and nothing else has them until the next quarterly archive, so the files are kept
 forever. Raw trades (Freqtrade's --dl-trades) do not scale here: Kraken BTC/USD prints about 300k
 trades a day, and every run reloads and re-converts the whole trades file.
 

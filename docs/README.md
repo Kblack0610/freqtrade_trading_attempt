@@ -31,7 +31,7 @@ The repo README is the reference for layout, the system and the site. These page
 
 ## Live
 
-- [live.md](live.md): why nothing trades money, what `lab/crypto/live.py` would check, how a human lifts the guard, reconciliation and backups.
+- [live.md](live.md): why nothing trades money, what the live guard checks, how a human lifts it, reconciliation and backups.
 
 ## Platforms
 
@@ -64,7 +64,7 @@ The repo README is the reference for layout, the system and the site. These page
 
 These live in the [README](../README.md):
 
-- [Run locally](../README.md#run-locally): one bot, and migrations and tests against a throwaway Postgres.
+- [Run locally](../README.md#run-locally): migrations and tests against a throwaway Postgres.
 - [CI](../README.md#ci): what `.forgejo/workflows/image.yml` runs before an image is published.
 - [Releases](../README.md#releases): how `.forgejo/workflows/cut.yml` makes a `v*` tag and its release.
 - [Price data](../README.md#price-data) and [The database](../README.md#the-database): backfill, venues and the numbered migrations.

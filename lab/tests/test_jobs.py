@@ -80,8 +80,8 @@ def test_the_last_step_replaces_the_runner_when_every_step_before_it_passed(step
 def test_a_one_step_job_is_execd(steps_ran):
     calls, _ = steps_ran
     with pytest.raises(Exec):
-        jobs_main.run("league", JOBS)
-    assert calls == [("exec", "lab.crypto.bot")]
+        jobs_main.run("watcher", JOBS)
+    assert calls == [("exec", "lab.money.watcher")]
 
 
 def test_stop_on_failure_skips_the_rest(steps_ran):

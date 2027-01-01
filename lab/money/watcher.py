@@ -1,30 +1,22 @@
 #!/usr/bin/env python3
-"""Daily loss watch: every league bot's marked-to-market equity, once a cadence, into `watch`.
+"""Daily loss watch: every paper and money account's marked-to-market equity, once a cadence, into `watch`.
 
-Runs apart from the 5-minute ingest so a loss or a dead bot shows in minutes. Equity is the bot's
-starting capital plus /profit's profit_all_coin, which values open trades at the current rate; its
-/balance wallet refreshes at most hourly. A bot is breached once equity falls lab/core/gates.toml [watcher] day_loss of
-capital below the day's first reading, and stays breached until the next UTC day.
+Each account is read from paper_accounts: equity is its lane's last mark, and seen_at that mark's time, so a dead pass
+job ages its rows. An account is breached once equity falls lab/core/gates.toml [watcher] day_loss of capital below the
+day's first reading, and stays breached until the next UTC day.
 
-Stage 0 of the money plan: one bot's day-loss breach only raises an alert, through the exporter. Two things do stop
-one. The bankroll: every money (not dry-run) account in every lane, a Freqtrade bot or a lane account with
-paper_accounts.money set, sums into one row of `bankroll`. lab/core/gates.toml [bankroll] bounds it: summed capital over the
-ceiling, a summed-profit fall of day_stop dollars since the UTC day's first pass, a fall of [book] hard_stop of the
-ceiling below the summed profit's peak, or a money account unread past blind_after_seconds (it fails closed). Past any
-of these, every money account's entries stop and stay stopped until a human clears it: a bot gets /stopentry and its
-resting entry orders cancelled each pass, a lane account's watch row is stopped, which its pass obeys, and
-lab/money/guard.py refuses a start meanwhile. Open positions are not exited: that stays a human's call.
-And a drill. It forces one dry-run bot's breach so the loop stops its entries the
-way a live breach will:
+One account's day-loss breach only raises an alert, through the exporter. Two things do stop one. The bankroll: every
+account with paper_accounts.money set, in every lane, sums into one row of `bankroll`. lab/core/gates.toml [bankroll]
+bounds it: summed capital over the ceiling, a summed-profit fall of day_stop dollars since the UTC day's first pass, a
+fall of [book] hard_stop of the ceiling below the summed profit's peak, or a money account unread past
+blind_after_seconds (it fails closed). Past any of these, every money account's entries stop and stay stopped until a
+human clears it: its watch row is stopped, which its pass obeys, and lab/money/guard.py refuses a start meanwhile.
+Open positions are not exited: that stays a human's call.
+And a drill. It forces one paper account's breach so its pass stops its entries the way a live breach will:
 
-  python lab/money/watcher.py --drill <bot>       the next pass stops entries, open trades stay managed
-  python lab/money/watcher.py --drill-end <bot>   clear the breach and start entries again
-  python lab/money/watcher.py --bankroll-clear    clear a bankroll breach; a human starts each money bot again
-
-The event-contract league's accounts (lab/events/paper.py) are watched the same way, one
-row each, read from paper_accounts: equity is the last pass's mark, and seen_at that pass's time,
-so a dead pass job ages its rows like a dead bot. A drilled account is stopped by its watch row, which the next pass
-obeys; no API is called.
+  python lab/money/watcher.py --drill <account>       the next pass stops entries, open positions stay managed
+  python lab/money/watcher.py --drill-end <account>   clear the breach and start entries again
+  python lab/money/watcher.py --bankroll-clear        clear a bankroll breach; a human starts each money account again
 
 The systematic paper book (lab/system) is one more row, BOOK_ROW, read from its newest system_daily day: equity is that
 day's, capital its first day's opening equity, and seen_at when the day was written, so a late daily pass ages it
@@ -34,19 +26,14 @@ the bankroll, and its breach only alerts.
 
 import argparse
 import datetime as dt
-import math
 import signal
 import sys
 import threading
-from concurrent.futures import ThreadPoolExecutor
 
 from psycopg.rows import dict_row
 
 from lab.money import guard
 from lab.core.db import connect
-from lab.core.api import Fetch, http_fetch
-from lab.core.consts import ROSTER
-from lab.core.roster import roster_rows
 from lab.events import paper_venues
 from lab.core.config import load_config
 
@@ -81,19 +68,6 @@ SELECT equity, written_at, (SELECT equity - pnl FROM system_daily WHERE book = %
 FROM system_daily WHERE book = %(book)s ORDER BY day DESC LIMIT 1
 """
 BOOK_NAME, BOOK_ROW = "paper", "system"
-FAILED = """
-INSERT INTO watch (bot, checked_at, seen_at, error) VALUES (%(bot)s, %(now)s, %(now)s, %(error)s)
-ON CONFLICT (bot) DO UPDATE SET checked_at = EXCLUDED.checked_at, error = EXCLUDED.error
-"""
-
-
-def read(i: int, fetch: Fetch) -> dict:
-    cfg, prof, bal = fetch(i, "show_config"), fetch(i, "profit"), fetch(i, "balance")
-    capital = bal["starting_capital"]
-    equity = capital + prof["profit_all_coin"]
-    if not capital > 0 or not math.isfinite(equity):  # an unpriced open trade makes the sum NaN
-        raise ValueError(f"no usable equity: capital {capital}, profit {prof['profit_all_coin']}")
-    return {"dry_run": cfg.get("dry_run"), "state": cfg.get("state"), "capital": capital, "equity": equity}
 
 
 def step(prev: dict | None, seen: dict, now: dt.datetime, day_loss: float, held: bool = False) -> dict:
@@ -146,33 +120,13 @@ def bank_step(prev: dict | None, money: list[tuple[float, float]], blind: list[s
             "day": day, "day_open": day_open, "blind": blind, "breached_at": breached_at, "reason": reason}
 
 
-def cancel_entries(fetch: Fetch, i: int) -> None:
-    """Cancel every resting entry order of bot i: /stopentry opens no new trade but leaves a placed one resting."""
-    for t in fetch(i, "status"):
-        if any(o.get("ft_is_entry") and o.get("is_open") for o in t.get("orders") or []):
-            fetch(i, f"trades/{t['trade_id']}/open-order", "DELETE")
-
-
-def tick(conn, bots: list[str], day_loss: float, fetch: Fetch, now: dt.datetime, lim: dict) -> None:
-    """One pass. Reads run together, so one hung bot costs one timeout and not a timeout each. lim is limits()."""
-    def probe(i: int) -> dict | Exception:
-        try:
-            return read(i, fetch)
-        except Exception as e:  # noqa: BLE001 - whatever went wrong, this bot is unseen this pass
-            return e
-
+def tick(conn, day_loss: float, now: dt.datetime, lim: dict) -> None:
+    """One pass. lim is limits()."""
     with conn.cursor(row_factory=dict_row) as cur:
         prev = {r["bot"]: r for r in cur.execute("SELECT * FROM watch").fetchall()}
         prev_bank = cur.execute("SELECT * FROM bankroll").fetchone()
-    with ThreadPoolExecutor(max_workers=max(1, len(bots))) as pool:
-        seen = list(pool.map(probe, range(len(bots))))
-    read_ok = {b: s for b, s in zip(bots, seen) if not isinstance(s, Exception)}
     blind_since = now - dt.timedelta(seconds=lim["blind_after"])
-    # An unseen money bot counts at its last good read, so a dead API cannot shrink the bankroll, until it goes blind.
-    money = [(s["capital"], s["equity"]) for s in read_ok.values() if s["dry_run"] is False]
-    unseen = [(b, r) for b, r in prev.items() if b in bots and b not in read_ok and r["dry_run"] is False]
-    money += [(r["capital"], r["equity"]) for _, r in unseen if r["equity"] is not None]
-    blind = [b for b, r in unseen if r["seen_at"] < blind_since]
+    money, blind = [], []
     # Only a [paper] venue has a pass that marks its accounts (as web/exporter.py PAPER): one taken
     # out would read blind. A money account counts whatever its venue, and unmarked or stale it is blind.
     lanes = conn.execute(
@@ -203,47 +157,25 @@ def tick(conn, bots: list[str], day_loss: float, fetch: Fetch, now: dt.datetime,
         row = step(prev.get(BOOK_ROW), {"dry_run": True, "state": "running", "capital": capital, "equity": equity},
                    now, day_loss)
         conn.execute(UPSERT, {"bot": BOOK_ROW, **row, "seen_at": written_at})
-    for i, (bot, s) in enumerate(zip(bots, seen)):
-        if isinstance(s, Exception):
-            conn.execute(FAILED, {"bot": bot, "now": now, "error": f"{type(s).__name__}: {s}"[:300]})
-            continue
-        drilled = bot in prev and prev[bot]["drill_at"] is not None and s["dry_run"] is True
-        held = stopped and s["dry_run"] is False
-        row = step(prev.get(bot), s, now, day_loss, held)
-        # Checked every pass and not only on the breach: a restarted bot comes back running.
-        if (drilled or held) and row["state"] == "running":
-            try:
-                fetch(i, "stopentry", "POST")
-                row["stopped_at"] = row["stopped_at"] or now
-            except Exception as e:  # noqa: BLE001 - the other bots' rows still count, and the next pass retries
-                row["error"] = f"stopentry: {type(e).__name__}: {e}"[:300]
-        if held:  # every pass, paused or not: an entry placed before the stop still rests on the book
-            try:
-                cancel_entries(fetch, i)
-            except Exception as e:  # noqa: BLE001 - as above
-                row["error"] = f"cancel entries: {type(e).__name__}: {e}"[:300]
-        conn.execute(UPSERT, {"bot": bot, **row})
     conn.commit()
 
 
-def drill(conn, bot: str) -> None:
-    n = conn.execute("UPDATE watch SET drill_at = now() WHERE bot = %s AND dry_run", (bot,)).rowcount
+def drill(conn, account: str) -> None:
+    n = conn.execute("UPDATE watch SET drill_at = now() WHERE bot = %s AND dry_run", (account,)).rowcount
     conn.commit()
     if not n:
-        sys.exit(f"watcher: no dry-run bot {bot!r} in watch")
-    print(f"watcher: drill set on {bot}; the next pass stops its entries")
+        sys.exit(f"watcher: no paper account {account!r} in watch")
+    print(f"watcher: drill set on {account}; the next pass stops its entries")
 
 
-def drill_end(conn, bot: str, bots: list[str], fetch: Fetch) -> None:
-    """The flag goes first, or the loop would stop the entries this starts again."""
+def drill_end(conn, account: str) -> None:
+    """The cleared row is what starts the account's entries again: its pass reads it."""
     n = conn.execute("UPDATE watch SET drill_at = NULL, breached_at = NULL, stopped_at = NULL "
-                     "WHERE bot = %s AND drill_at IS NOT NULL", (bot,)).rowcount
+                     "WHERE bot = %s AND drill_at IS NOT NULL", (account,)).rowcount
     conn.commit()
     if not n:
-        sys.exit(f"watcher: {bot!r} has no drill running")
-    if bot in bots:  # a paper account has no API: its cleared row is what starts it
-        fetch(bots.index(bot), "start", "POST")
-    print(f"watcher: drill over on {bot}; entries started again")
+        sys.exit(f"watcher: {account!r} has no drill running")
+    print(f"watcher: drill over on {account}; entries started again")
 
 
 def bankroll_clear(conn) -> None:
@@ -254,20 +186,20 @@ def bankroll_clear(conn) -> None:
     conn.commit()
     if not n:
         sys.exit("watcher: the bankroll is not breached")
-    print("watcher: bankroll breach cleared; no bot was started, a human starts each money bot")
+    print("watcher: bankroll breach cleared; nothing was started, a human starts each money account")
 
 
-def loop(bots: list[str], config: dict) -> None:
-    """Sampled, not event driven: a bot publishes no equity event. One pass per cadence."""
+def loop(config: dict) -> None:
+    """Sampled, not event driven: an account publishes no equity event. One pass per cadence."""
     cfg, lim = config["watcher"], limits(config)
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
-    print(f"watcher: {len(bots)} bots every {cfg['cadence_seconds']}s, day loss {cfg['day_loss']:.1%}, bankroll "
+    print(f"watcher: a pass every {cfg['cadence_seconds']}s, day loss {cfg['day_loss']:.1%}, bankroll "
           f"ceiling {lim['cap']:.0f}, day stop {lim['day_stop']:.0f}", flush=True)
     while not stop.is_set():
         try:
             with connect() as conn:
-                tick(conn, bots, cfg["day_loss"], http_fetch, dt.datetime.now(dt.timezone.utc), lim)
+                tick(conn, cfg["day_loss"], dt.datetime.now(dt.timezone.utc), lim)
         except Exception as e:  # noqa: BLE001 - a bad pass ages the rows, and the alert on that is the report
             print(f"watcher: pass failed: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
         stop.wait(cfg["cadence_seconds"])
@@ -275,22 +207,21 @@ def loop(bots: list[str], config: dict) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--drill", metavar="BOT")
-    ap.add_argument("--drill-end", metavar="BOT")
+    ap.add_argument("--drill", metavar="ACCOUNT")
+    ap.add_argument("--drill-end", metavar="ACCOUNT")
     ap.add_argument("--bankroll-clear", action="store_true")
     args = ap.parse_args()
-    bots = [row.name for row in roster_rows(ROSTER)]
     if args.drill:
         with connect() as conn:
             drill(conn, args.drill)
     elif args.drill_end:
         with connect() as conn:
-            drill_end(conn, args.drill_end, bots, http_fetch)
+            drill_end(conn, args.drill_end)
     elif args.bankroll_clear:
         with connect() as conn:
             bankroll_clear(conn)
     else:
-        loop(bots, load_config())
+        loop(load_config())
 
 
 if __name__ == "__main__":

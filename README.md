@@ -1,8 +1,8 @@
 # freqtrade_trading_attempt
 
-Research and paper trading across ETFs, crypto and event contracts. The systematic engine stores daily forecasts, positions, fills, backtest results and gate verdicts. The remaining Freqtrade bots run dry; real money waits on a written bar ([The real-money bar](docs/pipeline.md#the-real-money-bar)).
+Research and paper trading across ETFs, crypto and event contracts. The systematic engine stores daily forecasts, positions, fills, backtest results and gate verdicts. Everything runs on paper; real money waits on a written bar ([The real-money bar](docs/pipeline.md#the-real-money-bar)).
 
-The league runs on home-k3s. Its deploy (roster, StatefulSet, CronJobs, secrets) lives in home-config at `apps/freqtrade/`. Every pod runs one image, `git.kblab.me/kblack0610/trader`: the `freqtradeorg/freqtrade:2026.10` release, pinned by digest in the `Dockerfile`, plus psycopg plus this repo at `/repo`. Forgejo Actions builds it on each push to master (tags `sha-<7>` and `latest`), and home-config pins its name and digest, so a change here goes live only when home-config bumps the digest.
+The jobs and the site run on home-k3s. Its deploy (CronJobs, Deployments, secrets) lives in home-config at `apps/freqtrade/`. Every pod runs one image, `git.kblab.me/kblack0610/trader`: the `freqtradeorg/freqtrade:2026.10` release, pinned by digest in the `Dockerfile`, plus psycopg plus this repo at `/repo`. Forgejo Actions builds it on each push to master (tags `sha-<7>` and `latest`), and home-config pins its name and digest, so a change here goes live only when home-config bumps the digest.
 
 Results go to the `trader` database on its own Postgres, home-config's StatefulSet `trader-postgres` (namespace `freqtrade`), which the `trader-postgres-backup` CronJob dumps to the NAS daily at 03:20 UTC. The site in `web/` shows them, behind a Forgejo sign-in; home-config deploys it.
 
@@ -26,7 +26,7 @@ freqtrade_trading_attempt/
   docs/                   the ledger (systematic-trading.md), architecture.md, pipeline.md and the lane docs
   lab/
     core/                 what every market shares, and risk.py, the one volatility, deflated Sharpe and sizing module
-    crypto/               remaining Freqtrade adapter: candles, bots and ingest
+    crypto/               remaining Freqtrade adapter: candles and listings
     families/             the generator: the `system` kind only
     events/ sports/ futures/    one adapter per other market
     money/ inputs/ stages/              the live guard and broker, exogenous feeds, one driver per stage
@@ -45,7 +45,7 @@ freqtrade_trading_attempt/
 | `lab/stages/` | One driver per stage, each over any adapter: `recorder.py` (record), `paper.py` (the one paper pass), `live.py` (the one live door), `drill.py` (an order path proven on mock funds, and the `balance` and `drill` command line every `lab/events/*_trade.py` shares) |
 | `lab/money/` | The live guard, broker and wallet reads, the league scorecard (`leagues.py`) and the loss watcher |
 | `lab/inputs/` | Exogenous feeds any market's family can read: the registry (`__init__.py`, `inputs.toml`), NWS, and calls and call rules |
-| `lab/crypto/` | Remaining Freqtrade adapter: league, backfill, listings, snapshot publication and ingest |
+| `lab/crypto/` | Remaining Freqtrade adapter: backfill, listings and snapshot publication |
 | `lab/events/` | Event contracts: Kalshi, Polymarket, PredictIt, Manifold, their backtester, families, history, links and paper adapter (`markets.toml`) |
 | `lab/sports/` | Sportsbook odds, read-only: The Odds API (`odds.py`) |
 | `lab/futures/` | Perpetual funding and open interest (`funding.py`) |
@@ -59,8 +59,7 @@ Each file:
 | `lab/families/` | The family generator: writes `system/SystemD.py` and its `config.json` from `system/family.toml` |
 | `user_data/config.base.json` | Shared config: dry run, 1000 USD wallet, spot, static pair list |
 | `user_data/exchanges/<name>.json` | Per-exchange overlay: name, pair whitelist, pricing quirks; no keys |
-| `lab/healthcheck.py` | The image's Docker `HEALTHCHECK`: healthy when the bot API (:8080) or the site (:8000) answers; k8s ignores it and uses home-config's probes |
-| `lab/crypto/bot.py` | Bot entrypoint: picks its roster row from the pod ordinal, refuses anything but key-less spot dry run and a non-base overlay (retired, tr-606), writes the API config, execs `freqtrade trade` through a GC-threshold wrapper (see Cohorts) |
+| `lab/healthcheck.py` | The image's Docker `HEALTHCHECK`: healthy when the site (:8000) answers; k8s ignores it and uses home-config's probes |
 | `lab/crypto/pairs.py`, `lab/crypto/universe.py` | By hand: a research venue's whitelist, its most traded pairs with history since 2022 and a volume floor then and now; `user_data/universe.json` records where each list came from as price-list provenance |
 | `lab/futures/funding.py` | Daily, in the funding job: funding rates and open interest for the swaps of `lab/system/instruments.toml` into `funding_rates` and `open_interest` (see Price data) |
 | `lab/market.py` | The one market contract every market implements: the `Venue`, `History` and `Orders` interfaces and their records, the cost model (per-venue event-contract fees, and `cost_bps` for a call on a stock) and the fill model (depth-limited taker fills, settlement at resolution) that the backtest and paper stages share. Adapters: `lab/events/` for event contracts, `lab/sports/odds.py` for sportsbooks |
@@ -72,18 +71,16 @@ Each file:
 | `lab/core/grid.py` | The one grid expander the event-contract families share |
 | `lab/crypto/snapshot.py` | `publish`: the lab PVC's candle files to MinIO, content-addressed, with a manifest; `fetch`: the latest manifest's files to a pod's disk (for a named exchange, only its whitelist and informative series), for callers that need a local copy |
 | `lab/metrics.py` | Pure functions behind the derived tables: daily returns, Sharpe, Sortino, drawdown, block-bootstrap intervals, deflated Sharpe with effective trials, overfit probability (CSCV), trades still needed, Monte Carlo, BTC regimes (`regimes()`, the one labeler: trend up, down or flat, volatility terciles of the volatility seen so far, so a day's label never changes) |
-| `lab/core/config.py`, `lab/core/gates.toml`, `lab/core/taxonomy.py`, `lab/core/roster.py` | Shared by every lane: `load_config` and `gate` over the shared thresholds (`[confidence]`, `[lockbox]`, `[risk]`, `[book]`, `[bankroll]`, `[live]`, `[watcher]`, `[diagnostics]` and retained research settings), the signal taxonomy, and the roster rows (`Fetch` and `http_fetch`, the bot API client, are in `lab/core/api.py`). |
+| `lab/core/config.py`, `lab/core/gates.toml`, `lab/core/taxonomy.py` | Shared by every lane: `load_config` and `gate` over the shared thresholds (`[confidence]`, `[lockbox]`, `[risk]`, `[book]`, `[bankroll]`, `[live]`, `[watcher]`, `[diagnostics]` and retained research settings) and the signal taxonomy |
 | `lab/crypto/families.toml` | By hand: each strategy class's method family (trend, mean-reversion, momentum and the rest) and data inputs |
 | `lab/inputs/call_rules.py`, `lab/inputs/call_rules.toml` | Event-to-call rules: every 15 minutes, tagged feed-ingest items a rule matches become `who=rule` calls, each rule a registered trial (see Calls) |
 | `lab/inputs/calls.py`, `lab/inputs/calls.toml` | Every trade idea before its outcome: `add` records a call (who, thesis, ticker, direction, entry close, horizons, benchmark), and `score` scores settled horizons from Alpaca daily closes in the `call-rules` job (see Calls) |
-| `lab/money/guard.py`, `lab/stages/live.py` | The one live door: `guard.refusals` (`GUARD_LIFTED`, stage caps, venue list, ready, the bankroll kill switch) is what every real-money start runs, whatever the engine. `stages/live.py` places through it for any `Orders` adapter, and `lab/crypto/bot.py` names its reasons when it refuses a config. See `docs/live.md` |
-| `lab/crypto/live.py` | Live Freqtrade bot entry point: always refuses, nothing deploys it. Its config checks sit on `lab/money/guard.py`. See `docs/live.md` and the operator rules in `docs/operating-rules.md` |
-| `lab/crypto/ingest.py` | Job run every 5 minutes: every bot's trades (closed and open) and a snapshot (profit, balance, dry-run flag, each open pair's newest candle time) into Postgres |
-| `lab/money/watcher.py` | Daily loss watch: each bot's marked-to-market equity every 60 s into `watch`, and the kill drill. See Watcher |
+| `lab/money/guard.py`, `lab/stages/live.py` | The one live door: `guard.refusals` (`GUARD_LIFTED`, stage caps, venue list, ready, the bankroll kill switch) is what every real-money start runs, whatever the engine. `stages/live.py` places through it for any `Orders` adapter, and nothing deploys it. See `docs/live.md` and the operator rules in `docs/operating-rules.md` |
+| `lab/money/watcher.py` | Daily loss watch: each paper and money account's marked-to-market equity every 60 s into `watch`, and the kill drill. See Watcher |
 | `lab/migrate.py`, `lab/migrations/` | Schema: numbered SQL files applied once each, in order, under an advisory lock; runs as the init container of every job |
 | `lab/core/db.py` | The one Postgres connection: `DATABASE_URL`; `Reconnecting`, a connection that outlives a Postgres restart or a dropped connection, and `atomically()`, which reruns a whole write transaction on a fresh one |
 | `lab/core/util.py` | `utc()`, any timestamp (epoch ms, ISO string, datetime) as UTC, and `finite()`, NaN and infinity as null before Postgres or jsonb |
-| `lab/core/consts.py` | Constants two or more lab modules share: `UTC`, `EASTERN`, `REPO_ENV` (the `REPO` variable or `/repo`) and `REPO_ROOT` (this checkout), `RESULTS`, `USER_DATA`, `ROSTER`, `API_PORT`, `SHARD`, `TRAIN_DAYS`, `BASE`, `QUOTE`, `SOURCE`, `CCXT_ID`; a module imports a name instead of re-declaring it (stdlib only) |
+| `lab/core/consts.py` | Constants two or more lab modules share: `UTC`, `EASTERN`, `REPO_ENV` (the `REPO` variable or `/repo`) and `REPO_ROOT` (this checkout), `RESULTS`, `USER_DATA`, `SHARD`, `TRAIN_DAYS`, `QUOTE`, `SOURCE`, `CCXT_ID`; a module imports a name instead of re-declaring it (stdlib only) |
 | `web/` | The site (`/accounts` lists every venue in `web/venues.toml` as connected or with the step that connects it): FastAPI and Jinja, read-only, Forgejo sign-in (`web/auth.py`), site and exporter SQL (`web/queries.py`), server-drawn SVG charts (`web/charts.py`), htmx (`web/static/htmx.min.js`, 2.0.4) for the one polled table; the shell (tokens, fonts, grouped sidebar, phone menu) is the dotfiles web-kit, pinned in `web/kit.lock` and fetched into `web/static/kit/` by the dotfiles `fetch-kit.py` (the Dockerfile runs it; local dev: `python ~/.dotfiles/.local/src/web-kit/fetch-kit.py web/kit.lock web/static/kit` once), tabs grouped Now, Evidence and Pipeline in `web/nav.py`; pages Leagues (`/leagues?day=`: the scorecards, and a daily contest table ranking every account by that UTC day's closed P&L with long and short fills and P&L, read from `web/history.py`; the `fills` view's `side` is NULL for event contracts, which have no split), Today (`/today?day=`), History (`/history?from=&to=&by=` with repeatable `source`, `venue`, `family`, `account` filters: the paper ledger over any UTC range, grouped by day, week, month or category, totals beside the previous period; `web/history.py` is the one definition both read), Overview, Live (every bot's open positions, re-fetched every 30s), bot detail, Strategies, strategy detail, Walk-forward, Calendar (`/calendar?exchange=&month=YYYY-MM`: a Monday-first UTC month grid of signed daily system returns, with climate, EWMAC variation returns from `variation_daily` and compounded month-to-date return in each day's expandable detail; missing and future days are labelled), Confidence, Book, Markets (`/markets`, `/links`, `/markets/book`), Accounts (every broker balance, watch-only wallet and the watcher kill-switch state, read only), Guide, Data, Runs; `/guide` is the reading order (see The site) |
 | `lab/tests/` | pytest; the DB tests need `DATABASE_URL` pointing at a throwaway database |
 | `Dockerfile`, `lab/requirements.txt`, `lab/requirements.lock` | The `trader` image. `requirements.txt` names the top-level pins; the image installs only `requirements.lock`, every added package by hash |
@@ -94,29 +91,11 @@ Each file:
 
 ## The no-real-money guard
 
-`lab/crypto/bot.py` exits 2 before freqtrade starts if any `FREQTRADE__` env var is set, if the merged config is not `dry_run: true`, if it is not spot, or if the exchange block carries a key, secret, password, uid, private key or wallet address. Public market data needs no keys, so the exchange files keep them empty. `lab/crypto/ingest.py` exits 1 if any bot's `show_config` says it is not dry run. `lab/crypto/live.py` is the entry point a live Freqtrade bot would use and `lab/stages/live.py` the one an order client would; both refuse while `lab/money/guard.py` is on, and nothing deploys either (`docs/live.md`). `lab/tests/test_money.py` proves these refusals, that paper money adds up, and that each outbound client sends only where its money-map row allows.
-
-## Cohorts
-
-A roster row is `name exchange strategy [cohort overlay] [ws=off]`. The cohort is the league the bot reports in; the overlay must be `base` (the strategy's own settings): overlays retired with the variants sweep (tr-606) and `lab/crypto/bot.py` refuses a row that names another. A 3-column row is cohort `league`, overlay `base`. Ingest copies both columns to `bots` on every run, the overview shows one row per cohort, and `trader_bot_profit_pct` carries a `cohort` label. A person edits the roster; nothing picks rows or opens roster PRs. Cost per bot, why one venue and why not many strategies per bot: [strategy-coverage.md](docs/strategy-coverage.md).
-
-Append `ws=off` to either row form to set `exchange.enable_ws=false` for that bot, for example `k-s kraken SampleStrategy ws=off` or `k-a kraken SampleStrategy league base ws=off`. Omitting it preserves the venue's WebSocket setting. This affects exchange market data; API WebSocket authentication stays configured. The override is written to the bot's final runtime config, so venue files and other bots keep their settings.
-
-The event-contract league (`lab/events/paper.py`) is not a cohort: it is one paper account per variant of each family in `lab/events/markets.toml` [paper], with no roster rows, and it is scored on `/leagues` with the crypto league's bots in the same columns (`lab/money/leagues.py`). The overview's Event-contract league card counts it on its own, never added to the crypto bots' profit. It fills only while `python -m lab.events.paper` runs after each recorder sweep (the CronJob is in home-config `apps/freqtrade/`).
+`lab/stages/live.py` `place()` is the one door an order client has to real money. It asks `lab/money/guard.py` `refusals()` first and never reaches the client or the database while `GUARD_LIFTED` is False; nothing deploys it (`docs/live.md`). `lab/system` has no order path. Public market data needs no keys, so the exchange files keep them empty. `lab/tests/test_money.py` proves that paper money adds up and that each outbound client sends only where its money-map row allows, and `lab/tests/test_guard.py` and `test_stages_live.py` prove the refusals.
 
 ## Run locally
 
 Build the image once: `docker build -t trader .` The commands below use it; mount `-v "$PWD:/repo"` to run uncommitted code.
-
-One bot (roster row 0), API on localhost:8080:
-
-```sh
-printf 'kraken-sample kraken SampleStrategy\n' > /tmp/roster.tsv
-docker run --rm -p 8080:8080 -v "$PWD:/repo" -v /tmp/roster.tsv:/etc/freqtrade-league/roster.tsv \
-  -e LEAGUE_INDEX=0 -e FT_API_PASSWORD=change-me \
-  -e FT_API_JWT_SECRET="$(openssl rand -hex 32)" -e FT_API_WS_TOKEN="$(openssl rand -hex 16)" \
-  --entrypoint python trader -m lab run league
-```
 
 Migrations and tests against a throwaway Postgres:
 
@@ -173,7 +152,7 @@ freqtrade list-strategies --recursive-strategy-search \
 
 `publish` runs only on a push to master, after `secrets`, `quality` and `test` pass, and pushes the tested `ci-<sha>` image of `git.kblab.me/kblack0610/trader` again as `sha-<7>` and `latest`, with no build cache.
 
-`bump-home-config` then runs `ci/bump_home_config.py`: it sets the `trader` entry in home-config `apps/freqtrade/kustomization.yaml` (`images:`) to the name and digest just pushed, both in one commit, opens that change on Forgejo as PR `trader-sha-<7>` through the public API at git.kennethblack.me, closes the older open `trader-sha-*` PRs it supersedes, then squash-merges its own once Forgejo lets it: home-config's master branch protection requires its PR checks (p50 about 5 min, 19 min seen on a busy runner pool), and the merge call's 405 until then is retried for up to 15 min, as is a merge-step call that times out, drops or gets a 5xx. The first refused merge also schedules Forgejo auto-merge, so checks that outlast those 15 min still merge the PR, and the job ends green. A 409 on the merge call whose body says the PR has already merged (auto-merge got there first) is read back as merged, not failed; any other 409, such as a conflict, fails the job at once. That merge is the deploy: Flux rolls the bots onto the new digest. At the deadline the job passes only while the PR is open, mergeable and its checks still read pending; any other state (red checks, an approval rule, auto-merge never scheduled) fails the job and leaves the PR open for a person. It skips when master has already moved past the commit (the newer build opens the bump) and warns and skips when the repo secret `DEPLOY_TOKEN` is unset. That secret is a Forgejo token with write on home-config, the same one the Forgejo deploy workflows use:
+`bump-home-config` then runs `ci/bump_home_config.py`: it sets the `trader` entry in home-config `apps/freqtrade/kustomization.yaml` (`images:`) to the name and digest just pushed, both in one commit, opens that change on Forgejo as PR `trader-sha-<7>` through the public API at git.kennethblack.me, closes the older open `trader-sha-*` PRs it supersedes, then squash-merges its own once Forgejo lets it: home-config's master branch protection requires its PR checks (p50 about 5 min, 19 min seen on a busy runner pool), and the merge call's 405 until then is retried for up to 15 min, as is a merge-step call that times out, drops or gets a 5xx. The first refused merge also schedules Forgejo auto-merge, so checks that outlast those 15 min still merge the PR, and the job ends green. A 409 on the merge call whose body says the PR has already merged (auto-merge got there first) is read back as merged, not failed; any other 409, such as a conflict, fails the job at once. That merge is the deploy: Flux rolls the workloads onto the new digest. At the deadline the job passes only while the PR is open, mergeable and its checks still read pending; any other state (red checks, an approval rule, auto-merge never scheduled) fails the job and leaves the PR open for a person. It skips when master has already moved past the commit (the newer build opens the bump) and warns and skips when the repo secret `DEPLOY_TOKEN` is unset. That secret is a Forgejo token with write on home-config, the same one the Forgejo deploy workflows use:
 
 ```sh
 jq -n --arg v "$(rbw get forgejo_deploy)" '{data:$v}' | curl -sf -X PUT -H "Authorization: token $(rbw get forgejo_repo_admin)" \
@@ -225,11 +204,11 @@ Drop the `.py` in `user_data/strategies/` (any subfolder). It must import on the
 
 | Venue | Pairs | Fee per side in backtests | Used by |
 |---|---|---|---|
-| binanceus | 10 USD | ccxt's default | league bots, research |
-| coinbase | 10 USD | ccxt's default | league bots, research |
-| kraken | 10 USD | ccxt's default | league bots (forward candles only) |
-| okx | 22 USDT | 0.20%: 0.15% taker plus 0.05% slippage | research only, no bot |
-| kucoin | 18 USDT | 0.15%: 0.10% taker plus 0.05% slippage | research only, no bot |
+| binanceus | 10 USD | ccxt's default | research |
+| coinbase | 10 USD | ccxt's default | research |
+| kraken | 10 USD | ccxt's default | research (forward candles only) |
+| okx | 22 USDT | 0.20%: 0.15% taker plus 0.05% slippage | research only |
+| kucoin | 18 USDT | 0.15%: 0.10% taker plus 0.05% slippage | research only |
 
 binanceus has no USD pair trading $5M a day, so its backtests assume fills its books may not give; okx and kucoin add pairs that trade millions a day, where a backtest's fills are believable. Their whitelists come from `python lab/crypto/pairs.py <exchange>`: pairs over $2M a day both for the last 30 days and for the 30 days from 2022-01-01, with a daily candle by then, at most 40. Their `fee` key is the stressed cost, set by hand in the exchange file; Freqtrade applies a `fee` key to dry-run fills too, which is why the bot venues do not get one here.
 
@@ -250,7 +229,7 @@ The first run fetches full history (5m since 2019 on binanceus is the long pole)
 - `003`: the analysis. `strategies` (every file found, its hash and load error), `backtest_chunks` and `backtest_trades` (the cache and its trades), `bias_checks`; derived, rebuilt in one transaction at the end of each run: `strategy_daily`, `strategy_windows`, `estimates`, `regimes`, `correlations`. `runs` rows of kind `analysis` carry the run summary in `raw`.
 - `004`: clears bias checks that errored before subfolder strategies could load, so they rerun.
 - `012`: `trials`, the register of everything tried, and `confidence` (since `062`, `readiness`), the score and gates per strategy and exchange.
-- `013`: `watch`, one row per bot rewritten by `lab/money/watcher.py`: equity, the day's opening equity, breach, drill
+- `013`: `watch`, one row per account rewritten by `lab/money/watcher.py`: equity, the day's opening equity, breach, drill
 - `014`: `book`, projected return ranges per scored strategy and for holding BTC.
 - `015`: `benchmarks`, the plain alternatives to an active strategy.
 - `018`: `funding_rates` and `open_interest`, measured swap data per exchange, swap symbol and time, written by `lab/futures/funding.py`.
@@ -273,7 +252,7 @@ The first run fetches full history (5m since 2019 on binanceus is the long pole)
 - `063`: one paper ledger. `stock_accounts` and `stock_positions` fold into `paper_accounts` (venue `alpaca`) and `paper_orders` (`contracts` becomes fractional, `exit_fee` and `exit_reason` join, one open order per account and market), `decisions` keyed `stock` re-key to `paper`, and `fills` drops its stock union.
 - `058`: `stock_accounts` and `stock_positions`, the stock league's paper accounts and positions (the league was removed by tr-688; its rows stay); `fills` gains the `stock` source.
 - `056`: `input_readings`, what our own input readers read (`lab/inputs/__init__.py`; the first is `lab/inputs/nws.py`), one row per input, key and read time.
-- `057`: `decisions` keyed by fill source, account, fill id and decided_at, so league bots (whose trade ids repeat across bots) join it: `lab/crypto/ingest.py` writes one `crypto` decision per traced bot trade.
+- `057`: `decisions` keyed by fill source, account, fill id and decided_at, so league bots (whose trade ids repeat across bots) join it; the retired bots wrote one `crypto` decision per traced trade.
 - `069`: the bankroll's day stop (`day`, `day_open`, `day_stop`) and `blind`, its cap now `[bankroll] ceiling`; `paper_accounts.money`, a lane account the bankroll sums.
 - `086`: an index on `paper_orders (account, sent_at)`, so a read of one account's orders (the paper pass, `/markets`, the exporter's newest order per venue) does not scan the ledger (tr-667).
 - `093`: `system_daily.written_at`, when a row was written: the paper book's newest is its last good pass, which the watcher and `TraderSystemPassLate` read; and the book `replay` beside `paper` and `backtest`.
@@ -298,7 +277,7 @@ The first run fetches full history (5m since 2019 on binanceus is the long pole)
 
 The home page is System: the book's latest stored day (equity, P&L, exposure, and each instrument's price, forecast, target, held position and trade) with the paper equity and the backtest up to the lockbox. Instruments lists the roster, and `/instruments/<name>` walks one instrument through the five steps for a day of the paper book or the backtest: forecast, size, portfolio, buffer, execute, every number a stored row from the `system_*` tables (`web/system.py`); `lab/tests/test_web_system.py` recomputes each step from those inputs. Rules shows `lab/system/rules.toml`, its forecast correlations and the day's forecasts per instrument. The older Overview moved to `/overview`.
 
-Accounts shows connected balances, dry-run bots, prediction-market paper accounts and kill-switch observations. Under Research setups, choose Create setup at the right of its head; the form opens in a dialog (a bottom sheet on a phone) beside the strategy's method and historical evidence. Name the setup, select a strategy and venue, and enter a hypothetical USD budget and drawdown preference. An account reference is optional. Save setup keeps these choices in this browser for the signed-in login; Edit and Delete manage them. Other browsers do not share the setups. The editor stores no balances or credentials and changes no running account or bot.
+Accounts shows connected balances, prediction-market paper accounts and kill-switch observations. Under Research setups, choose Create setup at the right of its head; the form opens in a dialog (a bottom sheet on a phone) beside the strategy's method and historical evidence. Name the setup, select a strategy and venue, and enter a hypothetical USD budget and drawdown preference. An account reference is optional. Save setup keeps these choices in this browser for the signed-in login; Edit and Delete manage them. Other browsers do not share the setups. The editor stores no balances or credentials and changes no running account or bot.
 
 The method explanation comes from [the strategy family catalog](lab/crypto/families.toml). Historical evidence uses the selected strategy and venue's 365-day summary, with its dates and bias/confidence checks. A drawdown warning compares past observations with the preference; it is no enforcement or prediction of a future loss limit. The budget does not rerun a backtest or change displayed account balances. `npm run test:web` checks setup validation and storage conflict detection without a browser; CI runs it alongside static checks.
 
@@ -323,55 +302,48 @@ docker run --rm -p 127.0.0.1:18765:8000 --entrypoint uvicorn -e DATABASE_URL=...
 
 Sign-in cannot complete against a fake Forgejo; mint a cookie with `auth.make_session(auth.Config(), "kblack0610")` under the same `SESSION_KEY` and send it as `trader_session`.
 
-`/leagues` is the one scorecard: `lab/money/leagues.py` maps the crypto bots and the event-contract accounts into the same columns (account, rule in words, capital, equity, return, realized, open, fills, closed, max drawdown, watch, marked), with each league's newest fills. The vocabulary (paper, league, account, cohort, lane, decision) is `web/glossary.toml`, rendered on `/guide#glossary` with the Moved and removed table.
+`/leagues` is the one scorecard: `lab/money/leagues.py` maps the event-contract accounts and the retired bots' stored rows into the same columns (account, rule in words, capital, equity, return, realized, open, fills, closed, max drawdown, watch, marked), with each league's newest fills. The vocabulary (paper, league, account, cohort, lane, decision) is `web/glossary.toml`, rendered on `/guide#glossary` with the Moved and removed table.
 
 `/trades/{source}/{id}` opens one row of the `fills` view (source `paper` (event contracts and stocks), `freqtrade`, `drill` or `call`; a freqtrade id is per bot, so it takes `?bot=<name>`). It shows the fill's `decisions` row (rule, each check against its threshold, each input with its source and time, sizing and fees), that pass's funnel and near-misses for the account, and per source the order, market and resolution, the trade's reconcile rows, the drill order, or the call's scores. A fill with no decision row says it was recorded before decisions were traced. The newest paper fills and demo orders on `/markets/book`, a bot's trades, `/live` positions and `/calls` link there.
 
 
 ### Watcher
 
-`lab/money/watcher.py` is a Deployment, not a job. Every 60 seconds it reads `/show_config`, `/profit` and `/balance` from each bot and writes one `watch` row per bot. A bot gone from the roster or a league keeps its row, breach and stop included, but the exporter skips any row the newest pass did not write, so it never reads as a blind bot. Equity is `starting_capital` plus `profit_all_coin`, which values open trades at the current rate. The bot's `/balance` total is not used, since its wallet refreshes at most hourly.
+`lab/money/watcher.py` is a Deployment, not a job. Every 60 seconds it reads every account in `paper_accounts` and writes one `watch` row per account: equity is the lane's last mark and `seen_at` that mark's time, so a dead pass job ages its rows. An account gone from its lane keeps its row, breach and stop included, but the exporter skips any row the newest pass did not write, so it never reads as blind.
 
-A bot is breached when equity falls `[watcher] day_loss` of capital below the first reading of the UTC day, and stays breached until the next one. This is Stage 0, so a day-loss breach only raises an alert. The day opens at the first reading, so a bot unseen at 00:00 UTC opens late, and a watcher started mid-day counts from then.
+An account is breached when equity falls `[watcher] day_loss` of capital below the first reading of the UTC day, and stays breached until the next one. This is Stage 0, so a day-loss breach only raises an alert. The day opens at the first reading, so an account unseen at 00:00 UTC opens late, and a watcher started mid-day counts from then.
 
-The drill proves the stopping path on one dry-run bot. Run each as a one-off Job built from the `freqtrade-watcher` Deployment's pod spec (its image, env and roster mount, without the `migrate` init container), never by `kubectl exec` into the watcher pod, which would share its memory limit:
+The drill proves the stopping path on one paper account. Run each as a one-off Job built from the `freqtrade-watcher` Deployment's pod spec (its image and env, without the `migrate` init container), never by `kubectl exec` into the watcher pod, which would share its memory limit:
 
 ```
-python lab/money/watcher.py --drill <bot>
-python lab/money/watcher.py --drill-end <bot>
+python lab/money/watcher.py --drill <account>
+python lab/money/watcher.py --drill-end <account>
 ```
 
-The first flags the bot; the next pass marks it breached and POSTs `/stopentry`, which keeps managing open trades. `stopped_at` minus `drill_at` in `watch` is the time taken, and the plan's gate is two cadences. The pass repeats the stop while the drill lasts, because a restarted bot comes back running. The second clears the breach and POSTs `/start`.
+The first flags the account; the next pass marks it breached and sets `stopped_at`, and the account's own paper pass takes no entries while that stands, its open fills still settling and marking. `stopped_at` minus `drill_at` in `watch` is the time taken, and the gate is two cadences. The second clears the row, which is all that starts the account again.
 
-First cluster drill, 2026-12-06 (tr-523, on `str-binanceus-scalp`, 79 entries in the 24 hours before it): `--drill` at 22:31:10 UTC, `stopped_at` 10.5 s later on the next pass (gate: 120 s), and the bot read `paused`. It opened no trade during the drill, which lasted until `--drill-end` at 01:21:49 UTC. After that the watch row was clear and the bot read `running`. The page (`TraderDailyLossBreach`, ntfy topic `homelab-trading`) arrived at 23:00:04, 29 minutes after the stop: Alertmanager groups that alert by name with a 1 h `group_interval`, so while another account already breaches, a new bot pages only at the group's next hourly send. `TraderBotNotTakingEntries` then paged at 23:50 and 00:58 with the `--drill-end` command. `/book`'s Budget read "$500 ceiling ... day stop $100 ... Not stopped".
-
-**One bankroll.** Each pass also rewrites the one `bankroll` row: every money (not dry-run) account in every lane, summed: a Freqtrade bot, or a lane account (`paper_accounts.money`, set only by a lane's live pass, which nothing deploys yet). `lab/core/gates.toml` `[bankroll]` bounds it, one $500 ceiling across crypto and event contracts ([The real-money bar](docs/pipeline.md#the-real-money-bar)). It breaches on the first of these: a money account unread past `blind_after_seconds` (it fails closed; until then an unseen bot counts at its last good read), summed capital over `ceiling`, a fall of `day_stop` dollars of summed profit since the UTC day's first pass, or a fall of `[book] hard_stop` of the ceiling below the summed profit's peak. Falls are measured on summed profit (equity less capital), so an account joining or leaving moves them only by its own profit. Once breached, each pass sends every money bot `/stopentry` and cancels its resting entry orders (`DELETE /trades/<id>/open-order`; `/stopentry` alone leaves a placed entry resting), stops every money lane account's watch row, which its pass obeys, holds `stopped_at` past the UTC day, and `lab/money/guard.py` refuses any live start. `trader_bankroll_breached` exports it. Open positions are not exited automatically. The breach, the day stop's included, holds until a human clears it, which restarts the peak and the day's open at today's profit and starts nothing:
+**One bankroll.** Each pass also rewrites the one `bankroll` row: every money account in every lane, summed (`paper_accounts.money`, set only by a lane's live pass, which nothing deploys yet). `lab/core/gates.toml` `[bankroll]` bounds it, one $500 ceiling across crypto and event contracts ([The real-money bar](docs/pipeline.md#the-real-money-bar)). It breaches on the first of these: a money account unread past `blind_after_seconds` (it fails closed; until then an unseen account counts at its last good read), summed capital over `ceiling`, a fall of `day_stop` dollars of summed profit since the UTC day's first pass, or a fall of `[book] hard_stop` of the ceiling below the summed profit's peak. Falls are measured on summed profit (equity less capital), so an account joining or leaving moves them only by its own profit. Once breached, each pass stops every money account's watch row, which its lane's pass obeys, holds `stopped_at` past the UTC day, and `lab/money/guard.py` refuses any live start. `trader_bankroll_breached` exports it. Open positions are not exited automatically. The breach, the day stop's included, holds until a human clears it, which restarts the peak and the day's open at today's profit and starts nothing:
 
 ```
 python lab/money/watcher.py --bankroll-clear
 ```
 
-Dry-run bots and paper accounts are never in the bankroll, so today it reads 0 accounts. `/book` shows it under Budget.
+Paper accounts are never in the bankroll, so today it reads 0 accounts.
 
-**The systematic book.** The engine's paper book (`lab/system`) gets one watch row, `system`, read from its newest `system_daily` day: that day's equity, the capital its first day opened with, and `seen_at` the time the `system` job's pass wrote it. Unwritten past `[watcher] book_late_seconds` (30 h) is a late pass (`TraderSystemPassLate`); a day's fall past `day_loss` breaches it like a bot, an alert only. It is paper by construction, so it never counts in the bankroll. Each paper pass also replays every paper day, flat from the paper's first day on the closes stored now, into the book `replay`: paper and replay part only when a pass read a close that later changed, or ran before every close was final, and `TraderSystemPaperDrift` fires once the gap passes `[watcher] book_drift` of capital. An instrument whose newest close is older than its class's `price_stale_hours` is `TraderSystemPriceStale`; the engine already trades nothing on a day an instrument has no close, and drops it after `STALE_DAYS` (`lab/system/sim.py`).
+**The systematic book.** The engine's paper book (`lab/system`) gets one watch row, `system`, read from its newest `system_daily` day: that day's equity, the capital its first day opened with, and `seen_at` the time the `system` job's pass wrote it. Unwritten past `[watcher] book_late_seconds` (30 h) is a late pass (`TraderSystemPassLate`); a day's fall past `day_loss` breaches it like an account, an alert only. It is paper by construction, so it never counts in the bankroll. Each paper pass also replays every paper day, flat from the paper's first day on the closes stored now, into the book `replay`: paper and replay part only when a pass read a close that later changed, or ran before every close was final, and `TraderSystemPaperDrift` fires once the gap passes `[watcher] book_drift` of capital. An instrument whose newest close is older than its class's `price_stale_hours` is `TraderSystemPriceStale`; the engine already trades nothing on a day an instrument has no close, and drops it after `STALE_DAYS` (`lab/system/sim.py`).
 
-The event-contract paper league's accounts (`paper-<venue>-<family>-<variant>`, `paper-<family>-<variant>` on Kalshi) get watch rows too, read from `paper_accounts` rather than an API, with `seen_at` the last paper pass. A drill on one sets `stopped_at`, and the next `markets.paper` pass takes no entries for it while its open fills still settle and mark; `--drill-end` clears the row, which is all that starts it again.
+The event-contract paper league's accounts (`paper-<venue>-<family>-<variant>`, `paper-<family>-<variant>` on Kalshi) are the accounts watched today.
 
 ### Metrics
 
-`web/exporter.py` reads the database on each scrape, so the numbers are as fresh as the tables: bot state is as old as the newest ingest (every 5 minutes). home-config alerts on these:
+`web/exporter.py` reads the database on each scrape, so the numbers are as fresh as the tables. home-config alerts on these:
 
 | Metric | Labels | Meaning |
 |---|---|---|
 | `trader_db_up` | | 0 when the scrape could not read the database; every other metric is absent then |
-| `trader_bot_dry_run` | `bot` | 1 dry run, 0 trading real money, per the newest snapshot |
-| `trader_bot_snapshot_age_seconds`, `trader_bot_snapshot_error` | `bot` | Age of the newest snapshot, and 1 when ingest got an API error instead of numbers. Every `trader_bot_*` series of a bot is exported while its newest snapshot is from one of the two newest ingest passes, so a bot taken off the roster drops out two passes later |
-| `trader_bot_open_trades`, `trader_bot_closed_trades` | `bot` | The newest snapshot's numbers |
-| `trader_bot_profit_pct` | `bot`, `cohort` | The newest snapshot's profit of all trades, percent of starting balance |
-| `trader_ingest_age_seconds` | | Since any snapshot was written |
 | `trader_watch_age_seconds` | | Since the watcher last finished a pass |
 | `trader_watch_unseen_seconds`, `trader_watch_running`, `trader_watch_breached`, `trader_watch_day_loss_ratio` | `bot` | Since the last good read, 1 when taking entries, 1 after a daily loss breach, and the loss so far today as a share of capital |
-| `trader_watch_unseen_limit_seconds` | `bot` | Unread past this, the bot is blind (TraderWatchBotBlind): `[watcher] unseen_after_seconds`; for the book row `system`, `book_late_seconds`; or for a paper account, marked once its league's 5-min (or slower) pass, that league's freshness limit if longer: its venue's `stale_after_min` or `[paper] max_book_age_min` |
+| `trader_watch_unseen_limit_seconds` | `bot` | Unread past this, the account is blind (TraderWatchBotBlind): `[watcher] unseen_after_seconds`; for the book row `system`, `book_late_seconds`; or for a paper account, marked once its league's 5-min (or slower) pass, that league's freshness limit if longer: its venue's `stale_after_min` or `[paper] max_book_age_min` |
 | `trader_candle_age_seconds`, `trader_coverage_age_seconds`, `trader_coverage_series` | `exchange` | Newest stored candle, newest backfill write, series stored |
 | `trader_futures_age_seconds` | `kind`, `exchange` | Newest funding (`funding`) or open interest (`open_interest`) row |
 | `trader_input_age_seconds`, `trader_input_fresh_seconds` | `input` | Since the newest reading of each input with a reader (`lab/inputs/inputs.toml`), and its `fresh_min`; an input never read has no age |
@@ -387,8 +359,6 @@ The event-contract paper league's accounts (`paper-<venue>-<family>-<variant>`, 
 | `trader_system_capital`, `trader_system_drawdown_limit_ratio` | | The paper book's capital (its first day's opening equity) and `[book] hard_stop`: a fall from the 30-day peak past that share of capital is `TraderSystemDrawdown` |
 | `trader_system_drift_ratio`, `trader_system_drift_limit_ratio` | | The paper book's equity away from its replay on the paper's newest day, a share of capital, and `[watcher] book_drift` (TraderSystemPaperDrift); no paper day with a replay, no series |
 | `trader_system_price_age_seconds`, `trader_system_price_stale_seconds` | `instrument` | Since the instrument's newest stored close became final (none for one never stored), and its class's `[watcher] price_stale_hours` (TraderSystemPriceStale) |
-| `trader_reconcile_trades` | `bot`, `kind` (`matched`, `live_only`, `bt_only`) | Paper trades against the drift backtest, from `reconcile` |
-| `trader_shortfall`, `trader_shortfall_delay_seconds` | `bot`, `component` (`price`, `fee`, `profit`) | Mean paper minus backtest gap per matched trade, and the mean entry delay |
 
 ## Troubleshooting
 
@@ -398,15 +368,12 @@ The event-contract paper league's accounts (`paper-<venue>-<family>-<variant>`, 
 | Research setups show invalid saved data | The browser's saved setup data cannot be read or validated | Use the explicit remove-saved-data action to discard it, then create a setup again |
 | Saving asks you to reload current setups | Storage could not be read initially, or another tab changed the saved setups | Keep any unsaved choices separately, then reload before saving to preserve the current saved data |
 | A setup has no historical evidence or an unavailable selection | That strategy/venue has no 365-day summary yet, or a saved choice has left the catalog | Choose an available pair or keep the setup for reference; check Runs for analysis progress |
-| An account observation is stale | The newest ingested snapshot is older than the site's stale interval | Check the ingest or paper job; changing a research setup does not refresh account data |
-| A `watch` row has `error` set and `seen_at` falling behind | That bot's API did not answer, or an open trade has no price so `profit_all_coin` is NaN | The row clears on the next good read; TraderWatchBotBlind fires past the bot's `trader_watch_unseen_limit_seconds` (5 minutes for a bot, its league's limit for a paper or stock account) |
+| An account observation is stale | The account's newest mark is older than the site's stale interval | Check the paper job; changing a research setup does not refresh account data |
+| A `watch` row has `error` set and `seen_at` falling behind | The account's lane has not marked it: its pass job is failing or late | Read that job's log; the row clears on the next mark, and TraderWatchBotBlind fires past the account's `trader_watch_unseen_limit_seconds` |
 | `pre-push` fails with `ci/ruff.sh: uv is not on PATH` | The hook and `npm run lint` run Ruff through `ci/ruff.sh`, which installs the hash-pinned `lab/requirements-dev.lock` into `.venv-checks` with uv | Install uv (https://docs.astral.sh/uv/getting-started/installation/); do not skip the hook |
 | A master build went green but no home-config PR appeared | `DEPLOY_TOKEN` is unset (the `bump-home-config` log warns), or master moved on and the newer build owns the bump | Set the secret (see CI) and re-run the job; a 401 or 403 in its log means the token expired or lost write on home-config |
-| A league bot's memory climbs a few MiB per API call until it is `OOMKilled` (pods 12, 27, 52 about every 75 min in Dec 2026) | freqtrade's main() sets `gc.set_threshold(50000, 500, 1000)`; on Python 3.14's incremental GC a threshold 1 of 500 leaves the old generation all but unscanned, so the cycles each `/balance` or `/trades` read of every trade and order leaves behind pile up (about 5 MiB a call at 3,665 orders; the money watcher calls `/balance` every 60s). Allocator settings (`MALLOC_ARENA_MAX`) made no difference | The bots exec `python -m lab.crypto.bot`, which keeps freqtrade's young threshold and Python's default for the rest (tr-508; `lab/tests/test_league.py` checks it). With tr-551 (ingest reads only new closes) live, no league pod was `OOMKilled` in the 25h to 2026-12-06 12:37 UTC and league-52 held near 650 of 768 MiB. If freqtrade renames `gc_set_threshold`, the bot refuses to start: recheck the GC thresholds before changing `bot.py`. Do not raise the 768Mi limit |
-| A trade that re-pegged its exit shows only 2 orders in `/api/v1/trades` (scalp trade 742 re-pegged 129 times and reads 2) | freqtrade's API lists only filled or open orders, so a cancelled re-peg with no fill never appears | Count the bot log lines in Loki instead: `sum by (pod,tid) (count_over_time({namespace="freqtrade",pod=~"freqtrade-league-.*"} \|= "Sell order cancelled to be replaced by new limit order" \| regexp "Trade\\(id=(?P<tid>[0-9]+)" [24h]))`. Read 2026-12-08 (tr-578): 144 exit re-pegs on 73 trades in the 24h before `ExitHold` went live, 0 in the 24h after; exits now cancel only by timeout, at most 3 per trade (`exit_timeout_count`) |
 | `migrate: 00N_x.sql changed after it was applied` | An applied migration file was edited | Revert the edit and put the change in the next numbered file |
 | `DATABASE_URL is not set` (exit 2) | The job has no `trader-db` secret mounted | home-config `apps/freqtrade/trader-db-secret.sops.yaml` holds it |
-| An ingest snapshot has `error` set and no trades moved | That bot's API was unreachable that hour | The next run catches up: trades are upserted from the bot's own history |
 | `FileExistsError: [Errno 17] File exists: '/repo/user_data/hyperopts'` (or `exists already and is not a directory`) | freqtrade's userdir check-then-mkdir races when several freqtrade processes start at once (one per backfill exchange) | The image runs `freqtrade create-userdir`, freqtrade's own list (`Dockerfile`); `test_the_image_has_every_userdir_folder` fails when one is missing |
 | `Historic klines not available for Kraken` | Kraken serves no OHLCV history through ccxt | Backfill collects Kraken forward (`FORWARD_EXCHANGES`) |
 | Kraken `--dl-trades` crawls (minutes per day of history) | BTC/USD prints about 300k trades a day, and freqtrade reloads and re-converts the whole trades file every run | Not used: forward OHLCV collection gets the same candles in one call per series |
@@ -420,10 +387,6 @@ The event-contract paper league's accounts (`paper-<venue>-<family>-<variant>`, 
 | The site answers `Sign-in expired or was not started here` (400) | The callback arrived without the state cookie `/login` set, or more than 10 minutes later | Open `/login` again; a link to `/oauth/callback` from history cannot sign in |
 | The site exits with `trader-web: missing ...` | A sign-in variable is not set | home-config `apps/freqtrade/trader-web-oauth-secret.sops.yaml` holds them |
 | `token is a required property` | The config schema checks the telegram block even when disabled | There is no telegram block; do not add one back empty |
-| `'' is too short` or a JWT length error | `api_server` secrets are validated at load | `bot.py` writes them from env at start; use `openssl rand -hex 32` for the JWT secret |
 | `ModuleNotFoundError: ta` | The image has no `ta` package | GodStra, Heracles and Zeus were deleted for this |
 | Futures strategies missing | US exchanges are spot only | `user_data/strategies/futures/` was deleted |
 | binance.com or bybit refuse to connect (451, 403) | They geo-block US IPs, market data included | okx and kucoin serve public market data to US IPs; they are research venues, with no account |
-| `pod ordinal N has no roster row` | StatefulSet replicas exceed roster rows | Set replicas to the roster row count in home-config |
-| A bot needs exchange WebSockets disabled | Its exchange market-data connection needs a per-bot opt-out | Append `ws=off` to its roster row in home-config and restart that bot; omit the token to use the venue's setting |
-| `overlays retired with the variants sweep (tr-606)` | A roster row names an overlay other than `base`; `lab/crypto/bot.py` refuses it | Set the row's overlay to `base` |

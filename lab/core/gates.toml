@@ -107,7 +107,7 @@ survivorship_min_coverage = 0.9
 # Walk-forward replays entry delay and parameter nudges only for a pair passing every gate named here (a gate or the
 # start of its label); any other pair reads them as not run. Timeframe detail runs with every fold. Left out:
 # survivorship, which reruns on its own schedule (the analysis job), and the paper gates (dry run, drift, not
-# decayed), which need a bot that has run for weeks.
+# decayed), which need a paper book that has run for weeks.
 replay_after = ["bias", "costs", "out-of-sample trades", "expectancy interval low", "deflated Sharpe",
                 "overfit probability", "minimum backtest length", "months positive", "regime spread",
                 "excess over hold, low", "worst open loss", "cost stress", "slippage sweep", "timeframe detail",
@@ -115,8 +115,8 @@ replay_after = ["bias", "costs", "out-of-sample trades", "expectancy interval lo
 # Positive out of sample on this many venues, so an edge is not one venue's fee or data.
 min_venues_agreeing = 2
 # Anytime-valid paper gates (docs/anytime-gates.md, option a): confidence sequences read after every closed trade, so
-# the nightly read costs no false passes. This is the league-wide false pass rate; each live bot's sequences get
-# alpha / (bots live now), Bonferroni. Fixed before any paper result is read; no result moves it.
+# the nightly read costs no false passes. This is the league-wide false pass rate; each live strategy's sequences get
+# alpha / (strategies live now), Bonferroni. Fixed before any paper result is read; no result moves it.
 anytime_alpha = 0.05
 # Drift passes when its gap sequence sits inside the expectancy interval's half width; the gap per trade is clipped
 # to +- this (a gap beyond 10 points is a mismatched exit, not a fill difference). Dry run passes when the paper expectancy sequence's low end is above zero; a trade's return is clipped
@@ -156,14 +156,14 @@ tbill_yield = 0.044
 # this z (lab docs/risk.md section 4): quarter Kelly keeps 44% of the growth.
 kelly_fraction = 0.25
 kelly_z = 1.645
-# The coins whose equal-weight daily closes give that sigma, from REGIME_EXCHANGE's 1d candles: the bots are one bet
+# The coins whose equal-weight daily closes give that sigma, from REGIME_EXCHANGE's 1d candles: crypto positions are one bet
 # (lab docs/risk.md section 2), measured on these four there.
 kelly_basket = ["BTC", "ETH", "SOL", "XRP"]
 
 
 # One bankroll across every lane that holds money (docs/pipeline.md, The real-money bar). Set by the human 2026-11-30.
-# lab/money/watcher.py enforces it: past any of these, every money account's entries stop, a bot's resting entry orders
-# are cancelled, and lab/money/guard.py refuses a start until a human clears it (README, One bankroll).
+# lab/money/watcher.py enforces it: past any of these, every money account's entries stop,
+# and lab/money/guard.py refuses a start until a human clears it (README, One bankroll).
 [bankroll]
 # The most capital across crypto and event contracts together. The [live] stage's capital may not exceed it (test_guard).
 ceiling = 500.0
@@ -174,7 +174,7 @@ day_stop = 100.0
 blind_after_seconds = 900
 
 
-# Set by the human. Paper only: lab/crypto/bot.py refuses real money whatever this says.
+# Set by the human. Paper only: lab/money/guard.py refuses real money whatever this says.
 [[book.stages]]
 name = "Stage 1"
 capital = 500.0
@@ -217,7 +217,7 @@ target_min_score_days = 90
 
 
 [live]
-# What lab/crypto/live.py would run. Nothing deploys it, and its guard is on. Stake and slots come from this stage.
+# What lab/stages/live.py would place. Nothing deploys it, and its guard is on. Stake and slots come from this stage.
 stage = "Stage 1"
 # The first trade is one rule on Kraken spot, the bank where the USDC already sits, with a stop on the exchange through an
 # outage. Binance.US has 0% maker fees but a BTC book of about $3.6M a day against Kraken's $384M (measured 2026-11-05);
@@ -226,19 +226,10 @@ venues = ["kraken"]
 pairs = ["BTC/USD"]
 
 
-[live.order_types]
-entry = "limit"
-exit = "limit"
-emergency_exit = "market"
-stoploss = "limit"
-stoploss_on_exchange = true
-stoploss_on_exchange_interval = 60
-
-
 [watcher]
-# One pass over every bot. A bot has no equity event, so this is a poll.
+# One pass over every account. An account has no equity event, so this is a poll.
 cadence_seconds = 60
-# A bot unread this long is blind (home-config TraderWatchBotBlind, through trader_watch_unseen_limit_seconds): five
+# An account unread this long is blind (home-config TraderWatchBotBlind, through trader_watch_unseen_limit_seconds): five
 # cadences. A paper or stock account is marked only by its league's 5-min (or slower) pass, so it gets a longer
 # limit: README metrics table, trader_watch_unseen_limit_seconds.
 unseen_after_seconds = 300

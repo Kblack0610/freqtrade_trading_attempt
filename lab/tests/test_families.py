@@ -51,12 +51,7 @@ def test_no_lab_module_shadows_an_installed_one():
     assert (lab | repo) & (installed | set(sys.stdlib_module_names)) == set()
 
 
-def test_the_system_takes_its_multipliers_from_the_book_and_its_config_from_its_family():
-    from lab.crypto import bot
-
-    user_data = consts.REPO_ROOT / "user_data"
+def test_the_system_takes_its_multipliers_from_the_book_and_embeds_its_config():
     cfg = tomllib.loads((SYSTEM / "family.toml").read_text())
     assert generate.multipliers(cfg) == (1.10, 1.33)  # Table 19 FDM; App D IDM on 0.7 x the measured price correlation
-    assert bot.strategy_configs(user_data, "SystemD") == [SYSTEM / "config.json"]
-    assert bot.strategy_configs(user_data, "wtc") == []
     assert '"max_open_trades": 10' in (SYSTEM / "SystemD.py").read_text()  # embedded, so a config change reruns it

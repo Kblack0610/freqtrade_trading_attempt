@@ -33,7 +33,7 @@ OI_PAGED = {"okx": False, "kucoin": True}
 # daily run; 1Dutc opens at 00:00 UTC like kucoin's day. ccxt accepts only 1d as the timeframe,
 # and a period param overrides what it sends.
 OI_PARAMS = {"okx": {"period": "1Dutc"}}
-# okx caps open-interest history at 5 requests per 2s per IP, shared with the league bots, so a 429 waits and retries
+# okx caps open-interest history at 5 requests per 2s per IP, shared with the candle backfill, so a 429 waits and retries
 RETRY_WAITS = (2.0, 4.0, 8.0)
 OHLCV_PAGES = 100  # at 100 candles a page, 27 years of days: every swap's whole history
 

@@ -1,6 +1,6 @@
 # Operating rules
 
-Written before any real money, so no rule gets made up on a bad day. They bind the human who runs the bots as much as the code. Nothing trades money today (`docs/live.md`), and these rules hold for the paper league too, so the habits exist before the stakes do.
+Written before any real money, so no rule gets made up on a bad day. They bind the human who runs the system as much as the code. Nothing trades money today (`docs/live.md`), and these rules hold for the paper league too, so the habits exist before the stakes do.
 
 The reason is plain: the operator is the likeliest failure of an automated system. People drop an algorithm after one visible mistake, close winners early, buy what is in the news, and look more often the more it hurts.
 
@@ -8,17 +8,17 @@ The reason is plain: the operator is the likeliest failure of an automated syste
 
 Three actions, nothing else:
 
-- **Pause.** Stop a bot's entries (`/stopentry`). Open trades keep their exits and their exchange stops.
-- **Size down.** Lower the stake or the open-trade cap. Raising either is a stage change, which goes through `[[book.stages]]` and a PR.
-- **Kill switch.** Stop the bot (`/stop`). It restarts only when a human calls `/start`, because a live bot has `initial_state: stopped`. Open trades keep their exchange stops.
+- **Pause.** Stop an account's entries (README, Watcher, the drill on a paper account). Open positions stay managed.
+- **Size down.** Lower the stake or the open-position cap. Raising either is a stage change, which goes through `[[book.stages]]` and a PR.
+- **Kill switch.** Stop every money account's entries: the bankroll stop, which `lab/money/watcher.py` holds until a human runs `--bankroll-clear`. Open positions are not exited by it.
 
 ## What the operator never does
 
-- **No manual trade.** No forced entry, no forced exit, no order placed or closed by hand in the exchange UI, and no position added to. A bot that is wrong is paused, not overruled.
-- **No parameter edit on a bot with open trades.** The strategy file, its params file, the pair list, the timeframe, the stoploss and the caps stay as they were at the last start until the bot is flat. Change them while it is flat, through a PR, and the change takes effect at the next start.
+- **No manual trade.** No forced entry, no forced exit, no order placed or closed by hand in the exchange UI, and no position added to. A system that is wrong is paused, not overruled.
+- **No parameter edit outside a PR.** The rules, instruments, weights and caps (`lab/system/*.toml`, `lab/core/gates.toml`) change through a reviewed PR, and a changed rule set registers as a new trial.
 - **No edit during a drawdown.** A bad week is not evidence. Retiring a strategy needs the stated decay test (the "not decayed" gate of `lab/system/gates.py`).
-- **No promotion off the news.** A strategy goes to a bot through the trial register and the applicable readiness gates only. A coin in the headlines or a hot week is not a reason.
-- **News makes calls, never trades.** An event rule (`lab/inputs/call_rules.py`) may turn a feed item into a scored paper call; it never places an order and never promotes a bot.
+- **No promotion off the news.** A strategy goes to money through the trial register and the applicable readiness gates only. A coin in the headlines or a hot week is not a reason.
+- **News makes calls, never trades.** An event rule (`lab/inputs/call_rules.py`) may turn a feed item into a scored paper call; it never places an order and never promotes a strategy.
 
 ## Cadence
 
@@ -28,19 +28,15 @@ Three actions, nothing else:
 
 ## What the code enforces
 
-`lab/crypto/live.py` is the one entry point of a live bot, and it already refuses to start (`GUARD_LIFTED` in `lab/money/guard.py`). Once a human lifts the guard, it still exits 2 unless all of these hold:
+`lab/stages/live.py` is the one way to a real-money order, and it refuses every one (`GUARD_LIFTED` in `lab/money/guard.py`). What still holds once a human lifts the guard is listed in [live.md](live.md#what-the-guard-checks).
 
 | Rule | Enforcement | Test |
 |---|---|---|
-| No manual entry | `force_entry_enable` must be false, which stops `/forcelong`, `/forceenter` and `force_entry` over the bot API | `test_refuses_each_field`, `test_a_missing_field_is_refused` |
-| No manual exit or entry by chat | Telegram must be off, since it carries `/forceexit` and `/forcelong` | `test_refuses_each_field` |
-| No position growth | `position_adjustment_enable` must be false | `test_refuses_each_field` |
-| No parameter edit over open trades | The start is refused when the bot's sqlite has an open trade and the strategy source, its params file, the venue, pairs, caps, stoploss, timeframe or order types differ from the last start | `test_an_edit_over_open_trades_is_refused_and_keeps_the_old_record`, `test_lifted_refuses_an_edited_strategy_over_open_trades` |
-| Pause, size down, kill switch stay possible | The bot API must be on, so the watcher and the human can reach `/stopentry` and `/stop` | `test_refuses_each_field` |
+| No order while the guard is on | `place()` raises before it reads the client or the database | `test_the_shipped_guard_refuses_whatever_else_holds` |
+| Size stays in the stage | A stake or position count past the stage is refused | `lab/tests/test_guard.py` |
+| Kill switch holds | A stopped bankroll refuses every order until a human clears it | `lab/tests/test_stages_live.py`, `lab/tests/test_watcher.py` |
+| The system places nothing | Every outbound client is on the money map, and the engine has no order client there | `test_every_outbound_client_is_on_the_money_map` |
 
 ## What the code cannot enforce
 
-- **A trade placed in the exchange UI.** The exchange allows it, and the bot cannot tell. The reconciliation in `docs/live.md` catches it as a mismatch, and an unexplained mismatch demotes the strategy to Stage 0.
-- **A bot API call with a valid login.** `/forceexit` is an API route that Freqtrade serves whenever the API is on. The watcher and a human hold the same credentials. The rule is the control here, and the override log is how it is checked.
-- **An edit made while the bot is stopped but holding open trades.** The start check sees it at the next start and refuses, so the bot stays down until the edit is reverted or the trades are closed by their own exits.
-- **The paper league.** `lab/crypto/bot.py` has `force_entry_enable` false but does not check the rest, since paper trades cost nothing.
+- **A trade placed in the exchange UI.** The exchange allows it, and the code cannot tell. The reconciliation in `docs/live.md` would catch it as a mismatch, and an unexplained mismatch demotes the strategy to Stage 0.

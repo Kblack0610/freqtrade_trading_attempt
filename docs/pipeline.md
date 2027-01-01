@@ -4,7 +4,7 @@ This guide covers the paper research jobs and the requirements for a real-money 
 
 ## The question the pipeline answers
 
-Every step serves one question: is there a strategy whose edge is real, survives fees, was not found by luck among everything tried, and behaves in a paper bot the way its backtest says? The answer is one of three things for each strategy and exchange: not enough evidence yet, evidence against, or ready for a small capped experiment. Nothing in the pipeline trades money; `lab/crypto/bot.py` and `lab/crypto/live.py` refuse it ([the guard](../README.md#the-no-real-money-guard)).
+Every step serves one question: is there a strategy whose edge is real, survives fees, was not found by luck among everything tried, and behaves on paper the way its backtest says? The answer is one of three things for each strategy and exchange: not enough evidence yet, evidence against, or ready for a small capped experiment. Nothing in the pipeline trades money; `lab/stages/live.py` refuses it ([the guard](../README.md#the-no-real-money-guard)).
 
 The stop rule set before the 2026-11-07 run said: if no strategy is ready after that run, the recommendation is to hold BTC and end the live-money work. That was read on 2026-11-09 with no strategy ready, so the pipeline now runs as paper research.
 
@@ -14,7 +14,6 @@ All times UTC. Home-config `apps/freqtrade/` owns the current schedules and plac
 
 | When | Job | What it does | Measured length |
 |---|---|---|---|
-| every 5 min | `freqtrade-ingest` | Copies every paper bot's trades and a snapshot into Postgres | seconds |
 | hourly at :20 | `freqtrade-backfill` | New candles for the league exchanges | about 2 minutes |
 | hourly at :50 | `freqtrade-backfill-research` | New and older candles for okx and kucoin | about 1 minute once caught up |
 | 00:45 | `freqtrade-candles-publish` | Copies the changed candle files to MinIO | about 1 minute (0.02 h on 2026-11-12) |
@@ -67,13 +66,12 @@ The human set this on 2026-11-30 (tr-8, epic tr-500), with the steer "longevity 
 
 **What it admits today: nothing.** On the live database at 2026-11-30, 71 crypto strategy-venue rows were scored and 0 were ready; every betting family was net negative on paper. A score of 90 means worth a small capped experiment. It does not mean safe. With 3 years out of sample and 90 days on paper, spring 2027 is the earliest live date, and every threshold is one line of toml.
 
-**What the bar does not do.** It lifts nothing: `GUARD_LIFTED` stays `False`, and lifting it, funding an account, the CPA check (tr-169) and a roster PR that adds a bot are the human's, one PR each (`docs/live.md`). It supersedes the proposal in `tr-495-real-money-confidence-bar.md`.
+**What the bar does not do.** It lifts nothing: `GUARD_LIFTED` stays `False`, and lifting it, funding an account, the CPA check (tr-169) and deploying a live pass are the human's, one PR each (`docs/live.md`). It supersedes the proposal in `tr-495-real-money-confidence-bar.md`.
 
-## Step 7: the crypto league
+## Step 7: the paper books
 
-Each row of home-config `apps/freqtrade/roster.tsv` is one paper bot: a strategy on an exchange, in the cohort the row names (overlay `base` only); the event-contract league is a separate league, not a cohort. Both are scored on `/leagues`. The league is where the time-based gates fill up.
+The engine's paper book (`lab/system/run.py`) takes one step a day, and the event-contract league (`lab/events/paper.py`) runs one paper account per variant, scored on `/leagues`. Paper is where the time-based gates fill up.
 
-- `freqtrade-ingest` copies every bot's trades into Postgres every 5 minutes.
-- `lab/money/watcher.py` marks a bot breached when its equity falls past the day-loss limit. This is Stage 0, so one bot's day-loss breach only raises an alert; a drill, or the one cross-lane bankroll passing its ceiling, its $100 day stop or its hard stop, or reading a money account blind, is what stops entries.
+- `lab/money/watcher.py` marks an account breached when its equity falls past the day-loss limit. This is Stage 0, so one account's day-loss breach only raises an alert; a drill, or the one cross-lane bankroll passing its ceiling, its $100 day stop or its hard stop, or reading a money account blind, is what stops entries.
 
-Reference: [Cohorts](../README.md#cohorts), [Watcher](../README.md#watcher).
+Reference: [Watcher](../README.md#watcher).

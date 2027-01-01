@@ -9,8 +9,8 @@ Sources: the table of contents on [Carver's book page](https://www.systematicmon
 ## Why the book's results do not transfer
 
 - **One asset class.** The book's return per unit of risk comes largely from diversifying across bonds, equities, commodities and currencies. Coins move together: BTC takes out most of the shared variance, so the diversification multipliers that lift a futures portfolio are small here.
-- **Long only.** The league runs spot only (`lab/crypto/bot.py`). The book's directional strategies are long and short. A long-only port is a different strategy, an adaptation, and its results say nothing about Carver's.
-- **Sized once.** Carver resizes every day as the forecast and volatility move. A port sizes its stake at entry, as the trend family does. Resizing an open trade needs position adjustment, which runs in backtest and paper but which `lab/crypto/live.py` refuses for live.
+- **Long only.** The retired bots ran spot only. The book's directional strategies are long and short. A long-only port is a different strategy, an adaptation, and its results say nothing about Carver's.
+- **Sized once.** Carver resizes every day as the forecast and volatility move. A port sizes its stake at entry, as the trend family does. The engine (`lab/system/`) resizes daily.
 - **Short history.** Most coins have five to seven years of candles on our venues, against the book's 50.
 - **Every port is a trial.** Each new class raises the deflated-Sharpe bar for all of them ([strategy coverage](strategy-coverage.md#every-added-strategy-raises-the-bar)).
 

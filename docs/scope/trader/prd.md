@@ -12,7 +12,7 @@ One: the operator, plus the agent sessions that work the trader board. There are
 
 In:
 
-- A paper-trading league: bots each run one strategy on one exchange in dry run (`lab/crypto/bot.py`).
+- One systematic paper book across ETFs and crypto (`lab/system/`), and a paper league of event-contract accounts (`lab/events/paper.py`).
 - A daily systematic paper pass and lockboxed backtest judged by the stored engine gates.
 - Event-contract and stock paper accounts on the same evidence standard.
 - A read-only site showing results, coverage and accounts.
@@ -21,7 +21,7 @@ Out: real-money trading (guarded off, `docs/live.md`), a public product, user ac
 
 ## Requirements and acceptance criteria
 
-1. AC1: no config with keys, or outside spot dry run, starts a bot. Check: `lab/tests/test_league.py`, `lab/tests/test_live.py`.
+1. AC1: no order reaches a real-money venue while the guard is on. Check: `lab/tests/test_guard.py`, `lab/tests/test_stages_live.py`, `lab/tests/test_money.py`.
 2. AC2: paper money adds up and every outbound client is on the money map. Check: `lab/tests/test_money.py`.
 3. AC3: every nightly job runs by name from `lab/jobs.toml`. Check: `lab/tests/test_jobs.py`.
 4. AC4: a result states its uncertainty, so the system goes to real money only past the gates in `lab/core/gates.toml`. Check: `lab/tests/` for `metrics` and `system_gates`.

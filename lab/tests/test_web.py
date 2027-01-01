@@ -41,18 +41,6 @@ def signed_in(site):
 
 
 def seed(c):
-    c.execute("INSERT INTO bots (name, exchange, strategy) VALUES ('kraken-s001', 'kraken', 'Strategy001')")
-    c.execute("INSERT INTO drift (bot, strategy, exchange, since, bt_start, bt_end, live_entries, bt_entries, matched, "
-              "live_closed, bt_closed, live_expectancy, bt_expectancy, live_profit, bt_profit, gap, gap_trades) VALUES "
-              "('kraken-s001', 'Strategy001', 'kraken', %s, %s, %s, 4, 6, 3, 3, 5, 0.012, 0.0185, 4, 9.25, -0.0065, 3)",
-              (NOW - dt.timedelta(days=2), NOW - dt.timedelta(days=2), NOW))
-    for h, pct in ((3, 1.0), (2, -0.5), (1, 2.5)):
-        c.execute("INSERT INTO bot_snapshots (bot, ts, dry_run, closed_trades, open_trades, profit_all_pct, "
-                  "profit_all_abs, winrate_pct, max_drawdown_pct, balance_total) "
-                  "VALUES ('kraken-s001', %s, true, 3, 1, %s, 25, 66, 1.2, 1025)", (NOW - dt.timedelta(hours=h), pct))
-    c.execute("INSERT INTO bot_trades (bot, trade_id, open_date, pair, is_open, close_date, stake_amount, profit_ratio, "
-              "profit_abs, exit_reason, raw) VALUES ('kraken-s001', 1, %s, 'BTC/USD', false, %s, 330, 0.012, 4, 'roi', "
-              "'{}')", (NOW - dt.timedelta(hours=5), NOW - dt.timedelta(hours=4)))
     c.execute("INSERT INTO runs (kind, name, raw, started_at, finished_at, ok) VALUES ('analysis', '2026-11-04 03:00:00', "
               "%s, now() - interval '1 hour', now(), true)",
               (json.dumps({"strategies": 3, "chunks_run": 4, "chunks_cached": 10, "chunks_failed": 1, "bias_run": 2,
@@ -495,12 +483,9 @@ LEDGER_DAY = dt.datetime(2026, 1, 5, 12, tzinfo=dt.timezone.utc)
 
 
 def seed_ledger(conn, day=LEDGER_DAY):
-    """One UTC day of dry runs: a crypto fill, three longshot orders (one unfilled), a weather order on a market longshot
+    """One UTC day of dry runs: three longshot orders (one unfilled), a weather order on a market longshot
     also traded, and a longshot order three days before."""
     seed(conn)
-    conn.execute("INSERT INTO bot_trades (bot, trade_id, open_date, pair, is_open, close_date, stake_amount, profit_ratio, "
-                 "profit_abs, exit_reason, raw) VALUES ('kraken-s001', 9, %s, 'ETH/USD', false, %s, 100, 0.05, 5, 'roi', '{}')",
-                 (day, day + dt.timedelta(hours=1)))
     conn.execute("INSERT INTO paper_accounts (account, family, venue, variant, params, capital, started_at, retired_at) VALUES "
                  "('paper-longshot-aaaa1111', 'longshot', 'kalshi', 'aaaa1111', '{}', 1000, now(), NULL), "
                  "('paper-weather-bbbb2222', 'weather', 'kalshi', 'bbbb2222', '{}', 1000, now(), NULL), "

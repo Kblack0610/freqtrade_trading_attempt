@@ -4,8 +4,8 @@
    and charges its fee once, a second settle pass changes nothing, and an order the cash cannot cover is refused.
 2. Egress: every outbound client in lab/ and web/ is on MONEY_MAP, and sends only where its row says. A client that
    can write sends only to a paper, demo or play-money host; a client on a real account sends GET only.
-3. Refusals: the shipped configs and the league entry point refuse real money. lab/crypto/live.py's guard and check() are
-   proved in test_live.py.
+3. Refusals: the shipped configs carry no credential and stay on paper. lab/money/guard.py's refusals are proved in
+   test_stages_live.py.
 
 A new money path (the money bank of tr-148, a live exchange client) joins here: the egress scan fails until it has
 a MONEY_MAP row, and a kind that writes real money does not exist yet, so adding one is a reviewed change to this file.
@@ -27,7 +27,6 @@ from lab.tests.test_markets_kalshi_trade import RSA, Demo, pem
 from lab.tests.test_markets_manifold_trade import Manifold
 
 from lab.money import broker
-from lab.crypto import bot
 from lab.market import Order, entry_fee, settlement_fee
 from lab.events import backtest, kalshi_trade, manifold_trade, paper
 from lab.events.backtest import Market
@@ -280,7 +279,6 @@ MONEY_MAP = {
     ("lab/inputs/nws.py", "client"): Client("none", why="NWS forecasts from api.weather.gov, GET only, no key"),
     ("lab/money/wallet.py", "Esplora"): Client("none", why="the Trezor watch: public addresses on a block explorer, GET only"),
     ("lab/events/links.py", "Llm"): Client("none", why="our LiteLLM gateway: market text in, no account"),
-    ("lab/core/api.py", "http_fetch"): Client("none", why="our bots' API; its writes are stopentry, start and cancelling a resting entry order"),
     ("lab/healthcheck.py", "healthy"): Client("none", why="our own pod's health endpoint"),
     ("lab/crypto/archive.py", "<module>"): Client("none", why="public candle archives (Kraken zips, the OKX listing and files)"),
     ("lab/futures/funding.py", "Ccxt"): Client("none", why="public funding and open interest through ccxt, no key"),
@@ -429,28 +427,3 @@ def test_the_shipped_configs_are_dry_run_with_no_exchange_keys():
     for p in exchanges:
         ex = json.loads(p.read_text()).get("exchange", {})
         assert not any(ex.get(f) for f in CREDENTIALS), f"{p.name} carries a credential"
-
-
-def guard_with(tmp_path, overlay: dict):
-    over = tmp_path / "overlay.json"
-    over.write_text(json.dumps(overlay))
-    bot.guard([bot.USER_DATA / "config.base.json", bot.USER_DATA / "exchanges" / "kraken.json", over])
-
-
-@pytest.mark.parametrize("overlay", [{"exchange": {f: "x"}} for f in CREDENTIALS] + [{"trading_mode": "futures"}],
-                         ids=[*CREDENTIALS, "futures"])
-def test_the_league_refuses_a_credential_or_a_margin_mode(tmp_path, overlay, capsys):
-    with pytest.raises(SystemExit):
-        guard_with(tmp_path, overlay)
-    assert "refusing to start" in capsys.readouterr().err
-
-
-def test_the_league_refuses_an_env_override(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("FREQTRADE__DRY_RUN", "false")
-    with pytest.raises(SystemExit):
-        guard_with(tmp_path, {})
-    assert "FREQTRADE__ env overrides are not allowed" in capsys.readouterr().err
-
-
-def test_the_shipped_league_config_passes_the_guard(tmp_path):
-    guard_with(tmp_path, {})  # does not exit

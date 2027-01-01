@@ -3,7 +3,6 @@
 import pytest
 
 from lab.money import guard
-from lab.crypto import bot
 from lab.market import Position
 from lab.stages import live
 
@@ -81,38 +80,6 @@ def test_a_venue_outside_the_live_list_is_refused(monkeypatch):
     client.venue = "kalshi"
     with pytest.raises(live.Refused, match="'kalshi' is not one of"):
         live.place(client, Conn(), "events", "s", "T", 0.40, 10, "c1", CONFIG)
-
-
-def test_the_league_names_the_guard_when_it_refuses(tmp_path, capsys):
-    over = tmp_path / "overlay.json"
-    over.write_text('{"dry_run": false}')
-    with pytest.raises(SystemExit):
-        bot.guard([bot.USER_DATA / "config.base.json", bot.USER_DATA / "exchanges" / "kraken.json", over])
-    err = capsys.readouterr().err
-    assert "dry_run is not true" in err and "no-real-money guard is on" in err and "not at ready" not in err
-
-
-def test_the_league_refuses_whatever_the_guard_says(tmp_path, monkeypatch, capsys):
-    """The guard lifted and kraken a live venue at a stake the stage allows: the guard names nothing, the league refuses."""
-    monkeypatch.setattr(guard, "GUARD_LIFTED", True)
-    lifted = {"live": {"stage": "s1", "venues": ["kraken"]},
-              "book": {"stages": [{"name": "s1", "stake": 1e9, "max_open": 1000}]}}
-    monkeypatch.setattr(live.core_config, "load_config", lambda: lifted)
-    over = tmp_path / "overlay.json"
-    over.write_text('{"dry_run": false, "stake_amount": 10, "max_open_trades": 1}')
-    with pytest.raises(SystemExit):
-        bot.guard([bot.USER_DATA / "config.base.json", bot.USER_DATA / "exchanges" / "kraken.json", over])
-    assert capsys.readouterr().err.strip() == "league: refusing to start: dry_run is not true"
-
-
-def test_the_league_refuses_when_the_guard_cannot_be_read(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(live.core_config, "load_config", lambda: {"live": {"stage": "gone"}, "book": {"stages": []}})
-    over = tmp_path / "overlay.json"
-    over.write_text('{"dry_run": false}')
-    with pytest.raises(SystemExit) as e:
-        bot.guard([bot.USER_DATA / "config.base.json", bot.USER_DATA / "exchanges" / "kraken.json", over])
-    err = capsys.readouterr().err
-    assert e.value.code == 2 and "dry_run is not true" in err and "the guard could not read" in err
 
 
 def test_a_locked_door_reads_neither_the_client_nor_the_database():

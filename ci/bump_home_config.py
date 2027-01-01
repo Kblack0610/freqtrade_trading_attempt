@@ -5,7 +5,7 @@ CI runs this after `publish` on each master push. It rewrites the `trader`
 entry under `images:` in apps/freqtrade/kustomization.yaml (its newName and
 digest) through the Forgejo API (no clone), pushes it as branch
 trader-sha-<7>, opens the PR, and closes any older open trader-sha-* PR it
-supersedes, then squash-merges it once Forgejo lets it. That merge is the deploy: Flux rolls the bots onto the new digest.
+supersedes, then squash-merges it once Forgejo lets it. That merge is the deploy: Flux rolls the site, the watcher and the jobs onto the new digest.
 home-config's master branch protection requires its PR checks, and Forgejo
 answers the merge call 405 until they pass, so a 405 is read as "not yet" and
 the merge is tried again until MERGE_TIMEOUT_S; Forgejo stays the one judge of
@@ -161,7 +161,7 @@ def main():
             "body": (
                 f"Pins `{image}` to `{digest}` ({tag}), built from "
                 f"kblack0610/freqtrade_trading_attempt@{tag.removeprefix('sha-')}. "
-                "Opened by that repo's image workflow; it merges this PR itself, which restarts the bots on the new image."
+                "Opened by that repo's image workflow; it merges this PR itself, which restarts the site and the watcher on the new image."
             ),
         })
     print(f"PR #{mine['number']}: {mine.get('html_url', '')}")

@@ -18,7 +18,6 @@ Repo rules live in [docs/standards.md](docs/standards.md); the layout and comman
 
 - Never run Python or an analysis query inside a pod with `kubectl exec`: it shares the container memory limit (trader-web 512Mi OOM-killed by tr-213; league-52 by ar-4293). Read pod memory from Prometheus `container_memory_rss`; read data by port-forwarding `svc/trader-postgres` in namespace `freqtrade` (the host the Secret URL names since 2026-12-18, not `databases/svc/postgres`) with the `web-database-url` key of Secret `freqtrade/trader-db` (read-only role), started with run_in_background and stopped by its PID, never `pkill -f`.
 - `OOMKilled` is not always the pod's own limit: check `kubectl get events -A | grep SystemOOM` first (the lab PVC pins analysis and walk-forward to one node).
-- Pod N runs roster row N counting only non-comment, non-blank lines of `apps/freqtrade/roster.tsv`: use `grep -vc '^#\|^$'` before deleting a PVC (tr-144 wiped 5 unrelated pods by file line).
 - Delete a Job by `job/<name>`, never by selector (a selector delete removed every completed Job in the namespace).
 
 ## Reading runs and dispatching
@@ -31,4 +30,4 @@ Repo rules live in [docs/standards.md](docs/standards.md); the layout and comman
 
 ## Money
 
-- Money moves only past [the real-money bar](docs/pipeline.md#the-real-money-bar) and a human lifting `GUARD_LIFTED` by PR (`docs/live.md`); `lab/crypto/bot.py` refuses a non-dry-run or keyed config. A hub or routing line names, per leg, API or person-only (Fidelity has no money-moving API).
+- Money moves only past [the real-money bar](docs/pipeline.md#the-real-money-bar) and a human lifting `GUARD_LIFTED` by PR (`docs/live.md`); `lab/money/guard.py` refuses every live order until then. A hub or routing line names, per leg, API or person-only (Fidelity has no money-moving API).

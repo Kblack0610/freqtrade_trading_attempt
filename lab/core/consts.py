@@ -12,12 +12,9 @@ REPO_ENV = Path(os.environ.get("REPO", "/repo"))  # the checkout a job runs from
 REPO_ROOT = Path(__file__).resolve().parents[2]  # this checkout, wherever it sits
 RESULTS = Path(os.environ.get("LAB_RESULTS", "/lab"))  # the lab PVC
 USER_DATA = Path(os.environ.get("FT_USER_DATA", "/repo/user_data"))
-ROSTER = Path(os.environ.get("LEAGUE_ROSTER", "/etc/freqtrade-league/roster.tsv"))
-API_PORT = 8080  # a freqtrade bot's REST API
 SHARD = int(os.environ.get("JOB_COMPLETION_INDEX", "0"))  # this pod's index in an indexed Job
 TRAIN_DAYS = int(os.environ.get("WF_TRAIN_DAYS", "180"))  # the walk-forward's train window, which calibration reads too
 
-BASE = "base"  # the roster's word for no overlay
 QUOTE = "USDT"
 SOURCE = "paper"  # the fills view's source: one paper ledger
 KUCOIN = "kucoin"  # the venue carry measures

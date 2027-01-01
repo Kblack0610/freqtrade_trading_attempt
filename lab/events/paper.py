@@ -36,7 +36,7 @@ reported under "unrunnable". A pass:
    have settled; `drifted` when that interval excludes zero.
 
 An account whose `watch` row is stopped (lab/money/watcher.py --drill) takes no entries; its fills still settle and mark.
-Paper only: nothing here can reach a venue's order API, and nothing places a bet at a sportsbook (lab/crypto/live.py
+Paper only: nothing here can reach a venue's order API, and nothing places a bet at a sportsbook (lab/money/guard.py
 holds the guard). Families that need a fit or a key are not in the league yet: calibration (a bars fit), gap (odds_api is not deployed) and llm (no LiteLLM key; forward scoring is its only
 scoring, so it joins once the key is in SOPS). weather trades on the NWS forecasts and observed on the station
 observations lab/inputs/nws.py read, each within its input's fresh_min.

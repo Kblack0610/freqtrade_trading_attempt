@@ -1,6 +1,6 @@
 # Platforms: what can be automated, and how
 
-One record per broker, exchange, wallet and market we use or might use. Each record says what an agent can automate and how: first the official API, then the agent machine (the mac-mini), and last what stays with the person. Nothing here trades money. `lab/crypto/bot.py` refuses any config that is not dry-run, and `lab/money/guard.py` keeps `GUARD_LIFTED = False`. Until real money is in, every platform is paper or read-only. Plan: `plan-mode-a-thorough-hashed-pike` (tr-72). Real-money gates, stages and caps belong to the calm-lagoon plan (tr-9, tr-21).
+One record per broker, exchange, wallet and market we use or might use. Each record says what an agent can automate and how: first the official API, then the agent machine (the mac-mini), and last what stays with the person. Nothing here trades money. `lab/money/guard.py` keeps `GUARD_LIFTED = False`. Until real money is in, every platform is paper or read-only. Plan: `plan-mode-a-thorough-hashed-pike` (tr-72). Real-money gates, stages and caps belong to the calm-lagoon plan (tr-9, tr-21).
 
 Checked 2026-11-06. Confidence follows [markets.md](markets.md): **doc** means read on the platform's own page, **secondary** means a vendor, review or community page, and **snippet** means a search summary only. Anything with no source says **Not verified**. Re-check a snippet or Not-verified claim before code or money relies on it.
 
@@ -24,7 +24,7 @@ Tier is the highest rung we can use: **API** (an official API covers the job), *
 | Fidelity | held | broker, no API | aggregator (SnapTrade, read connection) | person | SnapTrade sandbox for the read path | live 2026-11-12: four accounts read hourly through SnapTrade |
 | Robinhood | candidate | broker | API (crypto only) | API (crypto), person (rest) | none | code landed, needs a read-only key |
 | Kalshi | candidate (tr-50) | prediction market | API | API | demo exchange | demo drill live 2026-11-12 (home-config #832); live key held, not deployed; live tr-48 |
-| Polymarket US | held | prediction market | API | API | backtest engine only | read live 2026-11-12 (`PolymarketUSRead`); orders behind lab/crypto/live.py |
+| Polymarket US | held | prediction market | API | API | backtest engine only | read live 2026-11-12 (`PolymarketUSRead`); orders behind lab/stages/live.py |
 | Polymarket global | data only | prediction market | API | never (US is close-only) | n/a | none |
 | PredictIt | data only | prediction market | API (one feed) | person | none | none |
 | Manifold | data, order drill live | play money | API | API, bots allowed | the venue is play money | key deployed 2026-11-12, daily drill (home-config #904) |
@@ -60,9 +60,9 @@ Pod keys live in SOPS in home-config, as in [live.md](live.md). The person creat
 - Legal attestations.
 - Every press on the Trezor.
 
-**Paper before money.** A platform reaches money only through `lab/crypto/live.py` and the calm-lagoon stages. Before that it is a dry-run bot, a demo or sandbox account, play money, or our own backtest (`lab/events/backtest.py`).
+**Paper before money.** A platform reaches money only through `lab/stages/live.py` and the calm-lagoon stages. Before that it is a paper book, a demo or sandbox account, play money, or our own backtest (`lab/events/backtest.py`).
 
-**Kill switches.** Ours is `lab/money/watcher.py`: the daily-loss watch, which POSTs `/stopentry` to a Freqtrade bot. Live stages add the hard stop. Each platform's own switch, for the watcher to call once it trades there:
+**Kill switches.** Ours is `lab/money/watcher.py`: the daily-loss watch and the bankroll stop, which a lane's pass obeys. Live stages add the hard stop. Each platform's own switch, for the watcher to call once it trades there:
 
 | Platform | Native switch | Confidence |
 |---|---|---|
@@ -99,7 +99,7 @@ Freqtrade's official spot list includes Kraken, OKX, Kucoin and others. Binance.
 - Agent machine: Not needed for trading. ToS on bots and site automation: Not verified.
 - The person: supplied the full-permission key now deployed for reads (home-config #937, ask aPbc4G); funds the account. Trading remains behind the Stage 1 gate in [live.md](live.md).
 - Sign-in and 2FA: 2FA can also be set on an API key itself (snippet). Sign-in methods: Not verified.
-- Risk controls: IP allowlist (doc), `CancelAllOrdersAfter`, key expiry and subaccounts (snippet). Ours: the `lab/crypto/live.py` checks, including stoploss on exchange.
+- Risk controls: IP allowlist (doc), `CancelAllOrdersAfter`, key expiry and subaccounts (snippet). Ours: the `lab/stages/live.py` door.
 - Cost: no API fee found. Perps charge 0.25% of notional to open and to close (doc, product unclear). Spot fee tiers: Not verified here; calm-lagoon quotes a 0.8 to 1.6% round trip.
 - Paper: the dry-run league already runs Kraken bots.
 - Read path: `KrakenRead` in `lab/money/broker.py`. `python -m lab.money.broker read` writes one `broker_balances` row named `kraken`: cash is the ZUSD balance, equity is `TradeBalance` `eb` (Kraken's own USD value of the whole account), positions the other assets held. Every private call is a POST, so the client sends only to `/0/private/Balance` and `/0/private/TradeBalance` and refuses any other path before sending; `lab/tests/test_money.py` pins those two. The body is JSON, and the nonce is in nanoseconds because the `kraken-read` key had already seen nanosecond nonces and Kraken refuses any lower one (measured 2026-11-12). Keys: `KRAKEN_API_KEY`, `KRAKEN_API_SECRET` in the `trader-brokers` Secret hold the person's full-permission key, deployed via home-config #937 (ask aPbc4G). Read-only describes the client's allowed calls; the key itself can do more.
@@ -117,7 +117,7 @@ Freqtrade's official spot list includes Kraken, OKX, Kucoin and others. Binance.
 - Agent machine: no. The terms bar any "robot, spider, other automatic device" used on the website without written permission (snippet). The same terms acknowledge third-party apps and bots with account access, so API trading is the sanctioned route.
 - The person: KYC, keys, funding.
 - Sign-in and 2FA: Not verified.
-- Risk controls: IP binding recommended (doc). Cancel-all-after and subaccounts: Not verified. Ours: the `lab/crypto/live.py` checks.
+- Risk controls: IP binding recommended (doc). Cancel-all-after and subaccounts: Not verified. Ours: the `lab/stages/live.py` door.
 - Cost: fee schedule Not verified here; calm-lagoon quotes a 0 to 0.04% round trip. State exclusions per calm-lagoon: AK AS CT GA GU MP NY NC ND OH OR TX VI VT WA.
 - Paper: the dry-run league.
 - Verified: 2026-11-06. Sources: https://docs.binance.us/, https://www.binance.us/terms-of-use.
@@ -399,7 +399,7 @@ Data facts, fees as backtested, and adapter notes are in [markets.md](markets.md
 - Sign-in and 2FA: Apple, Google or email sign-in, with the same method each time or the API key can break (doc). 2FA belongs to the Apple or Google account; Polymarket sends verification codes (doc, learn/account/protect). No TOTP of its own found, so nothing for rbw but the key.
 - Risk controls: cancel-all (kill-switch map above), deposit limits and self-exclusion (snippet).
 - Cost: no API fee found. Trading fees are in [markets.md](markets.md).
-- Paper: none from the venue, and `preview` is not a paper fill. Our backtest engine and the paper league are the paper path. An order client waits until the person opens an account, and then it is real money, so it comes in behind `lab/crypto/live.py` (docs/live.md), never as a drill.
+- Paper: none from the venue, and `preview` is not a paper fill. Our backtest engine and the paper league are the paper path. An order client waits until the person opens an account, and then it is real money, so it comes in behind `lab/stages/live.py` (docs/live.md), never as a drill.
 - Verified: 2026-11-06. Sources: https://docs.polymarket.us/api-reference/authentication, https://docs.polymarket.us/api-reference/orders/overview, https://docs.polymarket.us/api-reference/rate-limits, https://docs.polymarket.us/trader-guide/environments, https://docs.polymarket.us/learn/account/protect.
 
 ### Polymarket global

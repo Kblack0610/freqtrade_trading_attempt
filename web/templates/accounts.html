@@ -48,10 +48,10 @@
 {% else %}<p class="muted">No wallet read yet.</p>{% endif %}
 
 <h2 class="sec">Kill switch</h2>
-<p class="muted">The watcher's state for each crypto league bot and event-contract account (<code>lab/money/watcher.py</code>): a bot that hits its daily loss limit, or is drilled, stops entries for the rest of the UTC day. Stopped and breached rows come first.</p>
+<p class="muted">The watcher's state for the systematic book and each event-contract account (<code>lab/money/watcher.py</code>): a day's loss past the limit is flagged until the next UTC day, and a drilled account stops entries until the drill ends. Stopped and breached rows come first.</p>
 {% if watch %}
 <div class="scroll"><table>
-  <thead><tr><th>Bot</th><th>Paper</th><th>State</th><th class="n">Equity</th><th class="n">Day open</th><th>Day limit hit</th><th>Stopped</th><th>Last read</th><th>Error</th></tr></thead>
+  <thead><tr><th>Account</th><th>Paper</th><th>State</th><th class="n">Equity</th><th class="n">Day open</th><th>Day limit hit</th><th>Stopped</th><th>Last read</th><th>Error</th></tr></thead>
   <tbody>
   {% for w in watch %}
   <tr><td>{{ w.bot }}</td><td>{% if w.dry_run is false %}<span class="down">no</span>{% elif w.dry_run %}yes{% else %}-{% endif %}</td><td>{% if w.state %}<span class="pill {{ {"running": "ok", "paused": "warn", "stopped": "bad"}.get(w.state, "") }}">{{ w.state | capitalize }}</span>{% else %}-{% endif %}</td>

@@ -49,7 +49,7 @@ from lab.exit_hold import ExitHold
 
 # jscpd:ignore-start  # each family file is a copy of this template; the template is the source
 class {name}(ExitHold, IStrategy):
-''' + CLASS_FIELDS + '''    # The inertia buffer resizes an open position; lab/crypto/live.py still refuses position adjustment for money.
+''' + CLASS_FIELDS + '''    # The inertia buffer resizes an open position.
     position_adjustment_enable = True
     weights = {weights}
     fdm = {fdm}
@@ -152,7 +152,7 @@ def multipliers(cfg: dict) -> tuple[float, float]:
 
 
 def system_config(cfg: dict) -> str:
-    """The config.json the system's bots, analysis and walk forward layer over the base and venue files."""
+    """The config.json a Freqtrade run of the system layers over the base and venue files."""
     return json.dumps(cfg["config"], indent=4, sort_keys=True) + "\n"
 
 
