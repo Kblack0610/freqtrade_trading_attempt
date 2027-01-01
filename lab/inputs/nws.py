@@ -245,7 +245,8 @@ def run_obs(conn, api: Api, reg: dict, now: dt.datetime) -> tuple[int, list[str]
 
 
 def backfill(conn, api: Api, reg: dict, keys: list[str], since: dt.date, until: dt.date) -> int:
-    """The ASOS archive of [since, until) as nws_obs readings, a month at a time, and the CLI of the same years."""
+    """The ASOS archive of [since, until) as nws_obs readings, a month at a time. A station's month is one transaction:
+    a commit a row took 0.3 s each and slowed the live 5-minute read (tr-722)."""
     lag = dt.timedelta(minutes=reg[OBS]["lag_min"])
     wrote = 0
     for key in keys:
@@ -253,10 +254,12 @@ def backfill(conn, api: Api, reg: dict, keys: list[str], since: dt.date, until: 
         start = since - dt.timedelta(days=1)  # the first local day began the UTC day before for a station west of UTC
         while start < until:
             end = min(until, (start.replace(day=1) + dt.timedelta(days=32)).replace(day=1))
-            for as_of, value in running(asos(api, key, st, start, end), st, lag):
-                if since <= dt.date.fromisoformat(value["day"]) < until:
-                    inputs.write(conn, OBS, key, as_of, value)
-                    wrote += 1
+            obs = asos(api, key, st, start, end)  # read before the transaction, so no request or retry holds it open
+            with conn.transaction():
+                for as_of, value in running(obs, st, lag):
+                    if since <= dt.date.fromisoformat(value["day"]) < until:
+                        inputs.write(conn, OBS, key, as_of, value)
+                        wrote += 1
             start = end
     return wrote
 

@@ -165,6 +165,21 @@ def test_the_asos_archive_becomes_one_running_reading_an_observation_and_only_ra
         ("2026-11-15T19:01:00+00:00", "2026-11-15", 56, 44, True)]
 
 
+def test_a_backfill_commits_once_a_station_and_month_and_keeps_only_the_days_asked_for(conn):
+    """A commit a row took 0.3 s each in production and ran a 23-station backfill past its deadline (tr-722)."""
+    def archive(*days):
+        return Text("station,valid,tmpf,p01i\n" + "".join(f"NYC,{d} {h}:51,5{h[1]}.0,0.00\n" for d in days for h in ("12", "13")))
+
+    reg = inputs.load()
+    api = nws_api(archive("2026-10-31"), archive("2026-11-01", "2026-11-30"), archive("2026-12-01"))
+    assert nws.backfill(conn, api, reg, ["KNYC"], dt.date(2026, 11, 1), dt.date(2026, 12, 2)) == 6
+    rows = conn.execute("SELECT value->>'day', value->>'high', xmin::text FROM input_readings WHERE input = %s ORDER BY as_of",
+                        (nws.OBS,)).fetchall()
+    assert [r[:2] for r in rows] == [("2026-11-01", "52"), ("2026-11-01", "53"), ("2026-11-30", "52"), ("2026-11-30", "53"),
+                                     ("2026-12-01", "52"), ("2026-12-01", "53")]
+    assert len({x for _, _, x in rows[:4]}) == 1 and len({x for _, _, x in rows}) == 2  # November, then December
+
+
 def test_a_finished_days_climate_report_is_stored_once_and_gives_the_forecast_its_error(conn):
     reg = inputs.load()
     reg = {**reg, "nws_high": {**reg["nws_high"], "stations": {"KNYC": KNYC}}}
