@@ -271,9 +271,13 @@ def trade(conn, account: str, strategy, book: list[tuple[Row, Market]], capital:
 def closing_line(conn, venue: str, book: list[tuple[Row, Market]], now: dt.datetime) -> None:
     """Each open fill's closing line so far: the yes mid of its market's row in this pass's book. The book holds only
     markets not yet closed, so the last pass before the close leaves the closing line, as of the venue's last sweep
-    before it (backtest.clv's closing price, on the paper book)."""
+    before it (backtest.clv's closing price, on the paper book). Only held markets are written: an update per market
+    of the book probed every account's orders for each, and read them from disk (ar-13185)."""
+    held = {m for (m,) in conn.execute(
+        "SELECT DISTINCT p.market_id FROM paper_orders p JOIN paper_accounts a USING (account) "
+        "WHERE a.venue = %s AND p.settled_at IS NULL AND p.contracts > 0", (venue,))}
     mids = [((r.bid + r.ask) / 2, now, venue, r.market_id) for r, _ in book
-            if math.isfinite(r.bid) and math.isfinite(r.ask)]
+            if r.market_id in held and math.isfinite(r.bid) and math.isfinite(r.ask)]
     conn.cursor().executemany(
         "UPDATE paper_orders p SET close_mid = %s, close_at = %s FROM paper_accounts a WHERE a.account = p.account "
         "AND a.venue = %s AND p.market_id = %s AND p.settled_at IS NULL AND p.contracts > 0", mids)

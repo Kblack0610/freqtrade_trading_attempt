@@ -1,7 +1,9 @@
 import copy
 import datetime as dt
+from types import SimpleNamespace
 
 import pandas as pd
+import psycopg
 import pytest
 from psycopg.types.json import Jsonb
 
@@ -496,3 +498,26 @@ def test_without_unsized_depth_a_sizeless_quote_cannot_fill(conn):
     assert row.depth_yes != row.depth_yes
     row, _ = paper.books(conn, "predictit", NOW, 168, unsized=1000)[0]
     assert (row.depth_yes, row.depth_no) == (1000, 1000)
+
+
+def test_the_closing_line_writes_only_markets_with_an_open_fill(conn, monkeypatch):
+    conn.execute("INSERT INTO paper_accounts (account, family, venue, variant, params, capital, started_at) "
+                 "VALUES ('a', 'longshot', 'kalshi', 'v', '{}', 1000, %s)", (NOW,))
+    for market, contracts, settled in (("held", 10, None), ("unfilled", 0, None), ("settled", 10, NOW)):
+        conn.execute("INSERT INTO paper_orders (account, market_id, side, stake, sent_at, quoted_at, contracts, price, "
+                     "fee, settled_at) VALUES ('a', %s, 'yes', 5, %s, %s, %s, 0.5, 0, %s)",
+                     (market, NOW, NOW, contracts, settled))
+    sent = []
+
+    class Spy(psycopg.Cursor):
+        def executemany(self, query, params_seq, **kw):
+            params = list(params_seq)
+            sent.extend(params)
+            return super().executemany(query, params, **kw)
+
+    monkeypatch.setattr(conn, "cursor_factory", Spy)
+    book = [(SimpleNamespace(market_id=m, bid=0.4, ask=0.6), None) for m in ("held", "unfilled", "settled", "unheld")]
+    paper.closing_line(conn, "kalshi", book, NOW)
+    assert [p[-1] for p in sent] == ["held"]
+    assert dict(conn.execute("SELECT market_id, close_mid FROM paper_orders")) == {
+        "held": 0.5, "unfilled": None, "settled": None}
