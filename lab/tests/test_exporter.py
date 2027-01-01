@@ -230,9 +230,10 @@ def test_decision_metrics(conn):
     for mid, at in (("OLD", now - dt.timedelta(hours=2)), ("A", now), ("B", now)):
         conn.execute("INSERT INTO paper_orders (account, market_id, side, stake, sent_at, quoted_at, contracts, price, "
                      "fee) VALUES ('paper-a', %s, 'no', 10, %s, %s, 10, 0.95, 0.04)", (mid, at, at))
-    conn.execute("INSERT INTO decisions (league, account, venue, instrument, decided_at, action, rule, fill_source, "
-                 "fill_id) VALUES ('event_contracts', 'paper-a', 'kalshi', 'A', %s, 'enter', 'r', 'paper', 2), "
-                 "('event_contracts', 'paper-a', 'kalshi', 'C', %s, 'near_miss', 'r', NULL, NULL)", (now, now))
+    conn.execute("INSERT INTO decisions (league, account, venue, instrument, decided_at, action, rule, sizing, "
+                 "fill_source, fill_id) VALUES "
+                 "('event_contracts', 'paper-a', 'kalshi', 'A', %s, 'enter', 'r', '{\"contracts\": 10}', 'paper', 2), "
+                 "('event_contracts', 'paper-a', 'kalshi', 'C', %s, 'near_miss', 'r', NULL, NULL, NULL)", (now, now))
     conn.execute("INSERT INTO decision_funnel (league, account, venue, pass_at, reason, n) VALUES "
                  "('event_contracts', 'paper-a', 'kalshi', %s, 'spread', 9), "
                  "('event_contracts', 'paper-a', 'kalshi', %s, 'spread', 4), "
@@ -327,6 +328,54 @@ def test_decision_queries_choose_the_indexes_once_the_table_is_vacuumed(conn):
         assert "Index Only Scan using decisions_action on decisions" in plan, plan
     options = conn.execute("SELECT reloptions FROM pg_class WHERE oid = 'decisions'::regclass").fetchone()[0]
     assert "autovacuum_vacuum_insert_scale_factor=0.02" in (options or []), options
+
+
+def test_untraced_reads_only_the_decisions_whose_order_filled(conn):
+    """tr-733: an order that fills nothing gets a decision too, and UNTRACED read all of them on every scrape to check
+    the few that filled. The count is the one the unnarrowed anti-join gives, from the small index alone."""
+    from lab.core.decisions import decide
+    from lab.stages import paper
+    from web.exporter import UNTRACED
+
+    every_decision = """
+    SELECT 'event_contracts', count(*) FROM paper_orders o JOIN paper_accounts a USING (account)
+    WHERE o.contracts > 0 AND a.venue <> 'alpaca'
+      AND o.sent_at >= (SELECT min(decided_at) FROM decisions WHERE league = 'event_contracts' AND action = 'enter')
+      AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.fill_source = 'paper' AND d.fill_id = o.id)"""
+    now = dt.datetime.now(dt.timezone.utc)
+    conn.execute("INSERT INTO paper_accounts (account, family, venue, variant, params, capital, started_at) VALUES "
+                 "('a', 'longshot', 'kalshi', 'v', '{}', 1000, now()), ('stock', 'trend', 'alpaca', 'v', '{}', 1000, now())")
+
+    def order(account: str, market: str, n: int, at: dt.datetime, traced: bool) -> None:
+        stored = paper.enter(conn, account, market, "no", 10, None, at, at, 0.4, 0.5, n, 0.5 if n else None, 0.0)
+        if traced:
+            decide(conn, "event_contracts", account, "kalshi", market, at, "enter", "r", [], [],
+                   {"contracts": n, "price": 0.5 if n else None}, ("paper", stored))
+
+    assert conn.execute(UNTRACED).fetchall() == conn.execute(every_decision).fetchall() == [("event_contracts", 0)]
+    order("a", "before the first trace", 10, now - dt.timedelta(hours=2), False)
+    order("a", "traced fill", 10, now - dt.timedelta(hours=1), True)
+    order("a", "traced, nothing filled", 0, now, True)
+    order("a", "untraced, nothing filled", 0, now, False)
+    order("stock", "SPY", 1, now, False)
+    assert conn.execute(UNTRACED).fetchall() == conn.execute(every_decision).fetchall() == [("event_contracts", 0)]
+    for market in ("untraced 1", "untraced 2"):
+        order("a", market, 10, now, False)
+    assert conn.execute(UNTRACED).fetchall() == conn.execute(every_decision).fetchall() == [("event_contracts", 2)]
+
+    # production's shape: one order in twelve fills, each with its decision
+    conn.execute("WITH o AS (INSERT INTO paper_orders (account, market_id, side, stake, sent_at, quoted_at, contracts, "
+                 "price, fee) SELECT 'a', 'm' || n, 'no', 10, now(), now(), CASE WHEN n % 12 = 0 THEN 10 ELSE 0 END, 0.5, 0 "
+                 "FROM generate_series(1, 24000) n RETURNING id, market_id, contracts) "
+                 "INSERT INTO decisions (league, account, venue, instrument, decided_at, action, rule, sizing, fill_source, "
+                 "fill_id) SELECT 'event_contracts', 'a', 'kalshi', market_id, now(), 'enter', 'r', "
+                 "jsonb_build_object('contracts', contracts), 'paper', id FROM o")
+    for table in ("decisions", "paper_orders", "paper_accounts"):
+        conn.execute(f"VACUUM ANALYZE {table}")
+    assert conn.execute(UNTRACED).fetchall() == conn.execute(every_decision).fetchall() == [("event_contracts", 2)]
+    plan = "\n".join(r[0] for r in conn.execute("EXPLAIN " + UNTRACED).fetchall())
+    assert "Index Only Scan using decisions_filled on decisions" in plan, plan
+    assert "decisions_fill " not in plan and "Seq Scan on decisions" not in plan, plan
 
 
 def test_account_reads_of_the_paper_ledger_do_not_scan_it(conn):

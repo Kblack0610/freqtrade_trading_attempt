@@ -77,11 +77,14 @@ CROSS JOIN LATERAL (SELECT max(pass_at) AS pass_at FROM decision_funnel
                     WHERE league = k.league AND account = k.account) l
 JOIN decision_funnel f ON f.league = k.league AND f.account = k.account AND f.pass_at = l.pass_at
 """
+# The decision side repeats the predicate of decisions_filled (migration 095) word for word: without it the anti-join
+# reads every unfilled order's decision as well (tr-733).
 UNTRACED = """
 SELECT 'event_contracts' AS league, count(*) AS n FROM paper_orders o JOIN paper_accounts a USING (account)
 WHERE o.contracts > 0 AND a.venue <> 'alpaca'  -- the retired stock league's orders (migration 063), kept as history
   AND o.sent_at >= (SELECT min(decided_at) FROM decisions WHERE league = 'event_contracts' AND action = 'enter')
-  AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.fill_source = 'paper' AND d.fill_id = o.id)
+  AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.fill_source = 'paper'
+                  AND (d.sizing->>'contracts')::double precision > 0 AND d.fill_id = o.id)
 """
 # The systematic book (lab/system): each book's newest day, the paper's newest day beside the replay of the same day
 # (lab/system/run.py, none before its first replay), the paper's capital as the watcher reads it, and each instrument's newest close, read per instrument from the (instrument, day) key.
