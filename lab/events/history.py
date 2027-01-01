@@ -26,7 +26,8 @@ part it has, and the next run resumes the date at the market after it. Once the 
 <bucket>/<prefix>/<job>/venue=<v>/date=<YYYY-MM-DD>.parquet, which an object store publishes only when it is closed
 and a rerun overwrites, the parts are deleted, and the date is marked done with its market count. A date whose count
 has changed since its first chunk (a later walk or the recorder added markets) starts over, done or not. Exits 1 if
-any venue failed; the others still run.
+any venue failed; the others still run. A run holds its connection for most of an hour, so it outlives a Postgres
+restart (lab/core/db.py, Reconnecting).
 """
 
 import argparse
@@ -40,7 +41,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from pyarrow import fs as pafs
 
-from lab.core.db import connect
+from lab.core.db import Reconnecting, atomically
 from lab.stages.recorder import ADAPTERS, load_config, META
 from lab.market import Span
 from lab.core.util import s3_from_env
@@ -75,7 +76,8 @@ def walk_settled(v, vcfg: dict, conn, deadline: float, restart: bool = False, fl
     n, nxt = 0, cursor
     for page, nxt in v.settled(cursor):
         page = [s for s in page if (s.resolution.volume or 0) >= floor]
-        with conn.transaction():
+
+        def record():
             cur = conn.cursor()
             cur.executemany(
                 f"""INSERT INTO markets (venue, market_id, {', '.join(META)}, first_seen, updated_at)
@@ -88,8 +90,10 @@ def walk_settled(v, vcfg: dict, conn, deadline: float, restart: bool = False, fl
                 "VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (venue, market_id) DO UPDATE "
                 "SET volume = coalesce(resolutions.volume, EXCLUDED.volume)",
                 [(v.name, r.market_id, r.result, r.value, r.settled_at, r.volume) for r in (s.resolution for s in page)])
-            n += len(page)
-            mark(cur, v.name, "settled", "", cursor=nxt, rows=total + n, done=nxt is None)
+            mark(cur, v.name, "settled", "", cursor=nxt, rows=total + n + len(page), done=nxt is None)
+
+        atomically(conn, record)
+        n += len(page)
         if nxt is not None and time.monotonic() > deadline:
             return {"done": False, "rows": total + n, "this_run": n}
     if nxt is not None:  # a walk can end on an empty page before the venue says so
@@ -216,7 +220,7 @@ def main(argv: list[str] | None = None, fs=None, adapters: dict | None = None) -
         fs = fs or s3_from_env()
     failed = []
     names = a.venues or h[f"{a.job}_venues"]
-    with connect(autocommit=True) as conn:
+    with Reconnecting() as conn:
         for i, name in enumerate(names):
             hcfg = h.get(name, {})
             now = time.monotonic()  # an equal share of what is left, so a venue that finishes early hands its time on

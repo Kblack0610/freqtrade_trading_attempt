@@ -8,10 +8,11 @@ taken, so concurrent callers queue in order at the venue's rate however many the
 so pods with skewed clocks agree. A hold (a 429 seen by anyone) pushes `next_at` out so every caller pauses.
 
 The budget keeps its own autocommit connection: a turn taken inside a caller's open transaction would hold the
-row lock until that transaction ends and stall every other process.
+row lock until that transaction ends and stall every other process. It is a Reconnecting, so a Postgres restart
+pauses the callers instead of failing them; a take whose reply was lost runs twice and skips one slot.
 """
 
-from lab.core.db import connect
+from lab.core.db import Reconnecting
 
 TAKE = """
 INSERT INTO venue_budgets AS b (venue, next_at) VALUES (%(venue)s, now() + make_interval(secs => %(step)s))
@@ -34,7 +35,7 @@ class Budget:
     @property
     def conn(self):
         if self._conn is None:
-            self._conn = connect(autocommit=True)
+            self._conn = Reconnecting()
         return self._conn
 
     def take(self) -> float:

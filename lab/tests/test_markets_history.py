@@ -5,6 +5,7 @@ import pytest
 from lab.tests.markets_fakes import Session
 from pyarrow import fs as pafs
 
+from lab.core.budget import Budget
 from lab.events import history
 from lab.events.kalshi import Kalshi
 from lab.events.manifold import Manifold
@@ -270,6 +271,54 @@ def test_main_refuses_a_venue_without_that_history_and_still_runs_the_rest(conn,
     rc = history.main(["trades"], fs=pafs.LocalFileSystem(), adapters={"none": NoTrades, "ok": Ok})
     assert rc == 1 and "none serves no trades history" in capsys.readouterr().err
     assert ran == [{"page_gap_s": 0.01, "title": "Ok"}]  # the history section's gap replaces the recorder's
+
+
+def restart(conn):
+    """What a Postgres restart does to its clients: every backend but the fixture's own ends."""
+    conn.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() "
+                 "AND pid <> pg_backend_pid()")
+
+
+def run_main(monkeypatch, tmp_path, job, adapter):
+    cfg = {"recorder": {"bucket": str(tmp_path / "bucket")}, "history": {"prefix": "history", f"{job}_venues": ["fake"]},
+           "venues": {"fake": VCFG}}
+    monkeypatch.setattr(history, "load_config", lambda: cfg)
+    return history.main([job], fs=pafs.LocalFileSystem(), adapters={"fake": lambda cfg: adapter})
+
+
+def test_a_postgres_restart_during_a_fetch_does_not_fail_the_run(conn, tmp_path, monkeypatch):
+    """2027-01-01: Postgres restarted 46 min into history-trades, and the request budget's next turn failed the Job."""
+    walk(conn, FakeHistory([[settled("A", D1), settled("B", D1)]]))
+
+    class Restarted(FakeHistory):
+        budget = Budget("fake", 1000)
+
+        def trades(self, span):
+            self.budget.take()
+            restart(conn)
+            self.budget.take()
+            yield from super().trades(span)
+
+    v = Restarted()
+    assert run_main(monkeypatch, tmp_path, "trades", v) == 0
+    assert v.asked == ["A", "B"], "no market was fetched twice"
+    assert conn.execute("SELECT unit, rows, done FROM market_backfill WHERE job = 'trades'").fetchall() == [
+        (D1.isoformat(), 2, True)]
+
+
+def test_a_postgres_restart_inside_a_settled_page_writes_the_page_once(conn, tmp_path, monkeypatch):
+    mark, cuts = history.mark, []
+
+    def cut_once(cur, *args, **cols):
+        if not cuts:
+            cuts.append(1)
+            restart(conn)
+        mark(cur, *args, **cols)
+    monkeypatch.setattr(history, "mark", cut_once)
+    assert run_main(monkeypatch, tmp_path, "settled", FakeHistory([[settled("A", D2), settled("B", D2)], [settled("C", D1)]])) == 0
+    assert cuts == [1]
+    assert conn.execute("SELECT rows, done FROM market_backfill WHERE job = 'settled'").fetchone() == (3, True)
+    assert conn.execute("SELECT count(*) FROM resolutions").fetchone() == (3,)
 
 
 # Adapters, against responses recorded 2026-11-06.

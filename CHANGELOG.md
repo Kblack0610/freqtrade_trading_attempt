@@ -30,6 +30,7 @@ Notable changes to the trader strategy repo, newest first. The image is built on
 
 ### Fixed
 
+- Markets: the history jobs (settled, bars, trades) and the per-venue request budget reconnect after a Postgres restart instead of failing the run; on 2027-01-01 a restart 46 min into history-trades failed it (ar-13247).
 - Site: the overview, `/live` and `/leagues` count only bots on the roster, by the rule the exporter already used (`ROSTER_SINCE` in `web/queries.py`). Before, 81 retired bots added 106 open trades and -14,494 USD to the crypto card. A retired bot's own page stays (tr-682).
 - Bias: the recursive check judges a `forecast` column in forecast points against the longest run, worst gap over `RECURSIVE_DAYS`, within 10 x the strategy's buffer (1 point), not as a percent, which flagged every forecast near 0. SystemD warms up 600 days, the shortest that holds it inside the buffer (worst 0.75 points on binance.us, against 3.9 at 300); every SystemD chunk and fold reruns once (tr-671).
 - Markets: the Kalshi demo drill rests its 1c bid on a market with an empty yes side, as most demo markets are, instead of only under a quoted ask above 1c; on a sparse demo book it found none in 2,000 markets and failed (ar-11744).
