@@ -49,11 +49,13 @@ class MissingFunding(Exception):
 @dataclass(frozen=True)
 class Market:
     """What the database holds, by instrument name: each close on its own calendar (a DatetimeIndex of days), when it
-    became final, and a coin's funding summed per day from okx and from kucoin."""
+    became final, a coin's funding summed per day from okx and from kucoin, and the event rules' calls (+1 long, -1
+    short, one entry per call at the day whose close it enters at)."""
     closes: dict[str, pd.Series]
     final: dict[str, pd.Series]
     funding: dict[str, pd.Series] = field(default_factory=dict)
     funding_alt: dict[str, pd.Series] = field(default_factory=dict)
+    calls: dict[str, pd.Series] = field(default_factory=dict)
 
     def before(self, day: dt.date) -> "Market":
         """The market as it stood the day before `day`: nothing at or after it."""
@@ -61,7 +63,7 @@ class Market:
 
         def trim(m):
             return {n: s[s.index < cut] for n, s in m.items()}
-        return Market(trim(self.closes), trim(self.final), trim(self.funding), trim(self.funding_alt))
+        return Market(trim(self.closes), trim(self.final), trim(self.funding), trim(self.funding_alt), trim(self.calls))
 
     def first_day(self) -> dt.date | None:
         days = [s.index[0] for s in self.closes.values() if len(s)]
@@ -152,9 +154,11 @@ def prepare(registry: Registry, rules: RuleSet, market: Market) -> Prepared:
                                          close.index[0])
             rate[:, j], source[:, j] = day_rate.to_numpy(), day_src
             carry = -(day_rate.rolling(CARRY_DAYS, min_periods=CARRY_MIN).mean() * YEAR)
-        table = rules.frame(close, inst.days, carry)
+        # A day with no close takes the last session's forecast, empty if that is empty: an expired call is not carried.
+        table = rules.frame(close, inst.days, carry, market.calls.get(n)).reindex(cal, method="ffill",
+                                                                                 tolerance=STALE_DAYS * DAY)
         for r in rule_names:
-            fc[r][:, j] = _carried(table[r].reindex(cal)).to_numpy()
+            fc[r][:, j] = table[r].to_numpy()
     ret = pd.DataFrame(mark, index=cal, columns=names).pct_change(CORR_RETURN_DAYS, fill_method=None)
     return Prepared(names, rule_names, cal, price, mark, vol, cost_vol, fc, rate, source, ret)
 

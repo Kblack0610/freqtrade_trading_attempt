@@ -126,6 +126,34 @@ def test_pending_orders_come_back_from_the_rows(conn):
     assert set(state.pending) == ordered and ordered   # the first day buys, nothing has filled
 
 
+# The event rules' calls
+
+def call(conn, who, ticker, direction, day, made=None):
+    conn.execute("INSERT INTO calls (created_at, who, author, thesis, ticker, direction, instrument, entry_session, "
+                 "benchmark, signal_source) VALUES (%s, %s, 'rule:t', 't', %s, %s, 'etf', %s, 'SPY', 'event')",
+                 (made or dt.datetime.combine(day, dt.time(15), UTC), who, ticker, direction, day))
+
+
+def test_a_rules_call_on_an_instrument_is_stored_as_a_forecast_and_no_other_call_is(conn):
+    end = dt.date(2027, 1, 12)   # a Tuesday
+    fill_prices(conn, end)
+    call(conn, "rule", "SPY", "short", end)
+    call(conn, "human", "GLD", "long", end)                          # not a rule's
+    call(conn, "rule", "NVDA", "long", end)                          # not an instrument of the book
+    call(conn, "rule", "QQQ", "long", end + dt.timedelta(days=1))    # enters tomorrow
+    call(conn, "rule", "TLT", "long", end, now_after(end) + dt.timedelta(hours=1))   # made after this pass
+    run.paper_pass(conn, now_after(end))
+    assert conn.execute("SELECT instrument, forecast, weight FROM system_forecasts WHERE book = 'paper' "
+                        "AND rule = 'calls20'").fetchall() == [("SPY", -10.0, 0.0)]
+
+
+def test_the_backtest_reads_no_call_past_the_lockbox(conn):
+    call(conn, "rule", "SPY", "long", LOCKBOX - dt.timedelta(days=1))
+    call(conn, "rule", "QQQ", "long", LOCKBOX)
+    market = store.load_market(conn, REG, now_after(LOCKBOX), until=LOCKBOX)
+    assert list(market.calls) == ["SPY"]
+
+
 # The lockbox
 
 def test_the_backtest_stops_before_the_lockbox_date(conn):

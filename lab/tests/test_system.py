@@ -12,6 +12,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from lab.core import config, risk
+from lab.inputs import call_rules
 from lab.system import engine, instruments, rules
 from lab.system.engine import Book, Inputs
 from lab.system.instruments import Instrument, Registry
@@ -86,6 +88,71 @@ def test_carry_is_annual_return_over_annual_vol_times_30():
     assert rules.carry_forecast(close, carry, 365).iloc[-1] == pytest.approx(15.7027, abs=1e-3)
     assert rules.carry_forecast(close, carry * 5, 365).iloc[-1] == 20.0
     assert rules.carry_forecast(close, None, 365).isna().all()
+
+
+# Calls as a forecast.
+
+def sessions(n: int, start="2026-11-16") -> pd.Series:
+    """A close on `n` weekdays from a Monday."""
+    return pd.Series(100.0, index=pd.bdate_range(start, periods=n))
+
+
+def made(*calls) -> pd.Series:
+    return pd.Series([s for _, s in calls], index=pd.DatetimeIndex([d for d, _ in calls]), dtype=float)
+
+
+def test_a_call_is_held_for_its_sessions_and_empty_never_zero_without_one():
+    close = sessions(12)
+    f = rules.calls_forecast(close, made(("2026-11-18", -1)), 5, 10.0)
+    assert list(f.iloc[2:7]) == [-10.0] * 5   # enters Wed 11-18, the third session, held 5
+    assert f.iloc[:2].isna().all() and f.iloc[7:].isna().all()
+    assert rules.calls_forecast(close, None, 5, 10.0).isna().all()
+    # two calls one way and one the other net to the two; one each way cancel, which is no view
+    assert rules.calls_forecast(close, made(("2026-11-18", 1), ("2026-11-18", 1), ("2026-11-18", -1)), 5, 10.0).iloc[2] == 10.0
+    assert rules.calls_forecast(close, made(("2026-11-18", 1), ("2026-11-18", -1)), 5, 10.0).isna().all()
+
+
+def test_a_call_made_while_one_is_held_changes_nothing_and_the_next_after_it_counts():
+    f = rules.calls_forecast(sessions(12), made(("2026-11-16", 1), ("2026-11-18", -1), ("2026-11-23", -1)), 5, 10.0)
+    assert list(f.iloc[:10]) == [10.0] * 5 + [-10.0] * 5 and f.iloc[10:].isna().all()
+
+
+def test_a_call_entering_on_a_holiday_enters_at_the_next_session_and_one_outside_the_closes_never():
+    close = sessions(12).drop(pd.Timestamp("2026-11-26"))   # Thanksgiving
+    f = rules.calls_forecast(close, made(("2026-11-26", 1)), 2, 10.0)
+    assert f.dropna().index.tolist() == [pd.Timestamp("2026-11-27"), pd.Timestamp("2026-11-30")]
+    assert rules.calls_forecast(close, made(("2026-11-13", 1), ("2026-12-02", 1)), 2, 10.0).isna().all()
+
+
+def test_the_calls_forecast_reads_no_later_call():
+    close, rng = sessions(300), np.random.default_rng(0)
+    calls = pd.Series(rng.choice([-1.0, 1.0], 80), index=close.index[np.sort(rng.integers(0, 300, 80))])
+    whole = rules.calls_forecast(close, calls, 20, 10.0)
+    for cut in (50, 137, 220):
+        pd.testing.assert_series_equal(rules.calls_forecast(close.iloc[:cut], calls[calls.index < close.index[cut]], 20, 10.0),
+                                       whole.iloc[:cut])
+
+
+def yearly_cost(hold: int, std_cost: float) -> float:
+    """The yearly cost in Sharpe units of a calls forecast at its fastest: a call at every session, the direction turned
+    each time the last one expires, over ten years of sessions at 252 a year."""
+    close = sessions(2520)
+    flips = pd.Series(np.resize(np.repeat([1.0, -1.0], hold), len(close)), index=close.index)
+    f = rules.calls_forecast(close, flips, hold, 10.0).fillna(0.0)
+    trips = risk.position_turnover(f.diff().abs().iloc[1:], f.abs()) * 252 / risk.YEAR
+    return risk.cost_in_sharpe(std_cost, trips)
+
+
+def test_the_calls_rule_stays_under_the_speed_limit_on_the_dearest_instrument_the_book_admits():
+    rule, book = rules.load_rules().rules["calls20"], engine.load_book()
+    limit = config.load_config()["risk"]["max_cost_sr"]
+    # 252 / 20 = 12.6 round trips a year at 0.01 a trip: 0.126
+    cost = yearly_cost(rule.params["hold"], book.max_std_cost)
+    assert cost == pytest.approx(0.126, abs=0.001) and risk.speed_limit_ok(cost, limit)
+    # the control: a call held one week is over it
+    assert not risk.speed_limit_ok(yearly_cost(5, book.max_std_cost), limit)
+    # the hold is a horizon every event rule's calls are scored at, so its record is the evidence for a weight
+    assert all(rule.params["hold"] == max(r["horizons"]) for r in call_rules.load_config()["rules"])
 
 
 # The whole day, on a two-instrument book.
@@ -196,14 +263,14 @@ def test_the_registry_loads_with_every_underlying_once():
     assert w["GLD"] == pytest.approx(1 / 6) and w["BTC"] == pytest.approx(1 / 60)
 
 
-def test_the_rules_load_with_breakout_and_carry_at_weight_0():
+def test_the_rules_load_with_breakout_carry_and_calls_at_weight_0():
     rs = rules.load_rules()
     assert {n: w for n, w in rs.weights.items() if w > 0} == EWMAC
-    assert {r.function for r in rs.rules.values() if r.weight == 0} == {"breakout", "carry"}
+    assert {r.function for r in rs.rules.values() if r.weight == 0} == {"breakout", "carry", "calls"}
     assert rs.rules["ewmac16_64"].scalar == 3.75 and rs.rules["carry"].scalar == 30.0
     close = flat_vol(400)
     frame = rs.frame(close, 365)
-    assert list(frame.columns) == list(rs.rules) and frame["carry"].isna().all()
+    assert list(frame.columns) == list(rs.rules) and frame["carry"].isna().all() and frame["calls20"].isna().all()
 
 
 def test_the_book_reads_the_one_volatility_target():
@@ -219,6 +286,10 @@ def test_a_config_error_is_refused(tmp_path):
         rules.load_rules(bad)
     bad.write_text('[rule.a]\nfunction = "ewmac"\nfast = 12\nweight = 1.0\n')
     with pytest.raises(ValueError, match="no published scalar"):
+        rules.load_rules(bad)
+    bad.write_text('[rule.a]\nfunction = "ewmac"\nfast = 16\nweight = 1.0\n[rule.c]\nfunction = "calls"\nhold = 20\n'
+                   'weight = 0.0\n')
+    with pytest.raises(ValueError, match="needs both hold and scalar"):
         rules.load_rules(bad)
 
 

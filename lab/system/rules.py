@@ -2,7 +2,8 @@
 correlations the FDM reads. Knows nothing about instruments or venues; pure apart from reading the TOML file.
 
 EWMAC and breakout are lab/forecasts.py's, called and never copied. Carry lives here rather than there because a change
-to lab/forecasts.py changes the hash SystemD's walk-forward folds are keyed on and reruns every one of them.
+to lab/forecasts.py changes the hash SystemD's walk-forward folds are keyed on and reruns every one of them. The calls
+forecast reads the calls the event rules made; which news makes a call is lab/inputs/call_rules.toml's alone.
 """
 
 import math
@@ -30,6 +31,31 @@ def carry_forecast(close: pd.Series, carry: pd.Series | None, days: int, scalar:
     return (carry.reindex(close.index).astype(float) / vol * scalar).clip(-forecasts.CAP, forecasts.CAP)
 
 
+def calls_forecast(close: pd.Series, calls: pd.Series | None, hold: int, scalar: float) -> pd.Series:
+    """Ch7 on a call (lab/inputs/calls.py): the net direction, +1 or -1, of the calls entering at one session's close,
+    times `scalar`, held unchanged for `hold` sessions, capped at +-20. A call gives a direction and no size, so it is
+    read as an expected return in proportion to the instrument's own volatility, which makes the forecast
+    volatility-standardised: the same call reads the same on any instrument, and Ch10's sizing divides by the volatility.
+
+    A call made while another is held changes nothing, so the forecast turns over at most once per `hold` sessions
+    however many calls arrive: the Ch12 speed limit by construction. NaN, never 0, where no call is held.
+
+    `calls` is +1 (long) or -1 (short) per call, indexed by the day whose close it enters at; on a holiday it enters at
+    the next session."""
+    out = np.full(len(close), np.nan)
+    if calls is not None and len(close):
+        calls = calls[calls.index >= close.index[0]]
+        at = close.index.searchsorted(calls.index)
+        made = at < len(close)
+        net = np.bincount(at[made], weights=calls.to_numpy(dtype=float)[made], minlength=len(close))
+        free = 0
+        for i in np.flatnonzero(net):
+            if i >= free:
+                free = i + hold
+                out[i:free] = np.sign(net[i]) * scalar
+    return pd.Series(out, index=close.index).clip(-forecasts.CAP, forecasts.CAP)
+
+
 @dataclass(frozen=True)
 class Rule:
     name: str
@@ -44,16 +70,19 @@ class Rule:
             return forecasts.EWMAC_SCALAR[self.params["fast"]]
         return self.params.get("scalar")
 
-    def forecast(self, close: pd.Series, days: int, carry: pd.Series | None = None) -> pd.Series:
+    def forecast(self, close: pd.Series, days: int, carry: pd.Series | None = None,
+                 calls: pd.Series | None = None) -> pd.Series:
         """This variation's forecast at every bar of `close`; the value at t reads bars 0..t only."""
         if self.function == "ewmac":
             return forecasts.ewmac(close, self.params["fast"])
         if self.function == "breakout":
             return forecasts.breakout_forecast(close, self.params["window"])
+        if self.function == "calls":
+            return calls_forecast(close, calls, self.params["hold"], self.params["scalar"])
         return carry_forecast(close, carry, days, self.params.get("scalar", CARRY_SCALAR))
 
 
-FUNCTIONS = {"ewmac": {"fast"}, "breakout": {"window"}, "carry": {"scalar"}}
+FUNCTIONS = {"ewmac": {"fast"}, "breakout": {"window"}, "carry": {"scalar"}, "calls": {"hold", "scalar"}}
 
 
 @dataclass(frozen=True)
@@ -69,9 +98,10 @@ class RuleSet:
         """The forecast correlation matrix of `names`, in that order."""
         return np.array([[1.0 if a == b else self.corr[frozenset((a, b))] for b in names] for a in names])
 
-    def frame(self, close: pd.Series, days: int, carry: pd.Series | None = None) -> pd.DataFrame:
+    def frame(self, close: pd.Series, days: int, carry: pd.Series | None = None,
+              calls: pd.Series | None = None) -> pd.DataFrame:
         """Every rule's forecast series, one column per rule."""
-        return pd.DataFrame({n: r.forecast(close, days, carry) for n, r in self.rules.items()}, index=close.index)
+        return pd.DataFrame({n: r.forecast(close, days, carry, calls) for n, r in self.rules.items()}, index=close.index)
 
 
 def load_rules(path: Path = RULES) -> RuleSet:
@@ -86,6 +116,8 @@ def load_rules(path: Path = RULES) -> RuleSet:
             raise ValueError(f"{name}: function {fn} with {sorted(params)} and weight {weight} is not a rule")
         if fn == "ewmac" and params.get("fast") not in forecasts.EWMAC_SCALAR:
             raise ValueError(f"{name}: EWMAC has no published scalar for fast span {params.get('fast')}")
+        if fn == "calls" and set(params) != FUNCTIONS[fn]:
+            raise ValueError(f"{name}: calls needs both hold and scalar")
         rules[name] = Rule(name, fn, params, weight)
     if not np.isclose(sum(r.weight for r in rules.values()), 1.0):
         raise ValueError("rule weights must sum to 1")

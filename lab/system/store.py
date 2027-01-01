@@ -54,7 +54,7 @@ def _series(rows, value: int, index: int = 1) -> dict[str, pd.Series]:
 
 def load_market(conn, registry: Registry, now: dt.datetime, until: dt.date | None = None) -> Market:
     """The closes final by `now` (and before `until`), each coin's funding summed per day from okx's rows in
-    instrument_prices and from kucoin's settlements in funding_rates."""
+    instrument_prices and from kucoin's settlements in funding_rates, and the event rules' calls."""
     rows = conn.execute("SELECT instrument, day, close, final_at, funding FROM instrument_prices "
                         "WHERE final_at <= %s AND day < %s ORDER BY instrument, day",
                         (now, until or dt.date.max)).fetchall()
@@ -63,7 +63,21 @@ def load_market(conn, registry: Registry, now: dt.datetime, until: dt.date | Non
     final = _series([(r[0], r[1], r[3]) for r in rows], 2)
     okx = _series([(r[0], r[1], r[4]) for r in rows if r[4] is not None], 2)
     alt = kucoin_funding(conn, {i.symbol: n for n, i in registry.instruments.items()})
-    return Market(closes, final, okx, alt)
+    return Market(closes, final, okx, alt, rule_calls(conn, {i.symbol: n for n, i in registry.instruments.items()}, now,
+                                                      until))
+
+
+def rule_calls(conn, by_symbol: dict[str, str], now: dt.datetime, until: dt.date | None = None) -> dict[str, pd.Series]:
+    """The event rules' calls (lab/inputs/call_rules.py) made by `now` and entering before `until`, by instrument name:
+    +1 long or -1 short at each call's entry day. Every one was made before that day's close (calls.next_entry). Only a
+    call on an instrument's own symbol counts; a human's or an agent's is not a rule's."""
+    out: dict[str, list] = {}
+    for ticker, day, direction in conn.execute(
+            "SELECT ticker, entry_session, direction FROM calls WHERE who = 'rule' AND ticker = ANY(%s) "
+            "AND created_at <= %s AND entry_session < %s ORDER BY entry_session, id",
+            (list(by_symbol), now, until or dt.date.max)):
+        out.setdefault(by_symbol[ticker], []).append((pd.Timestamp(day), 1.0 if direction == "long" else -1.0))
+    return {n: pd.Series([s for _, s in v], index=pd.DatetimeIndex([d for d, _ in v])) for n, v in out.items()}
 
 
 def kucoin_funding(conn, by_symbol: dict[str, str]) -> dict[str, pd.Series]:

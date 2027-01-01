@@ -1,6 +1,7 @@
 """lab/system/sim.py: the one daily step. Fills at the next close, costs, funding and borrow charged, no look-ahead, and a
 run that stops and resumes equal to one that does not."""
 
+import dataclasses
 import datetime as dt
 import math
 
@@ -93,13 +94,57 @@ def test_the_look_ahead_test_fails_on_prices_shifted_a_day_forward(monkeypatch):
     """The control: let every rule forecast read tomorrow's close and the cut-short run no longer agrees."""
     leaky = RuleSet.frame
 
-    def frame(self, close, days, carry=None):
-        return leaky(self, close, days, carry).shift(-1)
+    def frame(self, close, days, carry=None, calls=None):
+        return leaky(self, close, days, carry, calls).shift(-1)
     monkeypatch.setattr(RuleSet, "frame", frame)
     full = market()
     cut = full.last_day() - dt.timedelta(days=30)
     days = span(full, 60, cut)
     assert decisions(run(full.before(cut + dt.timedelta(days=1)), days)) != decisions(run(full, days))
+
+
+# Calls
+
+def with_calls(m: sim.Market, *calls) -> sim.Market:
+    at = pd.DatetimeIndex([d for d, _ in calls])
+    return sim.Market(m.closes, m.final, m.funding, m.funding_alt, {"SPY": pd.Series([s for _, s in calls], index=at)})
+
+
+def test_calls_at_weight_0_are_stored_and_move_no_position():
+    m = market()
+    days = span(m, 60)
+    a, b = run(with_calls(m, (pd.Timestamp("2026-03-20"), -1.0)), days), run(m, days)
+    assert (a.positions, a.fills, a.daily, a.state) == (b.positions, b.fills, b.daily, b.state)
+    stored = [f for f in a.forecasts if f[3] == "calls20"]
+    assert stored and {(f[2], f[4], f[5]) for f in stored} == {("SPY", -10.0, 0.0)}
+    # and a book whose rules.toml never had the rule is the same book
+    without = RuleSet({n: r for n, r in RULES.rules.items() if n != "calls20"}, RULES.corr)
+    c = sim.simulate("t", BOOK, REG, without, sim.prepare(REG, without, m), sim.State(BOOK.capital), days, m.final)
+    assert (a.positions, a.fills, a.daily) == (c.positions, c.fills, c.daily)
+
+
+def test_calls_given_the_weight_do_move_the_book():
+    """The control: the same calls at weight 1 change the positions, so the test above is not of a rule nothing reads."""
+    only = RuleSet({"c": dataclasses.replace(RULES.rules["calls20"], weight=1.0)}, {})
+    m = with_calls(market(), (pd.Timestamp("2026-03-20"), -1.0))
+    days = span(m, 60)
+    res = sim.simulate("t", BOOK, REG, only, sim.prepare(REG, only, m), sim.State(BOOK.capital), days, m.final)
+    assert min(r[11] for r in res.positions if r[2] == "SPY") < 0
+
+
+def test_a_held_call_covers_a_weekend_and_an_expired_one_is_not_carried():
+    m = with_calls(market(), (pd.Timestamp("2026-03-20"), 1.0))   # a Friday: 20 sessions to Thursday 2026-04-16
+    prep = sim.prepare(REG, RULES, m)
+    f = pd.Series(prep.forecasts["calls20"][:, prep.names.index("SPY")], index=prep.calendar).dropna()
+    assert (f.index[0], f.index[-1], len(f)) == (pd.Timestamp("2026-03-20"), pd.Timestamp("2026-04-16"), 28)
+
+
+def test_a_call_entering_after_the_day_is_not_read():
+    m = with_calls(market(), (pd.Timestamp(END), -1.0))
+    day = END - dt.timedelta(days=1)
+    assert not [f for f in run(m, [day]).forecasts if f[3] == "calls20"]
+    assert [f for f in run(m, [END]).forecasts if f[3] == "calls20"]
+    assert m.before(END).calls["SPY"].empty
 
 
 # Fills
