@@ -5,9 +5,10 @@
   python -m lab.events.paper --venue V --report   # the forward test's weekly ROI and CLV (report), for lab-status
 
 A `[paper] forward` family of the venue joins with every variant of its grid, gate or not: paper costs nothing and
-the forward test is the evidence the gate is waiting on, so every family that can run is forward on its venue
-(longshot, weather and observed on kalshi, longshot on polymarket_us and predictit) and the gate decides only
-promotion. A family not in forward follows the readiness gate: every events readiness row (lab/events/families.py
+the forward test is the evidence the gate is waiting on, so a family that can run is forward on its venue (longshot
+and observed on kalshi, longshot on polymarket_us and predictit) until its settled bets show its model is worse than
+the price, as weather's did (docs/markets.md, Why weather lost), and the gate decides only promotion. A family not in
+forward follows the readiness gate: every events readiness row (lab/events/families.py
 gate()) on the venue that is ready, of a family that can run here (FAMILIES), is one account with `[paper] capital`,
 trading the params the gate judged. An account in neither set is retired (retired_at): it takes no entries, its open
 fills still settle and mark, and it comes back if it joins again. A venue taken out of `[paper] venues` gets no pass,

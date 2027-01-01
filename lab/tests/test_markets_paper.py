@@ -137,24 +137,23 @@ def test_only_ready_variants_trade_and_one_that_stops_passing_retires_and_comes_
     assert conn.execute("SELECT retired_at FROM paper_accounts").fetchone()[0] is None
 
 
-def test_every_family_that_can_run_on_kalshi_trades_paper_without_a_gate_row(conn):
-    """Paper is the forward test: the shipped [paper] forward puts longshot, weather and observed on kalshi with no ready row,
-    and a family outside forward still waits on the gate (the negative control)."""
+def test_the_shipped_forward_families_trade_kalshi_paper_without_a_gate_row_and_weather_does_not(conn):
+    """Paper is the forward test: the shipped [paper] forward puts longshot and observed on kalshi with no ready row, and
+    retires the open weather accounts (docs/markets.md, Why weather lost). A family outside forward waits on the gate."""
     shipped = load_config()
     forward = shipped["paper"]["forward"]
-    assert set(forward["kalshi"]) == {"longshot", "weather", "observed"}
+    weather, observed = ({paper.account_of(f, backtest.variant_of(p), "kalshi")
+                          for p in paper.variants(shipped["families"][f])} for f in ("weather", "observed"))
     seed(conn, gate=False)
-    out = paper.run_pass(conn, "kalshi", cfg(forward=forward), NOW)
-    weather = {paper.account_of(f, backtest.variant_of(p), "kalshi") for f in ("weather", "observed")
-               for p in paper.variants(shipped["families"][f])}
-    assert set(out["accounts"]) == {ACCOUNT} | weather and out["retired"] == []
-    assert out["accounts"][ACCOUNT]["fills"] == 1 and [o[1] for o in orders(conn)] == ["A"]
-    assert all(out["accounts"][a]["orders"] == 0 for a in weather)  # no NWS reading: weather and observed place nothing
+    before = paper.run_pass(conn, "kalshi", cfg(forward={"kalshi": ["weather"]}), NOW)
+    assert set(before["accounts"]) == weather and len(weather) == 2  # the league before weather left forward
 
-    out = paper.run_pass(conn, "kalshi", cfg(forward={"kalshi": ["weather"]}), NOW + dt.timedelta(minutes=1))
-    # longshot and observed have no forward and no gate row now
-    assert ACCOUNT in out["retired"] and ACCOUNT not in out["accounts"]
-    assert {a.split("-")[1] for a in out["retired"]} == {"longshot", "observed"} and set(out["accounts"]) == weather - {a for a in weather if "observed" in a}
+    later = NOW + dt.timedelta(minutes=1)
+    out = paper.run_pass(conn, "kalshi", cfg(forward=forward), later)
+    assert set(out["accounts"]) == {ACCOUNT} | observed and set(out["retired"]) == weather
+    assert {a for (a,) in conn.execute("SELECT account FROM paper_accounts WHERE retired_at = %s", (later,))} == weather
+    assert out["accounts"][ACCOUNT]["fills"] == 1 and [o[1] for o in orders(conn)] == ["A"]
+    assert all(out["accounts"][a]["orders"] == 0 for a in observed)  # no station reading: observed places nothing
 
 
 def test_a_ready_variant_of_a_family_that_needs_a_fit_is_reported_not_traded(conn):

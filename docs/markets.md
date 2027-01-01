@@ -92,7 +92,7 @@ Polymarket global, read 2026-12-19 (tr-657): bars 2026-10-01 finished, so the 12
 
 ## Paper league (the event-contract league)
 
-`python -m lab.events.paper [--venue kalshi]` (same cwd as the recorder) is one pass of the paper league; it is meant to run after each recorder sweep. Each account is `paper-<venue>-<family>-<md5[:8]>`, or `paper-<family>-<md5[:8]>` on Kalshi, whose names predate a second venue, with `[paper] capital` (1000) of paper money. A `[paper] forward` family joins its venue's league with every variant of its grid, gate or not: paper costs nothing and the forward test is the evidence the gate waits on, so every family that can run is forward (`[paper] forward` in lab/events/markets.toml) and the readiness gate decides only promotion. When the gate also decided paper (2026-11-14 to 11-17) the league placed 0 orders from 11-15, because the gate needs six whole test months. A family not in `forward` follows the gate: each variant with a ready `readiness` row on the venue (Families, the gate) is one account, trading the params the gate judged. Results are `paper_accounts` and `paper_orders` (migrations 023, 050, 054). A pass:
+`python -m lab.events.paper [--venue kalshi]` (same cwd as the recorder) is one pass of the paper league; it is meant to run after each recorder sweep. Each account is `paper-<venue>-<family>-<md5[:8]>`, or `paper-<family>-<md5[:8]>` on Kalshi, whose names predate a second venue, with `[paper] capital` (1000) of paper money. A `[paper] forward` family joins its venue's league with every variant of its grid, gate or not: paper costs nothing and the forward test is the evidence the gate waits on, so a family that can run is forward (`[paper] forward` in lab/events/markets.toml) until its settled bets show its model is worse than the price, and the readiness gate decides only promotion. When the gate also decided paper (2026-11-14 to 11-17) the league placed 0 orders from 11-15, because the gate needs six whole test months. A family not in `forward` follows the gate: each variant with a ready `readiness` row on the venue (Families, the gate) is one account, trading the params the gate judged. Results are `paper_accounts` and `paper_orders` (migrations 023, 050, 054). A pass:
 
 - Opens an account for each forward or ready variant and retires (`retired_at`) every other account. A retired account takes no entries, its open fills still settle and mark, and it comes back if it joins again.
 
@@ -108,7 +108,7 @@ Polymarket global, read 2026-12-19 (tr-657): bars 2026-10-01 finished, so the 12
 
 `python -m lab.events.paper --venue <venue> --report` prints the forward test for the weekly lab status: per family, the first fill, the settled bets and whether the test is done (`forward_days` 90 since the first fill and `forward_bets` 300 settled, whichever is later), and per account and ISO week of settlement, bets, W-L, ROI (profit over cost, fees in) and CLV.
 
-Only `longshot`, `tt_totals`, `weather` and `observed` can run here; `weather` trades on the forecasts read within `nws_high`'s `fresh_min`, `observed` on the observations within `nws_obs`'s. `longshot`, `weather` and `observed` are `[paper] forward`, so they trade without the readiness gate; `tt_totals` is on no paper venue until one records table tennis. A ready variant of another family is reported under `unrunnable` and not traded: `calibration` needs a bars fit each pass, `gap` needs a recorded `odds_api`, and `llm` needs a LiteLLM key. The forecaster's paper scores are its only scores, so it joins once the key is in SOPS. `lab/money/watcher.py` watches each account for the daily loss limit and runs the kill drill on it; see the README, Watcher. Deploy: home-config `apps/freqtrade/`, after each recorder sweep: `trader-markets-recorder` for Kalshi and `trader-markets-recorder-<venue>` for `polymarket_us` and `predictit`. No bet is ever placed at a sportsbook; a real-money question is the human's (lab `docs/briefs/2026-11-14-tt-totals-real-money.md`) and `lab/money/guard.py` keeps the guard on.
+Only `longshot`, `tt_totals`, `weather` and `observed` can run here; `weather` trades on the forecasts read within `nws_high`'s `fresh_min`, `observed` on the observations within `nws_obs`'s. `longshot` and `observed` are `[paper] forward`, so they trade without the readiness gate; `weather` left it (Why weather lost) and needs a ready row; `tt_totals` is on no paper venue until one records table tennis. A ready variant of another family is reported under `unrunnable` and not traded: `calibration` needs a bars fit each pass, `gap` needs a recorded `odds_api`, and `llm` needs a LiteLLM key. The forecaster's paper scores are its only scores, so it joins once the key is in SOPS. `lab/money/watcher.py` watches each account for the daily loss limit and runs the kill drill on it; see the README, Watcher. Deploy: home-config `apps/freqtrade/`, after each recorder sweep: `trader-markets-recorder` for Kalshi and `trader-markets-recorder-<venue>` for `polymarket_us` and `predictit`. No bet is ever placed at a sportsbook; a real-money question is the human's (lab `docs/briefs/2026-11-14-tt-totals-real-money.md`) and `lab/money/guard.py` keeps the guard on.
 
 First week forward (see-keen-goose P5, read 2026-11-25 over 11-18 to 11-24 UTC, `paper_orders` joined to `paper_accounts`, settled fills only for P&L; ROI is profit over stake, fees in). The Sentinel `trader-paper-volume` watch is the standing check; this is the one-time baseline.
 
@@ -125,7 +125,7 @@ First week forward (see-keen-goose P5, read 2026-11-25 over 11-18 to 11-24 UTC, 
 - Volume is back: 7 of 7 days above 0 on kalshi and polymarket_us, kalshi touched 4,694 to 13,496 distinct markets a day, the 11-14 scale. Kalshi fills are 2.7% of orders, since most longshot entries find no depth at the recorded quote.
 - Every kalshi weather account lost, -362 to -440 each, on 295 to 316 fills; all 8 longshot accounts together lost 703 with 3 of 8 roughly flat. The forward test is not done for any family (`forward_days` was 28 then and is 90 since 2026-11-30, with `forward_bets` 300 settled): longshot and weather clear the bet count and not the day count.
 - Crypto in the same window (the `fills` view): 2,048 fills over binanceus 1,886, kraken 83 and coinbase 79, on 10 USD pairs; calls 41.
-- Stop: `weather` (the forecast family, guessed `sd`) on the evidence of -15% over 1,038 settled bets, filed as a board row. Measured since (tr-529): the forecast's spread is 2.3 F, inside the guessed 2 to 3, so the guess did not cause the loss; weather stays forward on the measured `sd`. The first pass on it (2026-12-03 20:47 UTC) retired the four guessed-`sd` accounts (`paper-weather-51de2830`, `-a9dabd2e`, `-b34bbeaa`, `-f4690713`; their 118 open fills still settle) and opened `paper-weather-2557a2f7` (edge 0.05) and `paper-weather-3fad81ed` (edge 0.1) on `sd` 2.3, which placed 22 and 17 orders that pass. `observed` is not judged: 5 settled bets in 2 days. Why only 6 orders: see below.
+- Stop: `weather` (the forecast family, guessed `sd`) on the evidence of -15% over 1,038 settled bets, filed as a board row. Measured since (tr-529): the forecast's spread is 2.3 F, inside the guessed 2 to 3, so the guess did not cause the loss. The first pass on it (2026-12-03 20:47 UTC) retired the four guessed-`sd` accounts (`paper-weather-51de2830`, `-a9dabd2e`, `-b34bbeaa`, `-f4690713`; their 118 open fills still settle) and opened `paper-weather-2557a2f7` (edge 0.05) and `paper-weather-3fad81ed` (edge 0.1) on `sd` 2.3, which placed 22 and 17 orders that pass. They lost too and are retired (Why weather lost). `observed` is not judged: 5 settled bets in 2 days. Why only 6 orders: see below.
 
 Observed entries (tr-443, read 2026-11-26 over markets closing 11-17 to 11-26). The two `paper-observed-*` accounts were traced from 11-17 and traded from 11-23; `paper-observed-d91a9257` placed 4 orders (11-23 to 11-25) and `paper-observed-68709001` 2 (11-23). Per market day the book holds 298 mapped markets (138 `KXHIGH*`, 138 `KXLOWT*`, 22 `KXRAIN*`; 144 `KXRAIN` city markets over the 10 days (about 14 a day, outside the 298), Trenton's `KXHIGHTTTN` and `KXLOWTTTN`, and the multi-day rain series have no station in `lab/inputs/inputs.toml`). Replaying `settled_by` on the recorded `nws_obs` readings and the recorder's quotes over each market's last 24 h, at 5-minute steps, for the `edge` 0.03 variant (the 0.06 variant: 3 stopped at edge and 2 would order, all 11-19 to 11-24):
 
@@ -147,6 +147,58 @@ Observed entries (tr-443, read 2026-11-26 over markets closing 11-17 to 11-26). 
 - The 4 markets the replay would order on match the 4 markets of the 6 orders (both accounts bought some of the same; the 11-25 00:17 UTC order is `KXLOWTDEN-26NOV24-T21`, market day 11-24). One, `KXHIGHTSDF-26NOV23-B52.5`, `settled_by` called no from 01:30 EST while Kalshi quoted yes near 0.80, and it settled yes: the only wrong call in 586 decided markets.
 - No order after 2026-12-18 (read 2026-12-31 from `decisions`, `decision_funnel` and `input_readings`): nothing broke, the lag the family buys did not recur. The two accounts traded in bursts from the start: 15 orders on 11-23, 11-25, 12-09, 12-17 and 12-18, with quiet gaps of 14 and 8 days before this one. Every pass since still runs both accounts, and `nws_obs` still records all 23 stations (about 6,400 readings a day, 12-19 to 12-31). Each day `quote valid` stops about 100k to 118k rows (markets already quoted 0/0.01 or 0.99/1.00) and `settled by observation` about 31k to 41k (not yet decided). Only 28 rows passed `settled by observation` and then failed `edge`, all of them rain markets decided yes (`KXRAIN-26DEC25-MIA`, `KXRAIN-26DEC27-SFO`, `KXRAIN-26DEC28-MIN`) that Kalshi already quoted 0.97 to 0.98 bid, 0.99 ask, 1 to 2 cents from fair and inside `edge` 0.03 and 0.06. The 12-17 and 12-18 orders were the same shape with a real lag: `KXHIGHTSFO-26DEC16` buckets at 0.03 to 0.13 against fair 0, and Miami rain at 0.91 to 0.95 against fair 1. The accounts stay open: an order needs a decided market Kalshi has not yet repriced, and none came up in these 13 days.
 - Query: `SELECT pass_at::date, reason, sum(n) FROM decision_funnel WHERE account LIKE 'paper-observed-%' GROUP BY 1, 2`; `SELECT account, decided_at::date, action, count(*) FROM decisions WHERE account LIKE 'paper-observed-%' GROUP BY 1, 2, 3`; `SELECT account, count(*), min(sent_at), max(sent_at) FROM paper_orders WHERE account LIKE 'paper-observed-%' GROUP BY 1`; the replay reads `markets`, `resolutions` and `input_readings` (`nws_obs`) and the recorder's `trader-markets/quotes/venue=kalshi` objects.
+
+### Why weather lost
+
+Weather is off Kalshi paper since tr-723. Read 2027-01-01 from `paper_orders` joined to `decisions` on `fill_id` (`fill_source` `paper`): every settled fill of the two `sd` 2.3 accounts, market days 2026-12-03 to 2026-12-30. The model's chance is `prob` in the `edge` check, turned to the side bought; the high is the station's climate report (`nws_cli`). Price bands include their low end. The Brier score is the mean squared miss of a chance, lower is better.
+
+`paper-weather-2557a2f7` (`edge` 0.05):
+
+| Cut | Settled | Model chance | Price | Won | Brier, model | Brier, price | Before fees | Fees | Profit |
+|---|---|---|---|---|---|---|---|---|---|
+| All | 1,026 | 0.452 | 0.273 | 0.250 | 0.183 | 0.127 | -43.47 | 182.12 | -225.59 |
+| Price 0.00 to 0.10 | 456 | 0.213 | 0.037 | 0.031 | 0.079 | 0.030 | +38.60 | 93.29 | -54.69 |
+| Price 0.10 to 0.20 | 99 | 0.291 | 0.136 | 0.121 | 0.163 | 0.107 | +2.69 | 13.58 | -10.89 |
+| Price 0.20 to 0.30 | 92 | 0.458 | 0.243 | 0.250 | 0.267 | 0.186 | +35.92 | 18.89 | +17.03 |
+| Price 0.30 to 0.50 | 93 | 0.724 | 0.390 | 0.333 | 0.380 | 0.224 | -49.39 | 20.86 | -70.25 |
+| Price 0.50 to 0.70 | 183 | 0.742 | 0.593 | 0.585 | 0.266 | 0.241 | +15.11 | 26.54 | -11.43 |
+| Price 0.70 to 1.00 | 103 | 0.899 | 0.804 | 0.670 | 0.266 | 0.233 | -86.40 | 8.96 | -95.36 |
+| Bought yes | 592 | 0.219 | 0.071 | 0.066 | 0.088 | 0.057 | +42.27 | 116.33 | -74.06 |
+| Bought no | 434 | 0.770 | 0.548 | 0.500 | 0.313 | 0.222 | -85.74 | 65.79 | -151.53 |
+| Range of two degrees (strike `B52.5`) | 886 | 0.455 | 0.273 | 0.247 | 0.194 | 0.135 | +223.02 | 154.06 | +68.96 |
+| Open-ended range (strike `T52`) | 140 | 0.432 | 0.271 | 0.264 | 0.114 | 0.074 | -266.49 | 28.06 | -294.55 |
+| Forecast too high (high came in 1 F or more below) | 315 | 0.467 | 0.303 | 0.292 | 0.188 | 0.149 | +523.88 | 55.45 | +468.43 |
+| Forecast exact | 208 | 0.385 | 0.218 | 0.178 | 0.145 | 0.090 | -319.52 | 36.29 | -355.81 |
+| Forecast too low by 1 to 2 F | 372 | 0.424 | 0.245 | 0.237 | 0.160 | 0.108 | -21.67 | 67.95 | -89.62 |
+| Forecast too low by 3 F or more | 131 | 0.604 | 0.369 | 0.298 | 0.296 | 0.188 | -226.16 | 22.43 | -248.59 |
+
+`paper-weather-3fad81ed` (`edge` 0.10):
+
+| Cut | Settled | Model chance | Price | Won | Brier, model | Brier, price | Before fees | Fees | Profit |
+|---|---|---|---|---|---|---|---|---|---|
+| All | 1,038 | 0.477 | 0.275 | 0.251 | 0.196 | 0.132 | -254.48 | 175.69 | -430.17 |
+| Price 0.00 to 0.10 | 432 | 0.243 | 0.042 | 0.035 | 0.093 | 0.033 | -123.36 | 82.67 | -206.03 |
+| Price 0.10 to 0.20 | 120 | 0.313 | 0.144 | 0.125 | 0.163 | 0.109 | -49.66 | 14.41 | -64.07 |
+| Price 0.20 to 0.30 | 80 | 0.493 | 0.233 | 0.200 | 0.255 | 0.159 | +20.63 | 15.44 | +5.19 |
+| Price 0.30 to 0.50 | 109 | 0.726 | 0.396 | 0.358 | 0.379 | 0.227 | -85.11 | 24.49 | -109.60 |
+| Price 0.50 to 0.70 | 220 | 0.746 | 0.586 | 0.577 | 0.269 | 0.242 | +50.25 | 31.43 | +18.82 |
+| Price 0.70 to 1.00 | 77 | 0.900 | 0.773 | 0.636 | 0.294 | 0.249 | -67.23 | 7.25 | -74.48 |
+| Bought yes | 576 | 0.246 | 0.077 | 0.064 | 0.095 | 0.057 | -198.65 | 103.55 | -302.20 |
+| Bought no | 462 | 0.764 | 0.523 | 0.485 | 0.322 | 0.226 | -55.83 | 72.14 | -127.97 |
+| Range of two degrees (strike `B52.5`) | 888 | 0.487 | 0.283 | 0.251 | 0.209 | 0.141 | +15.50 | 143.58 | -128.08 |
+| Open-ended range (strike `T52`) | 150 | 0.416 | 0.234 | 0.253 | 0.118 | 0.082 | -269.98 | 32.11 | -302.09 |
+| Forecast too high (high came in 1 F or more below) | 331 | 0.486 | 0.301 | 0.281 | 0.197 | 0.151 | +290.22 | 56.86 | +233.36 |
+| Forecast exact | 216 | 0.414 | 0.223 | 0.208 | 0.156 | 0.099 | -181.75 | 31.96 | -213.71 |
+| Forecast too low by 1 to 2 F | 357 | 0.467 | 0.268 | 0.246 | 0.187 | 0.124 | -159.35 | 63.01 | -222.36 |
+| Forecast too low by 3 F or more | 134 | 0.580 | 0.315 | 0.261 | 0.282 | 0.161 | -203.60 | 23.86 | -227.46 |
+
+- The price is the better forecast. Overall the bought side won a little less often than its price said, and the model's chance was about 1.7 times the price. The price has the lower Brier score in every price band, on both sides and in both range shapes. The model's score is worse by 0.056 (95% interval 0.046 to 0.067, market days resampled) at `edge` 0.05 and by 0.064 (0.052 to 0.075) at 0.10. Mixing the model into the price at a quarter weight already makes the score worse in both accounts.
+- So `edge` picks the model's mistakes. A rule that buys where the model and the price differ most has no gain to collect when the price is right, and a wider `edge` did not help: 0.10 lost more than 0.05.
+- Fees are 182.12 and 175.69. The 0.05 account lost 43.47 before them and the 0.10 account 254.48. Profit alone would not settle the question, since a few cheap winners swing it: resampled by market day, both intervals include zero.
+- Forecast bias is small and not the cause. The high came in 0.46 F (0.05) and 0.36 F (0.10) above the forecast per bet, with a spread of 2.34 and 2.27 F, so `sd` 2.3 is right. Moving the forecast up by the bias leaves the model's Brier score where it was (0.182 and 0.194). The forecast rows above sort bets by how the day turned out, so no rule could have traded on them.
+- The half degree each side is not the cause. Without it the model's Brier score is worse: 0.201 against 0.183, and 0.213 against 0.196.
+- No cut a rule could trade on is worth keeping. Those that made money are small or do not repeat: two-degree ranges made money at 0.05 and lost at 0.10.
+- `[families.weather]` stays for the backtest. A retired account takes no entries and its open bets settle. Weather would come back only through the readiness gate (`[paper]`, a family outside `forward`).
 
 ## Board
 

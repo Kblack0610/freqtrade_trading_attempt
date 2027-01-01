@@ -336,6 +336,7 @@ edge = [0.03, 0.06]
 # each of the 23 stations, pooled sd 2.27 around a bias of +0.33, so 2.3 off the forecast itself. Each station runs
 # 0.93 (KPHX) to 3.12 (KSEA). It replaced the guessed grid [2.0, 3.0], whose four accounts lost 15.3% over 1,038
 # settled bets (docs/markets.md, Paper league): the measured spread sits inside that grid, so the guess was not the loss.
+# The two sd 2.3 accounts lost too, so the family is off paper ([paper] forward) and this grid is the backtest's.
 stake = 10
 max_spread = 0.05
 hours = 24
@@ -373,10 +374,12 @@ edge = 0.06
 # playoffs, so its four accounts placed 0 orders and failed "head to head" on every row (ar-2743).
 venues = ["kalshi", "polymarket_us", "predictit"]
 # Families that join a venue's league with every variant of their grid, without the readiness gate, as a forward
-# test. Paper costs nothing, so every family that can run here trades on paper from day one and the gate decides only
-# promotion (candidate, live). Gating paper left the league at 0 orders from 2026-11-15: the gate needs six whole test
-# months and had none (plan see-keen-goose). tt_totals has no backtest window until a source sells table tennis history.
-forward = { kalshi = ["longshot", "weather", "observed"], polymarket_us = ["longshot"], predictit = ["longshot"] }
+# test. Paper costs nothing, so a family that can run here trades on paper from day one, until its settled bets show its
+# model is worse than the price, and the gate decides only promotion (candidate, live). weather left kalshi on that
+# evidence (tr-723; docs/markets.md, Why weather lost) and runs in the backtest only. Gating paper left the league at 0
+# orders from 2026-11-15: the gate needs six whole test months and had none (plan see-keen-goose). tt_totals has no
+# backtest window until a source sells table tennis history.
+forward = { kalshi = ["longshot", "observed"], polymarket_us = ["longshot"], predictit = ["longshot"] }
 # Contracts each side of a quote shows on a venue whose recorder stores no sizes (polymarket_us, predictit), so a fill is
 # limited by `stake` and depth_share and not by a size nobody recorded; the same figure as [backtest] sportsbook_depth.
 unsized_depth = { polymarket_us = 1000, predictit = 1000 }
