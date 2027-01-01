@@ -1,0 +1,56 @@
+{
+ "markets": [
+  {
+   "candlesticks": [
+    {
+     "end_period_ts": 1798783200,
+     "open_interest_fp": "0.00",
+     "price": {},
+     "volume_fp": "0.00",
+     "yes_ask": {
+      "close_dollars": "0.2200",
+      "high_dollars": "1.0000",
+      "low_dollars": "0.2100",
+      "open_dollars": "1.0000"
+     },
+     "yes_bid": {
+      "close_dollars": "0.1700",
+      "high_dollars": "0.2000",
+      "low_dollars": "0.0100",
+      "open_dollars": "0.0100"
+     }
+    }
+   ],
+   "market_ticker": "KXESOCCERGAME-27JAN010100NINJMANT-TIE"
+  },
+  {
+   "candlesticks": [
+    {
+     "end_period_ts": 1798783200,
+     "open_interest_fp": "71.14",
+     "price": {
+      "close_dollars": "0.4800",
+      "high_dollars": "0.4800",
+      "low_dollars": "0.4700",
+      "mean_dollars": "0.4707",
+      "open_dollars": "0.4700"
+     },
+     "volume_fp": "71.14",
+     "yes_ask": {
+      "close_dollars": "0.4800",
+      "high_dollars": "0.9900",
+      "low_dollars": "0.4600",
+      "open_dollars": "0.9900"
+     },
+     "yes_bid": {
+      "close_dollars": "0.3800",
+      "high_dollars": "0.4600",
+      "low_dollars": "0.0000",
+      "open_dollars": "0.0000"
+     }
+    }
+   ],
+   "market_ticker": "KXESOCCERGAME-27JAN010100NINJMANT-NINJ"
+  }
+ ]
+}

@@ -137,6 +137,9 @@ class History(Protocol):
     def bars(self, span: Span, period_s: int) -> list[Bar]:
         ...
 
+    # Optional, for a venue that serves many markets a request: bars_many(spans, period_s) yields (spans covered, their
+    # bars) in the spans' order, and history.py calls it in place of bars.
+
     def trades(self, span: Span) -> Iterator[list[Trade]]:
         ...
 

@@ -129,6 +129,9 @@ jobs:
         env:
           POSTGRES_PASSWORD: test
           POSTGRES_DB: trader
+          # autovacuum: a worker's snapshot keeps a test's VACUUM from marking pages visible, and its plan flips.
+          # fsync: a shard made 16,000 of them for a database thrown away, and stalled on a busy runner disk.
+          POSTGRES_INITDB_ARGS: -c autovacuum=off -c fsync=off
         options: >-
           --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
     steps:

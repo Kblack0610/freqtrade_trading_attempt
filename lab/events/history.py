@@ -15,9 +15,8 @@ walk in market_backfill. A market traded less than `settled_min_volume` is skipp
 recorder already has is kept) and resolutions (on a row the recorder already has, only a missing volume is filled
 in). A finished walk is not repeated: the recorder keeps resolutions current from then on.
 
-bars and trades work one UTC settle date at a time, newest first by default or, with `<job>_order = "month"`, one calendar month at
-a time (the newest month before the current one first, the current month last): the date's resolutions whose volume reaches the
-job's `min_volume`, within `since_days` and before today. A Kalshi date can hold 35k markets, more than one run can
+bars and trades work one UTC settle date at a time, newest first: the date's resolutions whose volume reaches the job's
+`min_volume`, within `since_days` and before today. A Kalshi date can hold 35k markets, more than one run can
 fetch, so a date is fetched `chunk_markets` markets at a time, in market_id order, each chunk into its own part,
 <bucket>/<prefix>/parts/<job>/venue=<v>/date=<d>/<first market's position>.parquet, and market_backfill saves the
 position the next market starts at. Each venue gets an equal share of the run's budget that is left when it starts,
@@ -101,16 +100,8 @@ def walk_settled(v, vcfg: dict, conn, deadline: float, restart: bool = False, fl
     return {"done": True, "rows": total + n, "this_run": n}
 
 
-ORDERS = ("newest", "month")
-
-
-def pending_dates(conn, venue: str, job: str, floor: float, since_days: int, today: dt.date,
-                  order: str = "newest") -> list[tuple[dt.date, int]]:
-    """Dates still to fetch. order "newest" is newest settle date first; "month" works one calendar month at a time,
-    the newest month that is not the current one first, so a whole month finishes before the next is started and the
-    current month, which cannot be whole yet, goes last."""
-    if order not in ORDERS:
-        raise ValueError(f"history order {order!r} is not one of {ORDERS}")
+def pending_dates(conn, venue: str, job: str, floor: float, since_days: int, today: dt.date) -> list[tuple[dt.date, int]]:
+    """Dates still to fetch, newest settle date first."""
     start = today - dt.timedelta(days=since_days)
     counts = conn.execute(
         "SELECT (settled_at AT TIME ZONE 'UTC')::date AS d, count(*) FROM resolutions WHERE venue = %s "
@@ -118,11 +109,7 @@ def pending_dates(conn, venue: str, job: str, floor: float, since_days: int, tod
         (venue, floor, _midnight(start), _midnight(today))).fetchall()
     done = dict(conn.execute("SELECT unit, markets FROM market_backfill WHERE venue = %s AND job = %s AND done",
                              (venue, job)).fetchall())
-    left = [(d, n) for d, n in counts if done.get(d.isoformat()) != n]
-    if order == "month":
-        left.sort(key=lambda dn: ((dn[0].year, dn[0].month) == (today.year, today.month),
-                                  -(dn[0].year * 12 + dn[0].month), -dn[0].toordinal()))
-    return left
+    return [(d, n) for d, n in counts if done.get(d.isoformat()) != n]
 
 
 def _midnight(d: dt.date) -> dt.datetime:
@@ -148,6 +135,15 @@ def _clear(fs, d: str) -> None:
         fs.delete_dir(d)
 
 
+def fetches(v, job: str, todo: list[Span], period_s: int):
+    """(markets covered, pages of their records) a step, in order; the run may stop after any step."""
+    if job == "trades":
+        return ((1, v.trades(s)) for s in todo)
+    if hasattr(v, "bars_many"):
+        return ((n, [recs]) for n, recs in v.bars_many(todo, period_s))
+    return ((1, [v.bars(s, period_s)]) for s in todo)
+
+
 def backfill_date(v, job: str, conn, fs, root: str, d: dt.date, floor: float, period_s: int, chunk: int,
                   deadline: float) -> dict:
     """Fetch the date's markets from where the last run stopped, a chunk at a time, until it is all in or the run is
@@ -166,12 +162,12 @@ def backfill_date(v, job: str, conn, fs, root: str, d: dt.date, floor: float, pe
     while pos < len(todo):
         n = 0
         with pq.ParquetWriter(f"{parts}/{pos:06d}.parquet", SCHEMAS[job], filesystem=fs, compression="zstd") as w:
-            for s in todo[pos:pos + chunk]:
-                for recs in ([v.bars(s, period_s)] if job == "bars" else v.trades(s)):
+            for covered, pages in fetches(v, job, todo[pos:pos + chunk], period_s):
+                for recs in pages:
                     if recs:
                         w.write_table(table(v.name, recs, SCHEMAS[job]))
                         rows += len(recs)
-                n += 1
+                n += covered
                 if time.monotonic() > deadline:
                     break
         pos, fetched = pos + n, fetched + n
@@ -193,7 +189,7 @@ def backfill_date(v, job: str, conn, fs, root: str, d: dt.date, floor: float, pe
 def backfill(v, job: str, hcfg: dict, conn, fs, root: str, deadline: float, today: dt.date | None = None) -> dict:
     floor = float(hcfg.get(f"{job}_min_volume", 0))
     todo = pending_dates(conn, v.name, job, floor, int(hcfg.get(f"{job}_since_days", 1095)),
-                         today or dt.datetime.now(dt.timezone.utc).date(), str(hcfg.get(f"{job}_order", "newest")))
+                         today or dt.datetime.now(dt.timezone.utc).date())
     done, rows, period_s = 0, 0, int(hcfg.get("bars_period_min", 60)) * 60
     chunk = int(hcfg.get("chunk_markets", 500))
     for d, _ in todo:

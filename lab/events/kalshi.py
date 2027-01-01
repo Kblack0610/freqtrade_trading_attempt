@@ -7,7 +7,8 @@ lab/core/api.py from `page_gap_s` and `budget_rps` in lab/events/markets.toml.
 
 History (docs/markets.md, Kalshi): `/historical/cutoff` splits each record kind between the live endpoints and
 `/historical/*`; a record lives on exactly one side. A settled-market walk reads the live side, then the historical
-one. Candles of a market settled before `market_settled_ts` come from the historical side, at most 5000 a request;
+one. Candles of a market settled before `market_settled_ts` come from the historical side, one market and at most 5000
+candles a request; the live side also answers up to 100 markets in one (`bars_many`);
 a market's trades come from the historical side if any can predate `trades_created_ts`, and the live side if any
 can follow it. Live candles carry `*_dollars` and `*_fp` fields, historical ones the bare names.
 """
@@ -19,6 +20,9 @@ from lab.core.api import Api, epoch_s, num, when
 from lab.market import Bar, Quote, Resolution, Settled, Span, Trade
 
 MAX_CANDLES = 5000
+# /markets/candlesticks: tickers a request, and candle periods a request (window periods x tickers;
+# 10000 was answered and 10002 drew a 400, 2027-01-01).
+BATCH_TICKERS, BATCH_PERIODS = 100, 10000
 
 
 def quote(m: dict, ts: dt.datetime) -> Quote:
@@ -55,6 +59,11 @@ def bar(ticker: str, c: dict, period_s: int) -> Bar:
                open=_px(price, "open"), high=_px(price, "high"), low=_px(price, "low"), close=_px(price, "close"),
                volume=num(c.get("volume_fp", c.get("volume"))),
                open_interest=num(c.get("open_interest_fp", c.get("open_interest"))))
+
+
+def _window(span: Span, period_s: int) -> tuple[int, int]:
+    end = int(span.settled_at.timestamp())
+    return int(span.open_time.timestamp()) if span.open_time else end - period_s * MAX_CANDLES, end
 
 
 def trade(t: dict) -> Trade:
@@ -105,12 +114,45 @@ class Kalshi:
                 page = [Settled(quote(m, r.settled_at), r) for m in markets if (r := resolution(m)) is not None]
                 yield page, f"{name}:{nxt}" if nxt else ("historical:" if name == "live" else None)
 
+    def bars_many(self, spans: list[Span], period_s: int) -> Iterator[tuple[int, list[Bar]]]:
+        """The spans' bars in order, as (spans covered, their bars), one request a step where the live side can batch."""
+        cut, group, lo, hi = self.cutoff("market_settled_ts"), [], 0, 0
+        for s in spans:
+            start, end = _window(s, period_s)
+            if s.settled_at < cut or end - start > period_s * MAX_CANDLES:  # only the one-market endpoints serve it
+                if group:
+                    yield len(group), self._batch(group, lo, hi, period_s)
+                    group = []
+                yield 1, self.bars(s, period_s)
+                continue
+            a, b = (min(lo, start), max(hi, end)) if group else (start, end)
+            if group and (len(group) == BATCH_TICKERS
+                          or (len(group) + 1) * ((b - a) // period_s + 1) > BATCH_PERIODS):
+                yield len(group), self._batch(group, lo, hi, period_s)
+                group, a, b = [], start, end
+            group.append(s)
+            lo, hi = a, b
+        if group:
+            yield len(group), self._batch(group, lo, hi, period_s)
+
+    def _batch(self, spans: list[Span], lo: int, hi: int, period_s: int) -> list[Bar]:
+        body = self.api.get("/markets/candlesticks", {"market_tickers": ",".join(s.market_id for s in spans),
+                                                      "start_ts": lo, "end_ts": hi, "period_interval": period_s // 60})
+        got = {m["market_ticker"]: m.get("candlesticks") or [] for m in body["markets"]}
+        out = []
+        for s in spans:
+            if s.market_id not in got:  # the venue drops a ticker it does not match; asked alone, it answers or fails
+                out += self.bars(s, period_s)
+                continue
+            start, end = _window(s, period_s)  # the request's window is the whole group's
+            out += [bar(s.market_id, c, period_s) for c in got[s.market_id] if start <= c["end_period_ts"] <= end]
+        return out
+
     def bars(self, span: Span, period_s: int) -> list[Bar]:
         historical = span.settled_at < self.cutoff("market_settled_ts")
         path = (f"/historical/markets/{span.market_id}/candlesticks" if historical
                 else f"/series/{span.series_id or span.market_id.split('-')[0]}/markets/{span.market_id}/candlesticks")
-        end = int(span.settled_at.timestamp())
-        start = int(span.open_time.timestamp()) if span.open_time else end - period_s * MAX_CANDLES
+        start, end = _window(span, period_s)
         out = []
         while start < end:
             stop = min(end, start + period_s * MAX_CANDLES)

@@ -101,7 +101,7 @@ Migrations and tests against a throwaway Postgres:
 
 ```sh
 docker network create trader-test
-docker run -d --rm --name trader-pg --network trader-test -e POSTGRES_PASSWORD=test -e POSTGRES_DB=trader postgres:17
+docker run -d --rm --name trader-pg --network trader-test -e POSTGRES_PASSWORD=test -e POSTGRES_DB=trader -e POSTGRES_INITDB_ARGS="-c autovacuum=off -c fsync=off" postgres:17
 export DATABASE_URL=postgresql://postgres:test@trader-pg/trader
 docker run --rm --network trader-test -e DATABASE_URL -v "$PWD:/repo" --entrypoint bash trader \
   -c 'python lab/migrate.py && python lab/migrate.py | grep -q "0 new" && python -m pytest -q -p no:cacheprovider lab/tests'

@@ -138,37 +138,35 @@ def test_bars_one_object_per_date_over_the_volume_floor_and_redone_when_the_date
     assert len(pq.read_table(f"{root}/bars/venue=fake/date=2026-11-03.parquet")) == 2
 
 
-def test_pending_dates_month_order_finishes_a_month_before_the_next_and_leaves_the_current_one_last(conn):
-    days = [dt.date(2026, 12, 16), dt.date(2026, 12, 2), dt.date(2026, 11, 20), dt.date(2026, 11, 5),
-            dt.date(2026, 10, 30), dt.date(2026, 10, 2)]
-    walk(conn, FakeHistory([[settled(f"m{d}", d) for d in days]]))
-    today = dt.date(2026, 12, 17)
-    got = lambda **kw: [d for d, _ in history.pending_dates(conn, "fake", "bars", 100, 365, today, **kw)]  # noqa: E731
-    assert got() == days  # newest: the current month first
-    assert got(order="month") == [days[2], days[3], days[4], days[5], days[0], days[1]]
-    # A part-done month is still the first; a month that is all done drops out, so October follows.
-    for d in days[2:4]:
-        history.mark(conn, "fake", "bars", d.isoformat(), cursor=None, markets=1, rows=1, done=True)
-    assert got(order="month") == [days[4], days[5], days[0], days[1]]
-    history.mark(conn, "fake", "bars", days[2].isoformat(), cursor="0", markets=1, rows=0, done=False)
-    assert got(order="month")[0] == days[2]
-    with pytest.raises(ValueError):
-        got(order="oldest")
+def test_pending_dates_are_newest_first_across_months(conn):
+    """Newest first fetches a Kalshi date while it is live, 100 markets a request, before the archive serves it singly."""
+    days = [dt.date(2026, 12, 16), dt.date(2026, 11, 20), dt.date(2026, 10, 30)]
+    walk(conn, FakeHistory([[settled(f"m{d}", d) for d in days[::-1]]]))
+    got = lambda: [d for d, _ in history.pending_dates(conn, "fake", "bars", 100, 365, dt.date(2026, 12, 17))]  # noqa: E731
+    assert got() == days
+    history.mark(conn, "fake", "bars", days[1].isoformat(), cursor=None, markets=1, rows=1, done=True)
+    assert got() == [days[0], days[2]]
 
 
-def test_backfill_reads_the_order_from_the_venues_config_and_defaults_to_newest(conn, tmp_path):
+def test_a_venue_that_batches_bars_moves_the_cursor_by_the_markets_each_request_covered(conn, tmp_path):
     fs, root = pafs.LocalFileSystem(), str(tmp_path / "bucket/history")
-    now = dt.date(2026, 12, 17)
-    d_dec, d_nov = dt.date(2026, 12, 10), dt.date(2026, 11, 10)
-    walk(conn, FakeHistory([[settled("dec", d_dec), settled("nov", d_nov)]]))
-    base = {"bars_min_volume": 100, "bars_since_days": 60, "bars_period_min": 60}
-    newest = FakeHistory()
-    history.backfill(newest, "bars", base, conn, fs, root, FAR, now)
-    assert newest.asked == ["dec", "nov"]
-    conn.execute("DELETE FROM market_backfill WHERE job = 'bars'")
-    month = FakeHistory()
-    history.backfill(month, "bars", {**base, "bars_order": "month"}, conn, fs, root, FAR, now)
-    assert month.asked == ["nov", "dec"]
+    walk(conn, FakeHistory([[settled(m, D1) for m in "ABCDE"]]))
+    hcfg = {"bars_min_volume": 0, "bars_since_days": 30, "chunk_markets": 4}
+
+    class Batched(FakeHistory):
+        def bars_many(self, spans, period_s):
+            for i in range(0, len(spans), 2):
+                pair = spans[i:i + 2]
+                yield len(pair), [b for s in pair for b in self.bars(s, period_s)]
+
+    first = Batched()
+    assert history.backfill(first, "bars", hcfg, conn, fs, root, 0, TODAY) == {"dates": 0, "left": 1, "rows": 2}
+    assert first.asked == ["A", "B"]
+    assert conn.execute("SELECT cursor FROM market_backfill WHERE job = 'bars'").fetchone() == ("2",)
+    second = Batched()
+    assert history.backfill(second, "bars", hcfg, conn, fs, root, FAR, TODAY) == {"dates": 1, "left": 0, "rows": 5}
+    assert second.asked == ["C", "D", "E"]
+    assert [r["market_id"] for r in pq.read_table(f"{root}/bars/venue=fake/date=2026-11-03.parquet").to_pylist()] == list("ABCDE")
 
 
 def test_trades_stream_every_page_and_a_budget_stops_between_dates(conn, tmp_path):
@@ -371,6 +369,72 @@ def test_kalshi_bars_split_a_long_market_into_5000_candle_requests():
     Kalshi(kcfg(), s, sleep=slept.append).bars(span, 3600)
     windows = [(p["end_ts"] - p["start_ts"]) // 3600 for _, p in s.calls[1:]]
     assert windows == [5000, 5000, 2000] and slept == [0.5, 0.5, 0.5]  # every request after the cutoff call
+
+
+CUT = dt.datetime(2026, 9, 6, tzinfo=UTC)  # market_settled_ts in kalshi_cutoff.json
+
+
+def _batch(spans, extra=()):
+    """A /markets/candlesticks answer, last market first: one candle at each span's settlement, and `extra` (ticker, ts)."""
+    at_end = [(s.market_id, int(s.settled_at.timestamp())) for s in spans]
+    return {"markets": [{"market_ticker": t, "candlesticks": [{"end_period_ts": ts} for m, ts in [*at_end, *extra] if m == t]}
+                        for t, _ in at_end[::-1]]}
+
+
+def test_kalshi_bars_many_batches_live_markets_and_cuts_each_to_its_own_window():
+    a = _span("A", CUT + dt.timedelta(hours=10), CUT + dt.timedelta(hours=5))
+    b = _span("B", CUT + dt.timedelta(hours=30), CUT + dt.timedelta(hours=20))
+    late = int((CUT + dt.timedelta(hours=15)).timestamp())  # inside the request's window, after A settled
+    s = Session((200, "kalshi_cutoff.json"), (200, _batch([a, b], [("A", late)])))
+    [(n, bars)] = Kalshi(kcfg(), s, sleep=nosleep).bars_many([a, b], 3600)
+    url, sent = s.calls[1]
+    assert url.endswith("/v2/markets/candlesticks") and sent == {
+        "market_tickers": "A,B", "start_ts": int(a.open_time.timestamp()), "end_ts": int(b.settled_at.timestamp()),
+        "period_interval": 60}
+    assert n == 2 and [(x.market_id, x.ts) for x in bars] == [("A", a.settled_at), ("B", b.settled_at)]
+
+
+def test_kalshi_bars_many_reads_the_fields_of_a_recorded_batch_answer():
+    opened, closed = dt.datetime(2027, 1, 1, 5, 52, tzinfo=UTC), dt.datetime(2027, 1, 1, 6, 14, 38, tzinfo=UTC)
+    spans = [_span(f"KXESOCCERGAME-27JAN010100NINJMANT-{t}", closed, opened) for t in ("NINJ", "TIE")]
+    s = Session((200, "kalshi_cutoff.json"), (200, "kalshi_candles_batch.json"))
+    [(n, [b, tie])] = Kalshi(kcfg(), s, sleep=nosleep).bars_many(spans, 3600)
+    assert n == 2 and b.market_id.endswith("-NINJ") and b.ts == dt.datetime(2027, 1, 1, 6, tzinfo=UTC)
+    assert (b.bid, b.ask, b.open, b.high, b.low, b.close, b.volume, b.open_interest) == (
+        0.38, 0.48, 0.47, 0.48, 0.47, 0.48, 71.14, 71.14)
+    assert (tie.bid, tie.ask, tie.close, tie.volume) == (0.17, 0.22, None, 0.0)
+
+
+def test_kalshi_bars_many_splits_at_100_tickers_and_10000_periods():
+    def live(n, hours):
+        return [_span(f"M{i:03d}", CUT + dt.timedelta(hours=hours + 1), CUT + dt.timedelta(hours=1)) for i in range(n)]
+
+    for spans, sizes in ((live(150, 5), [100, 50]), (live(5, 2999), [3, 2])):
+        groups, at = [], 0
+        for size in sizes:
+            groups.append(spans[at:at + size])
+            at += size
+        s = Session((200, "kalshi_cutoff.json"), *[(200, _batch(g)) for g in groups])
+        assert [n for n, _ in Kalshi(kcfg(), s, sleep=nosleep).bars_many(spans, 3600)] == sizes
+        for _, p in s.calls[1:]:
+            assert len(p["market_tickers"].split(",")) * (p["end_ts"] - p["start_ts"]) / 3600 <= 10000
+
+
+def test_kalshi_bars_many_asks_alone_for_archived_long_and_unanswered_markets_and_keeps_the_order():
+    hour = dt.timedelta(hours=1)
+    a, gone = _span("A", CUT + 9 * hour, CUT + hour), _span("GONE", CUT + 9 * hour, CUT + hour)
+    old = _span("OLD", CUT - hour, CUT - 2 * hour)
+    long = _span("LONG", CUT + 9 * hour, CUT - 6000 * hour)
+    b = _span("B", CUT + 9 * hour, CUT + hour)
+    empty = {"candlesticks": []}
+    s = Session((200, "kalshi_cutoff.json"), (200, _batch([a])), (200, empty), (200, empty), (200, empty), (200, empty),
+                (200, _batch([b])))
+    got = list(Kalshi(kcfg(), s, sleep=nosleep).bars_many([a, gone, old, long, b], 3600))
+    assert [n for n, _ in got] == [2, 1, 1, 1]
+    assert [u.split("/v2")[1] for u, _ in s.calls[1:]] == [
+        "/markets/candlesticks", "/series/KXITFMATCH/markets/GONE/candlesticks", "/historical/markets/OLD/candlesticks",
+        "/series/KXITFMATCH/markets/LONG/candlesticks", "/series/KXITFMATCH/markets/LONG/candlesticks",
+        "/markets/candlesticks"]
 
 
 def test_kalshi_trades_read_each_side_the_market_can_have_trades_on():

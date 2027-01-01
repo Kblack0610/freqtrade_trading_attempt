@@ -311,6 +311,14 @@ def test_decision_queries_read_the_action_index_not_the_table(conn):
         conn.execute("RESET enable_seqscan")
 
 
+def vacuum(conn, table: str) -> None:
+    """VACUUM ANALYZE that always sets the visibility map. An autovacuum worker's open snapshot would leave pages unmarked
+    and send the planner back to a seq scan, so the test server runs with autovacuum off."""
+    on = conn.execute("SHOW autovacuum").fetchone()[0]
+    assert on == "off", "start the test Postgres with POSTGRES_INITDB_ARGS='-c autovacuum=off' (README, Run locally)"
+    conn.execute(f"VACUUM ANALYZE {table}")
+
+
 def test_decision_queries_choose_the_indexes_once_the_table_is_vacuumed(conn):
     """ar-11190: an empty visibility map sent both queries back to seq scans of a 1.6 GB table on every scrape. The
     planner is left free here: it must pick index-only scans by itself, and autovacuum must keep the map set."""
@@ -321,7 +329,7 @@ def test_decision_queries_choose_the_indexes_once_the_table_is_vacuumed(conn):
                  "now() - n * interval '1 minute', 'enter', 'r', "
                  "(SELECT jsonb_agg(md5((n * i)::text)) FROM generate_series(1, 30) i), 'paper', n "
                  "FROM generate_series(1, 20000) n")
-    conn.execute("VACUUM ANALYZE decisions")
+    vacuum(conn, "decisions")
     for sql in (DECISIONS, UNTRACED):
         plan = "\n".join(r[0] for r in conn.execute("EXPLAIN " + sql).fetchall())
         assert "Seq Scan on decisions" not in plan, plan
@@ -371,7 +379,7 @@ def test_untraced_reads_only_the_decisions_whose_order_filled(conn):
                  "fill_id) SELECT 'event_contracts', 'a', 'kalshi', market_id, now(), 'enter', 'r', "
                  "jsonb_build_object('contracts', contracts), 'paper', id FROM o")
     for table in ("decisions", "paper_orders", "paper_accounts"):
-        conn.execute(f"VACUUM ANALYZE {table}")
+        vacuum(conn, table)
     assert conn.execute(UNTRACED).fetchall() == conn.execute(every_decision).fetchall() == [("event_contracts", 2)]
     plan = "\n".join(r[0] for r in conn.execute("EXPLAIN " + UNTRACED).fetchall())
     assert "Index Only Scan using decisions_filled on decisions" in plan, plan
@@ -392,8 +400,8 @@ def test_account_reads_of_the_paper_ledger_do_not_scan_it(conn):
     conn.execute("INSERT INTO paper_orders (account, market_id, side, stake, sent_at, quoted_at, contracts, price, fee, "
                  "settled_at, profit) SELECT 'a' || n % 400, 'm' || n, 'no', 10, now() - n * interval '1 minute', now(), "
                  "10, 0.5, 0, now(), 1 FROM generate_series(1, 40000) n")
-    conn.execute("VACUUM ANALYZE paper_accounts")
-    conn.execute("VACUUM ANALYZE paper_orders")
+    vacuum(conn, "paper_accounts")
+    vacuum(conn, "paper_orders")
     newest = conn.execute("SELECT max(sent_at) FROM paper_orders").fetchone()[0]
 
     def scans() -> int:
