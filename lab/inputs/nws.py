@@ -46,6 +46,7 @@ NAME = "nws_high"
 OBS, CLI = "nws_obs", "nws_cli"
 RAIN_IN = 0.01  # the least a gauge reports as rain; a trace is not rain (Kalshi: "strictly greater than 0 inches" of measured rain)
 MM_IN = 25.4
+F_RANGE = (-70, 135)  # whole degrees F; the record low and high of the 48 states are -70 and 134, so a reading outside is a sensor fault (tr-742)
 FINAL_H = 12  # a day's CLI is final by the next morning; it is read once its day ended this long ago
 TRACE = 0.0001  # IEM's mark for a trace of precipitation, below RAIN_IN
 
@@ -86,8 +87,13 @@ def day_start(day: dt.date, st: dict) -> dt.datetime:
     return dt.datetime.combine(day, dt.time(), UTC) - dt.timedelta(hours=st["utc_offset"])
 
 
+def plausible(f: int | None) -> int | None:
+    """The temperature, or None when it is missing or outside F_RANGE: one faulty reading must not set a day's low."""
+    return f if f is not None and F_RANGE[0] <= f <= F_RANGE[1] else None
+
+
 def fahrenheit(celsius: float | None) -> int | None:
-    return None if celsius is None else round(celsius * 9 / 5 + 32)
+    return None if celsius is None else plausible(round(celsius * 9 / 5 + 32))
 
 
 def summarize(obs: list[tuple], day: dt.date) -> dict | None:
@@ -130,7 +136,7 @@ def asos(api: Api, key: str, st: dict, start: dt.date, end: dt.date) -> list[tup
     out = []
     for row in csv.DictReader(io.StringIO(r.text)):
         t = dt.datetime.strptime(row["valid"], "%Y-%m-%d %H:%M").replace(tzinfo=UTC)
-        out.append((t, None if row["tmpf"] == "" else round(float(row["tmpf"])),
+        out.append((t, None if row["tmpf"] == "" else plausible(round(float(row["tmpf"]))),
                     None if row["p01i"] == "" else float(row["p01i"])))
     return sorted(out, key=lambda o: o[0])
 

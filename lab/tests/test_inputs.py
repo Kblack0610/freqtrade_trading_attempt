@@ -137,6 +137,17 @@ def test_a_day_so_far_keeps_the_highest_and_lowest_whole_degree_and_whether_meas
     assert nws.summarize([], dt.date(2026, 11, 15)) is None
 
 
+def test_an_impossible_station_temperature_is_dropped_so_one_reading_cannot_set_the_low():
+    """KDCA 2026-12-09: -78 F from 18:13 UTC beside a true low of 36 F settled a market the wrong way (tr-742)."""
+    body = {"features": [feature("2026-12-09T12:51:00+00:00", 2.2), feature("2026-12-09T18:13:00+00:00", -61.1),
+                         feature("2026-12-09T19:13:00+00:00", 7.0)]}
+    got = nws.summarize(nws.station_obs(body), dt.date(2026, 12, 9))
+    assert (got["high"], got["low"], got["n"]) == (45, 36, 3)
+    csv = "station,valid,tmpf,p01i\nDCA,2026-12-09 12:51,36.00,0.0\nDCA,2026-12-09 18:13,-78.00,0.0\n"
+    obs = nws.asos(nws_api(Text(csv)), "KDCA", KNYC, dt.date(2026, 12, 9), dt.date(2026, 12, 10))
+    assert [t for _, t, _ in obs] == [36, None]
+
+
 def test_the_observation_reader_asks_for_the_stations_local_day_and_a_quiet_station_is_not_a_failure(conn):
     reg = inputs.load()
     reg = {**reg, "nws_high": {**reg["nws_high"], "stations": {"KNYC": KNYC}}}
