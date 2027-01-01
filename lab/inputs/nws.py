@@ -169,6 +169,14 @@ def cli_days(api: Api, key: str, year: int) -> list[dict]:
     return out
 
 
+def due_years(have: set[str], st: dict, now: dt.datetime) -> range:
+    """The years an hourly run asks IEM for, which serves one a request: from the first day after the newest stored
+    report to the newest finished day. On January 1 that day is still in the old year (ar-13478)."""
+    last = local_day(now - dt.timedelta(hours=FINAL_H), st) - dt.timedelta(days=1)
+    first = min(last, dt.date.fromisoformat(max(have)) + dt.timedelta(days=1)) if have else last
+    return range(first.year, last.year + 1)
+
+
 def run_cli(conn, api: Api, reg: dict, now: dt.datetime, years: list[int] | None = None) -> tuple[int, list[str]]:
     """Writes each station's finished days it has no report for; as_of is the day's end, so a re-read is a no-op."""
     wrote, failed = 0, []
@@ -176,7 +184,7 @@ def run_cli(conn, api: Api, reg: dict, now: dt.datetime, years: list[int] | None
         try:
             have = {v["day"] for (v,) in conn.execute("SELECT value FROM input_readings WHERE input = %s AND key = %s",
                                                       (CLI, key))}
-            for year in years or [local_day(now, st).year]:
+            for year in years or due_years(have, st, now):
                 for d in cli_days(api, key, year):
                     end = day_start(dt.date.fromisoformat(d["day"]) + dt.timedelta(days=1), st)
                     if d["day"] not in have and end + dt.timedelta(hours=FINAL_H) <= now and d["high"] is not None:

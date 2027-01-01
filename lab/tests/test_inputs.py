@@ -210,3 +210,24 @@ def test_a_finished_days_climate_report_is_stored_once_and_gives_the_forecast_it
     errors = nws.forecast_errors(conn, reg)
     assert errors == {"KNYC": [57 - 59]}  # the 13th has a report but no forecast
     assert nws.sd_report(errors) == ["KNYC: 1 days, bias -2.00, sd 0.00", "all: 1 days, bias -2.00, sd 0.00"]
+
+
+def test_the_climate_report_of_december_31_is_read_in_the_new_year(conn):
+    reg = inputs.load()
+    reg = {**reg, "nws_high": {**reg["nws_high"], "stations": {"KNYC": KNYC}}}
+
+    def answer(*days):
+        return 200, {"results": [{"valid": d, "high": 47, "low": 33, "precip": 0} for d in days]}
+
+    def read(now, *answers):
+        api = nws_api(*answers)
+        result = nws.run_cli(conn, api, reg, now)
+        return result, [params["year"] for _, params in api.http.calls]
+
+    old = answer("2026-12-30", "2026-12-31")
+    assert read(dt.datetime(2026, 12, 31, 18, tzinfo=UTC), old) == ((1, []), [2026])
+    assert read(dt.datetime(2027, 1, 1, 18, tzinfo=UTC), old) == ((1, []), [2026])  # the 31st is final, 2027 has no report
+    assert read(dt.datetime(2027, 1, 2, 18, tzinfo=UTC), answer("2027-01-01")) == ((1, []), [2027])
+    conn.execute("DELETE FROM input_readings WHERE input = %s AND value->>'day' > '2026-12-30'", (nws.CLI,))
+    both = old, answer("2027-01-01", "2027-01-02")  # an outage over the new year reads both
+    assert read(dt.datetime(2027, 1, 3, 18, tzinfo=UTC), *both) == ((3, []), [2026, 2027])
