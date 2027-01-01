@@ -27,6 +27,7 @@ from freqtrade.exchange import timeframe_to_seconds
 
 from lab.core.consts import QUOTE
 from lab.core.api import Api
+from lab.core.db import Reconnecting, atomically
 from lab.crypto import backfill
 
 VENUE = "binanceus"
@@ -75,7 +76,7 @@ def write_windows(conn, venue: str, found: dict[str, tuple[dt.datetime, dt.datet
                   failed: list[str], floor: dt.date | None = None) -> None:
     """Rewrites the venue's windows and monthly listings in one transaction: every row but the failed pairs' goes,
     then each found pair's window with its status and one listing per month from `floor` on (every month when None)."""
-    with conn.transaction():
+    def rewrite():
         for table in ("pair_windows", "pair_listings"):
             conn.execute(f"DELETE FROM {table} WHERE exchange = %s AND NOT (pair = ANY(%s::text[]))", (venue, failed))
         cur = conn.cursor()
@@ -83,6 +84,8 @@ def write_windows(conn, venue: str, found: dict[str, tuple[dt.datetime, dt.datet
                         [(venue, p, status[p], f, l) for p, (f, l) in found.items()])
         cur.executemany("INSERT INTO pair_listings (exchange, month, pair) VALUES (%s, %s, %s)",
                         [(venue, m, p) for p, (f, l) in found.items() for m in months(f, l) if floor is None or m >= floor])
+
+    atomically(conn, rewrite)
 
 
 def refresh(conn) -> tuple[dict[str, tuple[dt.datetime, dt.datetime]], list[str]]:
@@ -178,7 +181,7 @@ def backfill_universe(conn, found: dict[str, tuple[dt.datetime, dt.datetime]], t
                 continue
             rows.append(r | {"exchange": VENUE, "pair": pair, "timeframe": tf, "oldest_reached": r["first_ts"] <= first + step})
     if rows:
-        conn.cursor().executemany(backfill.UPSERT, rows)
+        atomically(conn, lambda: conn.cursor().executemany(backfill.UPSERT, rows))
     print(f"listings: {VENUE}: {len(rows)} universe series, {first_fill_left} first-fill left, "
           f"{tail_left} tail left for the next run, ok={ok}", flush=True)
     return ok
@@ -213,11 +216,14 @@ def store_closes(conn, today: dt.date | None = None) -> dict:
         if stored.get(pair) == (s.index[0], s.index[-1], len(s)):
             out["same"] += 1
             continue
-        with conn.transaction():
+
+        def rewrite():
             conn.execute("DELETE FROM pair_closes WHERE exchange = %s AND pair = %s", (VENUE, pair))
             with conn.cursor().copy("COPY pair_closes (exchange, pair, day, close) FROM STDIN") as cp:
                 for day, close in s.items():
                     cp.write_row((VENUE, pair, day, close))
+
+        atomically(conn, rewrite)
         out["written"] += 1
     print(f"listings: {VENUE}: daily closes of {out['written']} pairs written, {out['same']} unchanged, "
           f"{out['missing']} with no 1d file", flush=True)
@@ -225,8 +231,7 @@ def store_closes(conn, today: dt.date | None = None) -> dict:
 
 
 def main() -> int:
-    from lab.core.db import connect
-    with connect(autocommit=True) as conn:
+    with Reconnecting() as conn:  # held for up to BUDGET_S of fetching, so a Postgres restart can land inside the run
         found, failed = refresh(conn)
         stop_at = time.monotonic() + BUDGET_S if BUDGET_S else None
         ok = bool(found) and backfill_universe(conn, found, backfill.TIMEFRAMES, stop_at)

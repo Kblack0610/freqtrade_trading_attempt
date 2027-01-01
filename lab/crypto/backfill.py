@@ -63,7 +63,7 @@ from freqtrade.misc import pair_to_filename
 from lab.core.consts import REPO_ENV as REPO, RESULTS
 from lab.crypto import archive
 from lab.crypto.freqtrade_atomic import atomic_feather
-from lab.core.db import connect
+from lab.core.db import Reconnecting, atomically
 
 EXCHANGES = os.environ.get("BACKFILL_EXCHANGES", "binanceus coinbase kraken").split()
 TIMEFRAMES = os.environ.get("TIMEFRAMES", "1m 5m 15m 30m 1h 4h 1d").split()
@@ -432,12 +432,15 @@ def backfill_exchange(ft: Freqtrade, conn, exchange: str, pairs: list[str], time
             r.update(exchange=exchange, pair=pair, timeframe=tf, oldest_reached=done_at[pair, src])
             rows.append(r)
             series.append((pair, tf))
-    with conn.transaction():
+
+    def record():
         conn.cursor().executemany(UPSERT, rows)
         # A pair or timeframe dropped from the config is no longer backfilled; its row would only look stale.
         keep = [f"{p}|{tf}" for p, tf in series]
         conn.execute("DELETE FROM data_coverage WHERE exchange = %s AND NOT (pair || '|' || timeframe = ANY(%s))",
                      (exchange, keep))
+
+    atomically(conn, record)
     done = sum(r["oldest_reached"] for r in rows)
     newest = max((r["last_ts"] for r in rows if r["last_ts"]), default=None)
     print(f"backfill: {exchange}: {len(rows)} series, {done} at the oldest candle, newest {newest}, ok={ok}", flush=True)
@@ -446,7 +449,7 @@ def backfill_exchange(ft: Freqtrade, conn, exchange: str, pairs: list[str], time
 
 def run_one(ft: Freqtrade, exchange: str) -> bool:
     try:
-        with connect(autocommit=True) as conn:
+        with Reconnecting() as conn:
             return backfill_exchange(ft, conn, exchange, pairs_of(exchange), TIMEFRAMES, informative_of(exchange))
     except Exception as e:  # one exchange's outage must not hide the others' results
         print(f"backfill: {exchange}: {type(e).__name__}: {e}", file=sys.stderr, flush=True)

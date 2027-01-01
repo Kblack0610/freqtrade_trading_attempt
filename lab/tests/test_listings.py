@@ -146,3 +146,15 @@ def test_an_unreadable_symbol_keeps_its_old_rows(conn, api, monkeypatch):
     found, failed = listings.refresh(conn)
     assert failed == ["SRM/USDT"] and set(found) == {"BTC/USDT"}
     assert "SRM/USDT" in listings.listed_in(conn, dt.date(2022, 10, 15)), "its months were not wiped"
+
+
+def test_a_postgres_restart_during_any_write_does_not_fail_the_run(conn, api, universe, monkeypatch, restarting):
+    """2027-01-01: Postgres restarted 30 min into the hourly run, and the coverage write failed the whole Job."""
+    monkeypatch.setattr(listings, "Reconnecting", restarting)
+    monkeypatch.setattr(backfill, "TIMEFRAMES", ["1h"])
+    monkeypatch.setattr(listings, "CLOSES_TIMEFRAME", "1h")
+    assert listings.main() == 0
+    assert restarting.cuts == 4, "the windows, the coverage and each pair's closes lost their connection once"
+    for table in ("pair_windows", "data_coverage", "pair_closes"):
+        pairs = conn.execute(f"SELECT DISTINCT pair FROM {table} WHERE exchange = 'binanceus' ORDER BY 1").fetchall()
+        assert pairs == [("BTC/USDT",), ("SRM/USDT",)], table

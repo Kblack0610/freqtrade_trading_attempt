@@ -8,9 +8,9 @@ connection after 30 s, every 10 s; on Linux tcp_user_timeout then closes it once
 or to data sent (keepalives_count is the bound only where the platform has no TCP_USER_TIMEOUT). connect_timeout
 bounds a connect to a host that does not answer. The run then fails at once and the next scheduled run starts clean.
 
-A nightly job cannot wait for the next run: walk-forward and analysis hold one connection for hours, and on 2026-11-26
-and 11-27 Postgres moved at 01:54 UTC, so the walk-forward's shard close (close_shard) and the analysis' run update hit a dead
-connection and the night's work was never recorded. Those jobs use Reconnecting, which reconnects instead of failing.
+A job that holds one connection through a long run uses Reconnecting, which reconnects instead of failing: on 2026-11-26
+and 11-27 Postgres moved at 01:54 UTC and the nightly jobs' last writes hit a dead connection, so the night's work was never
+recorded; on 2027-01-01 a Postgres restart 30 min into the hourly backfill failed it at its coverage write (ar-11836).
 On 2026-12-06 the analysis lost its connection mid-transaction, in volatility.run's executemany after the chunks were
 done; a transaction's earlier statements die with the connection, so such a write goes through atomically(), which
 reruns the whole block.

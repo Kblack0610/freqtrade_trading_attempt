@@ -112,6 +112,16 @@ def test_prepend_until_the_first_candle_stops_moving(conn, lab):
     assert ex.calls and not any("--prepend" in c for c in ex.calls), "a series at its oldest candle is not prepended"
 
 
+def test_a_postgres_restart_during_the_coverage_write_does_not_fail_the_exchange(conn, lab, monkeypatch, restarting):
+    monkeypatch.setattr(backfill, "Reconnecting", restarting)
+    monkeypatch.setattr(backfill, "TIMEFRAMES", ["1h"])
+    monkeypatch.setattr(backfill, "pairs_of", lambda ex: ["BTC/USD"])
+    monkeypatch.setattr(backfill, "informative_of", lambda ex: [])
+    assert backfill.run_one(FakeExchange(), "binanceus")
+    assert restarting.cuts == 1
+    assert set(coverage(conn)) == {("BTC/USD", "1h")}
+
+
 def test_a_timeframe_floor_bounds_its_prepend(conn, lab, monkeypatch):
     monkeypatch.setattr(backfill, "PREPEND_FLOORS", {"1h": "20260101"})
     ex = FakeExchange()

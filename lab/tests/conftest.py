@@ -20,6 +20,26 @@ def conn():
         yield c
 
 
+@pytest.fixture
+def restarting(conn):
+    """A Reconnecting whose server ends its backend as each write block opens its cursor, as a Postgres restart
+    mid-write does; the block's rerun is let through. `cuts` counts the backends ended."""
+    from lab.core import db
+
+    class Restarting(db.Reconnecting):
+        calls = cuts = 0
+
+        def cursor(self, *args, **kwargs):
+            cur = super().cursor(*args, **kwargs)
+            Restarting.calls += 1
+            if Restarting.calls % 2:
+                Restarting.cuts += 1
+                conn.execute("SELECT pg_terminate_backend(%s)", (self.conn.info.backend_pid,))
+            return cur
+
+    return Restarting
+
+
 def pytest_collection_modifyitems(config, items):
     """CI runs the suite in TEST_SHARDS parallel jobs: this one keeps every TEST_SHARDS-th test from TEST_SHARD.
 
