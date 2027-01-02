@@ -740,6 +740,26 @@ def test_an_observed_window_runs_only_when_every_day_of_it_has_an_observation(co
                       families.Observed)
 
 
+def test_the_shipped_observed_grid_walks_each_edge_at_both_margins_and_keeps_the_margin_1_names(conn, tmp_path):
+    fs = pafs.SubTreeFileSystem(str(tmp_path), pafs.LocalFileSystem())
+    start, end, mid = dt.date(2026, 11, 1), dt.date(2026, 12, 1), "KXHIGHNY-26NOV02-T62"
+    for d in families.span(start, end):
+        inputs.write(conn, "nws_obs", "KNYC", dt.datetime.combine(d, dt.time(9), UTC),
+                     {"day": d.isoformat(), "high": 63, "low": None, "rained": False, "n": 5})
+    seed(conn, "kalshi", [mid], close_h=54, results=["yes"])
+    conn.execute("UPDATE markets SET event_id = 'KXHIGHNY-26NOV02', series_id = 'KXHIGHNY', subtitle = '63° or above'")
+    write_bars(fs, f"{CFG['recorder']['bucket']}/{CFG['history']['prefix']}/bars", "2026-11-02", [(mid, 34, 0.50, 0.52)])
+    loader = families.Loader(conn, fs, "kalshi", CFG)
+    assert families.walk(conn, loader, ["observed"], [(start, end)], set(), CFG) == 4
+    got = {(p["margin"], p["edge"]): (variant, orders) for variant, p, orders in conn.execute(
+        "SELECT variant, params, orders FROM market_backtests WHERE family = 'observed'")}
+    # a high of exactly 63 decides "63 or above" with no slack and not with one degree of it
+    assert {k: orders for k, (_, orders) in got.items()} == {(0, 0.03): 1, (0, 0.06): 1, (1, 0.03): 0, (1, 0.06): 0}
+    # the names the margin 1 paper accounts trade under: a new name would retire them and restart their forward test
+    assert got[1, 0.03][0] == "d91a9257fd6f4b06fecfea401e044879"
+    assert got[1, 0.06][0] == "68709001f5b53e4acd6f8ff2e3cce014"
+
+
 def test_every_weather_series_of_the_registry_names_one_station_and_a_cli_report():
     stations = inputs.load()["nws_high"]["stations"]
     assert len(stations) == 23

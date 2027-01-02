@@ -355,12 +355,14 @@ edge = [0.05, 0.10]
 # A Kalshi daily high, low or rain market the station's own readings of the day have already decided (lab/inputs/inputs.toml
 # nws_obs; lab/events/families.py settled_by): a high above a range's top, a low below its bottom, or measured rain.
 # Buys the settled side while the price still lags it by `edge`; the stake is paid for a payoff of 1, so a lagging price
-# is the whole edge. margin is degrees F of slack for a reading that rounds the other way than the climate report.
+# is the whole edge. margin is degrees F of slack for a reading that rounds the other way than the climate report: 1 waits
+# for one more degree, 0 calls the market at the edge, which finds more lagged markets and more wrong calls. Both run, so
+# the paper accounts measure which one pays (docs/markets.md, Families `observed`).
 # Run on the bars like the others, but only on whole months with an observation every day (the IEM ASOS backfill).
 stake = 10
 max_spread = 0.05
 hours = 24
-margin = 1
+margin = [0, 1]
 edge = [0.03, 0.06]
 
 [families.llm]
