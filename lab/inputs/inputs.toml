@@ -1,18 +1,11 @@
-# The inputs registry (lab/inputs/__init__.py): every input a strategy reads, by the name the decision record writes it under.
-# A family declares the inputs it reads (lab/events/families.py Family.INPUTS) and a crypto strategy lists them in
-# lab/crypto/families.toml [strategies] `inputs`; both must name an entry here (lab/core/taxonomy.py). Adding a data source is one
-# entry here, one reader writing input_readings (migration 056) and one family that reads it.
+# The inputs registry (lab/inputs/__init__.py): every input a family reads, by the name the decision record writes it under.
+# A family declares the inputs it reads (lab/events/families.py Family.INPUTS), each an entry here. Adding a data source
+# is one entry here, one reader writing input_readings (migration 056) and one family that reads it.
 #
-# Each entry: title; signal_source, one of lab/crypto/families.toml [signal_sources]; origin, where the value comes from
+# Each entry: title; signal_source, one of lab/core/taxonomy.toml [signal_sources]; origin, where the value comes from
 # ({venue} is the venue it was read on), as decisions.inputs[].source shows it; cadence, how often it changes.
 # An entry with a reader of ours also names it (`reader`) and `fresh_min`, past which its newest reading is stale: the
 # recorder lane card and trader_input_age_seconds read that, and a family reading the input refuses an older one.
-
-[inputs.ohlcv]
-title = "Candles"
-signal_source = "price"
-origin = "the exchange's OHLCV, via Freqtrade"
-cadence = "each candle"
 
 [inputs.funding]
 title = "Funding rates and open interest"

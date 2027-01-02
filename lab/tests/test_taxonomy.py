@@ -10,22 +10,19 @@ from lab.core import taxonomy
 from lab.events import families
 
 
-def test_every_family_has_a_category_separate_from_its_inputs():
-    cfg = taxonomy.load()
+def test_every_event_contract_family_has_a_category():
     market_cfg = tomllib.loads(events.CONFIG.read_text())
     assert set(families.categories()) == {k for k, v in market_cfg["families"].items() if isinstance(v, dict)}
-    for tag in cfg["strategies"].values():
-        taxonomy.validate(cfg["family_categories"][tag["family"]], cfg)
-        assert tag["inputs"]
 
 
 @pytest.mark.parametrize("field", ["signal_source", "instrument", "horizon"])
 def test_untagged_family_is_rejected(tmp_path, field):
     text = taxonomy.CONFIG.read_text()
-    text = text.replace(f'{field} = "price", ', '', 1) if field == "signal_source" else text.replace(
-        f'{field} = "crypto", ' if field == "instrument" else ', horizon = "strategy-exit"', '', 1)
-    path = tmp_path / "families.toml"
-    path.write_text(text)
+    tag = {"signal_source": 'signal_source = "structural", ', "instrument": 'instrument = "event-contract", ',
+           "horizon": ', horizon = "resolution"'}[field]
+    assert tag in text
+    path = tmp_path / "taxonomy.toml"
+    path.write_text(text.replace(tag, "", 1))
     with pytest.raises(ValueError):
         taxonomy.load(path)
 

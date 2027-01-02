@@ -1,29 +1,20 @@
-"""Signal categories are independent of the data a strategy reads; the data itself is lab/inputs/inputs.toml's."""
+"""Signal categories are independent of the data a family reads; the data itself is lab/inputs/inputs.toml's."""
 
 import tomllib
 from pathlib import Path
 
 from lab import inputs
 
-CONFIG = Path(__file__).resolve().parents[1] / "crypto" / "families.toml"
+CONFIG = Path(__file__).with_name("taxonomy.toml")
 
 
 def load(path: Path = CONFIG) -> dict:
     cfg = tomllib.loads(path.read_text())
-    for group in ("family_categories", "market_categories"):
-        for name, category in cfg[group].items():
-            validate(category, cfg)
-    if cfg["families"].keys() != cfg["family_categories"].keys():
-        raise ValueError("every method family needs a category")
-    registry = inputs.load()
-    for name, entry in registry.items():
+    for category in cfg["market_categories"].values():
+        validate(category, cfg)
+    for name, entry in inputs.load().items():
         if entry["signal_source"] not in cfg["signal_sources"]:
             raise ValueError(f"input {name}: signal_source must name a configured signal source")
-    for name, tag in cfg["strategies"].items():
-        if tag["family"] not in cfg["family_categories"]:
-            raise ValueError(f"uncategorized family: {tag['family']}")
-        if unknown := set(tag.get("inputs", [])) - registry.keys():
-            raise ValueError(f"{name} reads {sorted(unknown)}, not in lab/inputs/inputs.toml")
     return cfg
 
 

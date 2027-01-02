@@ -9,10 +9,6 @@
 [jobs]
 migrate = ["lab.migrate"]
 watcher = ["lab.money.watcher"]
-# Listings after the backfill: its data_coverage prune drops the delisted series, which the second step records again,
-# then copies every listed pair's daily closes into pair_closes.
-backfill = ["lab.crypto.backfill", "lab.crypto.listings"]
-snapshot-publish = ["lab.crypto.snapshot publish"]
 # Daily funding rates and open interest of the okx and kucoin swaps (lab/futures/funding.py).
 funding = ["lab.futures.funding"]
 # The systematic book's night (lab/system, epic tr-681): funding settlements, every instrument's finished closes, the paper pass

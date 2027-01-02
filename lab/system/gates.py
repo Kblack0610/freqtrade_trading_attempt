@@ -2,8 +2,7 @@
 """The real-money gates on the engine (P7), and the one verdict on whether the system has an edge. Advice for a human:
 nothing here sends an order, and lab/money/guard.py's GUARD_LIFTED stays False until a human lifts it by PR.
 
-  python -m lab.system.gates          # read the books, store the readiness row, print the verdict
-  python -m lab.system.gates parity   # SystemD against the engine on the stored closes of every coin
+  python -m lab.system.gates   # read the books, store the readiness row, print the verdict
 
 The numbers are the ones of lab/core/gates.toml [confidence], set on 2026-11-30 and unchanged. Gates that read daily net
 returns read the replay's `system_daily` (every day before the lockbox date) and the paper book's. Five of the old gates
@@ -25,31 +24,26 @@ no replay stored it is `not tested`, which refuses like a failure. Survivorship 
 the delisted-coin prices are in the database (P8).
 """
 
-import ast
 import datetime as dt
 import math
 import sys
 from dataclasses import dataclass
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from psycopg.types.json import Jsonb
 
-from lab import forecasts, metrics
+from lab import metrics
 from lab.core import config as core_config
 from lab.core import readiness, risk
 from lab.core.config import gate
-from lab.system import engine, store
+from lab.system import store
 from lab.system.instruments import Registry, load_registry
-from lab.system.rules import RuleSet, load_rules
 
 YEAR = risk.YEAR
 HOLD_LEVEL = 0.90  # the level of the beats-holding interval, as metrics.hold_excess
 PAPER_BOUNDS = (-0.10, 0.10)  # the range a day's paper return is assumed to stay in, for the anytime-valid interval
 BOOK_NAME, VENUE = "system", "engine"
-SYSTEMD = Path(__file__).resolve().parents[2] / "user_data" / "strategies" / "system" / "SystemD.py"
-PARITY_TOLERANCE = 1e-9
 NOT_TESTED = "not tested"
 
 
@@ -278,42 +272,6 @@ def edge_verdict(gates: list[dict], cfg: dict) -> tuple[str, str]:
                     f"failing: {', '.join(failed)}.")
 
 
-def systemd_params(path: Path = SYSTEMD) -> dict:
-    """SystemD's own class attributes, read from its source so the parity check never keeps a second copy."""
-    cls = next(n for n in ast.walk(ast.parse(path.read_text())) if isinstance(n, ast.ClassDef) and n.name == "SystemD")
-    want = {"weights", "fdm", "idm", "weight", "vol_target"}
-    return {t.id: ast.literal_eval(n.value) for n in cls.body if isinstance(n, ast.Assign)
-            for t in n.targets if isinstance(t, ast.Name) and t.id in want}
-
-
-def parity(closes: dict[str, pd.Series], rules: RuleSet, capital: float, params: dict | None = None,
-           days: int = YEAR) -> list[dict]:
-    """SystemD's forecast and cash target against the engine's on the same closes, one row per instrument: the largest
-    difference of each over every day, and whether both are within PARITY_TOLERANCE. SystemD's constants (weights, FDM,
-    IDM, instrument weight, volatility target) go through both sides, so what is compared is the calculation, the rules
-    and their sizing, not the numbers fed to it."""
-    p = params or systemd_params()
-    by_span = {r.params["fast"]: r for r in rules.rules.values() if r.function == "ewmac"}
-    out = []
-    for name, close in closes.items():
-        close = close.astype(float)
-        old_f = forecasts.combined(close, p["weights"], p["fdm"])
-        frame = pd.DataFrame({span: by_span[span].forecast(close, days) for span in p["weights"]})
-        new_f = pd.Series([engine.combine(row.to_dict(), p["weights"], p["fdm"]) if row.notna().all() else math.nan
-                           for _, row in frame.iterrows()], index=close.index)
-        vol = engine.instrument_vol(close, days)
-        old_v = risk.price_vol(close) * math.sqrt(YEAR)
-        old_t = pd.Series([risk.position_value(capital, p["vol_target"], f, v, p["weight"], p["idm"])
-                           for f, v in zip(old_f, old_v)], index=close.index)
-        new_t = pd.Series([engine.position(capital, p["vol_target"], f, v, p["weight"], p["idm"], can_short=False)
-                           if math.isfinite(f) and math.isfinite(v) and v > 0 else 0.0 for f, v in zip(new_f, vol)], index=close.index)
-        df = float((old_f - new_f).abs().max())
-        dt_ = float((old_t - new_t).abs().max())
-        out.append({"instrument": name, "days": int(old_f.notna().sum()), "forecast_diff": df, "target_diff": dt_,
-                    "ok": bool(old_f.notna().any() and df <= PARITY_TOLERANCE and dt_ <= PARITY_TOLERANCE * max(capital, 1))})
-    return out
-
-
 def store_verdict(conn, now: dt.datetime | None = None) -> dict:
     """Read both books, score every gate, store the one readiness row and return the verdict."""
     cfg = core_config.load_config()
@@ -334,21 +292,8 @@ def store_verdict(conn, now: dt.datetime | None = None) -> dict:
     return {"state": state, "verdict": sentence, "gates": gates}
 
 
-def report_cli(argv: list[str]) -> int:
+def report_cli() -> int:
     from lab.core.db import connect
-    if argv[:1] == ["parity"]:
-        registry = load_registry()
-        with connect(autocommit=True) as conn:
-            market = store.load_market(conn, registry, dt.datetime.now(dt.timezone.utc))
-        coins = {n: s for n, s in market.closes.items() if registry.instruments[n].asset_class == "crypto" and len(s)}
-        if not coins:
-            print("parity: instrument_prices holds no coin closes: nothing to compare", flush=True)
-            return 1
-        rows = parity(coins, load_rules(), engine.load_book().capital)
-        for row in rows:
-            print(f"{row['instrument']}: {row['days']} days, forecast diff {row['forecast_diff']:.2e}, target diff "
-                  f"{row['target_diff']:.2e}, {'ok' if row['ok'] else 'DIFFERS'}", flush=True)
-        return 0 if all(r["ok"] for r in rows) else 1
     with connect(autocommit=True) as conn:
         out = store_verdict(conn)
     for g in out["gates"]:
@@ -358,4 +303,4 @@ def report_cli(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(report_cli(sys.argv[1:]))
+    sys.exit(report_cli())

@@ -6,7 +6,7 @@ Implements the [PRD](prd.md). The component map is [architecture](../../architec
 
 One image, `git.kblab.me/kblack0610/trader`, runs every part: nightly and hourly jobs, and the site. Deploy manifests live in home-config `apps/freqtrade/`; a change goes live when home-config bumps the image digest (`docs/operations/deploy.md`).
 
-- Data: `lab/crypto/backfill.py` writes candles to the lab PVC; `lab/events/` records venue quotes to MinIO parquet and metadata to Postgres.
+- Data: `lab/system/prices.py` writes daily closes to Postgres; `lab/events/` records venue quotes to MinIO parquet and metadata to Postgres.
 - System: `lab/system/run.py` and `lab/system/backtest.py` share the daily step in `sim.py`; `lab/system/gates.py` reads the stored books and writes the readiness verdict.
 - Site: `web/app.py`, FastAPI and Jinja, reads Postgres through a SELECT-only role.
 

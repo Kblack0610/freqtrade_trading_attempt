@@ -96,9 +96,9 @@ def test_stop_on_failure_expands_environment_arguments(steps_ran, monkeypatch):
     monkeypatch.setenv("TEST_EXCHANGES", "binanceus kraken")
     seen = []
     monkeypatch.setattr(jobs_main.subprocess, "call", lambda argv: seen.append(argv) or 1)
-    job = jobs_main.Job(["lab.crypto.snapshot fetch $TEST_EXCHANGES", "next.step"], stop_on_failure=True)
+    job = jobs_main.Job(["lab.sample fetch $TEST_EXCHANGES", "next.step"], stop_on_failure=True)
     assert jobs_main.run("fetch", {"fetch": job}) == 1
-    assert [a[2:] for a in seen] == [["lab.crypto.snapshot", "fetch", "binanceus", "kraken"]]
+    assert [a[2:] for a in seen] == [["lab.sample", "fetch", "binanceus", "kraken"]]
 
 
 def test_a_recorder_failure_still_runs_paper_and_keeps_its_code(steps_ran):

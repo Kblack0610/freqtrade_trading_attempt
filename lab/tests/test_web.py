@@ -46,9 +46,9 @@ def seed(c):
               (json.dumps({"strategies": 3, "chunks_run": 4, "chunks_cached": 10, "chunks_failed": 1, "bias_run": 2,
                            "skipped": ["Scalp on binanceus: no 1m candles"] + [f"S{i} on okx: 5m not fully backfilled" for i in range(4)]}),))
     c.execute("INSERT INTO strategies (name, file, file_hash, timeframe, load_error) VALUES "
-              "('Strategy001', 'user_data/strategies/Strategy001.py', 'h1', '5m', NULL), "
-              "('Planted', 'user_data/strategies/Planted.py', 'h2', '5m', NULL), "
-              "('Broken', 'user_data/strategies/Broken.py', 'h3', NULL, 'failed to import')")
+              "('Strategy001', 'strategies/Strategy001.py', 'h1', '5m', NULL), "
+              "('Planted', 'strategies/Planted.py', 'h2', '5m', NULL), "
+              "('Broken', 'strategies/Broken.py', 'h3', NULL, 'failed to import')")
     c.execute("INSERT INTO backtest_chunks (strategy, exchange, chunk_start, chunk_end, cache_key, ok, trades, "
               "start_balance, final_balance, max_drawdown, run_id) VALUES "
               "('Strategy001', 'binanceus', '2026-01-01', '2026-11-04', 'k', true, 1, 1000, 1032, 0.04, 1)")
@@ -76,8 +76,6 @@ def seed(c):
     c.execute("INSERT INTO bias_checks (strategy, kind, file_hash, has_bias, biased_indicators) VALUES "
               "('Planted', 'lookahead', 'h2', true, 'next_close'), ('Strategy001', 'lookahead', 'h1', false, NULL), "
               "('Strategy001', 'recursive', 'h1', NULL, NULL)")
-    c.execute("INSERT INTO data_coverage (exchange, pair, timeframe, first_ts, last_ts, rows, oldest_reached) "
-              "VALUES ('binanceus', 'BTC/USD', '5m', '2019-09-01', %s, 700000, true)", (NOW,))
     c.execute("INSERT INTO open_interest (exchange, pair, ts, value_usd) VALUES ('okx', 'BTC/USDT:USDT', '2026-08-03', 3.6e9)")
 
 

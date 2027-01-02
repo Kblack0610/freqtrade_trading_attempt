@@ -21,18 +21,13 @@ def test_metrics_read_the_newest_state(conn):
 
     NOW = dt.datetime.now(dt.timezone.utc)  # at the test, not at import: the ages below are read against the clock
 
-    conn.execute("INSERT INTO data_coverage (exchange, pair, timeframe, last_ts) VALUES "
-                 "('kraken', 'BTC/USD', '5m', %s), ('kraken', 'ETH/USD', '5m', %s)",
-                 (NOW - dt.timedelta(minutes=20), NOW - dt.timedelta(hours=5)))
     conn.execute("INSERT INTO funding_rates (exchange, pair, ts, rate) VALUES ('okx', 'BTC/USDT:USDT', %s, 0.0001), "
                  "('kucoin', 'BTC/USDT:USDT', %s, 0.0001)", (NOW - dt.timedelta(hours=8), NOW - dt.timedelta(days=3)))
     conn.execute("INSERT INTO open_interest (exchange, pair, ts, value_usd) VALUES ('kucoin', 'BTC/USDT:USDT', %s, 1)",
                  (NOW - dt.timedelta(days=3),))
     m = scrape(TraderCollector(db.connect))
     assert m["trader_db_up"] == 1
-    assert not [key for key in m if key.startswith(("trader_run_", "trader_repro_", "trader_bot", "trader_ingest", "trader_shortfall"))]
-    assert 1100 < m['trader_candle_age_seconds{exchange="kraken"}'] < 1300
-    assert m['trader_coverage_series{exchange="kraken"}'] == 2
+    assert not [key for key in m if key.startswith(("trader_run_", "trader_repro_", "trader_bot", "trader_ingest", "trader_shortfall", "trader_candle", "trader_coverage"))]
     assert 28700 < m['trader_futures_age_seconds{exchange="okx",kind="funding"}'] < 28900
     assert 'trader_futures_age_seconds{exchange="okx",kind="open_interest"}' not in m
     assert not [k for k in m if k.startswith("trader_futures_age_seconds") and 'exchange="kucoin"' in k]  # no swap of the registry is on kucoin

@@ -28,10 +28,6 @@ from web.queries import METRIC_FUTURES
 WATCH = ("SELECT w.bot, w.checked_at, w.seen_at, w.state, w.capital, w.equity, w.day_open, w.breached_at, p.venue, "
          "w.checked_at = max(w.checked_at) OVER () AS current "
          "FROM watch w LEFT JOIN paper_accounts p ON p.account = w.bot")
-CANDLES = """
-SELECT exchange, max(last_ts) AS newest, max(updated_at) AS updated, count(*) AS series
-FROM data_coverage GROUP BY exchange
-"""
 # Event-contract markets (lab/events). A venue counts while it has a recorder sweep in the last week, so a venue
 # whose CronJob is removed stops reporting instead of alerting stale forever.
 SWEEPS = """
@@ -127,7 +123,6 @@ class TraderCollector:
                 now = cur.execute("SELECT now() AS now").fetchone()["now"]
                 watch = cur.execute(WATCH).fetchall()
                 bank = cur.execute("SELECT breached_at FROM bankroll").fetchall()
-                candles = cur.execute(CANDLES).fetchall()
                 futures = cur.execute(METRIC_FUTURES, {"venues": swap_venues()}).fetchall()
                 sweeps = cur.execute(SWEEPS).fetchall()
                 last_sweep = cur.execute(LAST_SWEEP).fetchall()
@@ -155,7 +150,6 @@ class TraderCollector:
         yield family("trader_bankroll_breached", "1 while the one bankroll is stopped (lab/money/watcher.py): every "
                      "money account takes no entries until a human clears it", [],
                      (([], int(b["breached_at"] is not None)) for b in bank))
-        yield from candle_metrics(now, candles)
         yield family("trader_futures_age_seconds", "Seconds since the newest funding or open interest row of each exchange",
                      ["kind", "exchange"], (([f["kind"], f["exchange"]], age(now, f["newest"])) for f in futures))
         yield from market_metrics(now, sweeps, last_sweep, links)
@@ -203,15 +197,6 @@ def watch_metrics(now, watch):
     yield family("trader_watch_day_loss_ratio", "Equity lost since the UTC day's first reading, share of capital",
                  ["bot"], (([w["bot"]], None if w["equity"] is None else (w["day_open"] - w["equity"]) / w["capital"])
                            for w in watch))
-
-
-def candle_metrics(now, candles):
-    yield family("trader_candle_age_seconds", "Seconds since the newest stored candle of each exchange",
-                 ["exchange"], (([c["exchange"]], age(now, c["newest"])) for c in candles))
-    yield family("trader_coverage_age_seconds", "Seconds since backfill last recorded coverage for each exchange",
-                 ["exchange"], (([c["exchange"]], age(now, c["updated"])) for c in candles))
-    yield family("trader_coverage_series", "Stored candle series of each exchange", ["exchange"],
-                 (([c["exchange"]], c["series"]) for c in candles))
 
 
 def market_metrics(now, sweeps, last_sweep, links):

@@ -12,16 +12,10 @@ RUN pip install --user --no-cache-dir --require-hashes --no-deps -r /tmp/lab-req
 
 COPY --chown=ftuser:ftuser . /repo
 WORKDIR /repo
-# lab and web are packages imported from the repo root (`from lab import forecasts`, `uvicorn web.app:app`).
+# lab and web are packages imported from the repo root (`from lab import metrics`, `uvicorn web.app:app`).
 # A job run as `python /repo/lab/<job>.py` also has lab/ first on sys.path, so no lab module shares a name
-# with an installed one; lab/tests/test_families.py checks that.
+# with an installed one; lab/tests/test_layout.py checks that.
 ENV PYTHONPATH=/repo
-# Every userdir subfolder, from freqtrade's own list. freqtrade creates missing ones itself, but its
-# check-then-create races when several freqtrade processes start at once (lab/crypto/backfill.py runs one
-# per exchange, the analysis one per worker) and the loser exits with FileExistsError.
-# lab/tests/test_backfill.py checks the image has them all. It also copies freqtrade's sample strategy in, which
-# the analysis would then scan as one of ours, so that file goes (the zoo and its samples retired in tr-575).
-RUN freqtrade create-userdir --userdir user_data && rm user_data/strategies/sample_strategy.py
 # The site's shell and shared parts (tokens, fonts, <kb-shell>, ui.css, kb-ui.js) are the pinned web-kit: the dotfiles fetch-kit.py, itself pinned by
 # commit and sha256 below, downloads it and checks every file against web/kit.lock, so a bad checksum fails the build. Needs no pip package.
 # After a kit bump run `kit-lock bump web/kit.lock`, which rewrites this ADD line too.

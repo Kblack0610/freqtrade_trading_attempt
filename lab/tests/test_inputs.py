@@ -19,16 +19,16 @@ FORECAST = {"properties": {"updateTime": "2026-11-15T10:12:00+00:00", "periods":
     {"startTime": "2026-11-16T06:00:00-05:00", "isDaytime": True, "temperature": 15, "temperatureUnit": "C"}]}}
 
 
-def test_every_input_a_family_or_strategy_reads_is_in_the_registry():
+def test_every_input_a_family_reads_is_in_the_registry():
     reg = inputs.load()
     for f in (families.Longshot, families.TTTotals, families.Weather, families.Observed):
         assert set(f.INPUTS) <= reg.keys(), f.name
-    taxonomy.load()  # every strategy's inputs and every signal_source
+    taxonomy.load()  # every entry's signal_source
 
 
 def test_an_input_without_its_fields_or_a_reader_without_a_limit_is_refused(tmp_path):
     text = inputs.CONFIG.read_text()
-    for broken in (text.replace('origin = "the exchange\'s OHLCV, via Freqtrade"\n', "", 1),
+    for broken in (text.replace('cadence = "each funding period"\n', "", 1),
                    text.replace("fresh_min = 180\n", "", 1)):
         path = tmp_path / "inputs.toml"
         path.write_text(broken)

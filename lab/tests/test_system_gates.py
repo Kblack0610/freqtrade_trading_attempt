@@ -1,5 +1,5 @@
 """lab/system/gates.py: each gate has a passing and a failing case, the five new meanings work as the plan says, the verdict
-has its four states, SystemD and the engine agree on forecasts and targets, and nothing in lab/system can send an order."""
+has its four states, and nothing in lab/system can send an order."""
 
 import ast
 from pathlib import Path
@@ -10,10 +10,9 @@ import pytest
 
 from lab.core import config
 from lab.money import guard
-from lab.system import engine, gates
+from lab.system import gates
 from lab.system.gates import Rows
 from lab.system.instruments import load_registry
-from lab.system.rules import load_rules
 
 CFG = config.load_config()
 REG = load_registry()
@@ -236,44 +235,10 @@ def test_guard_is_still_on():
     assert guard.GUARD_LIFTED is False
 
 
-# Parity with SystemD
-
-COINS = [n for n, i in REG.instruments.items() if i.asset_class == "crypto"]
-
-
-def coin_closes() -> dict[str, pd.Series]:
-    return {n: walk(i, 0.0008, 700) for i, n in enumerate(COINS)}
-
-
-def test_systemd_constants_are_read_from_its_source():
-    p = gates.systemd_params()
-    assert p == {"weights": {16: 0.42, 32: 0.16, 64: 0.42}, "fdm": 1.1, "idm": 1.33, "weight": 0.1, "vol_target": 0.2}
-
-
-def test_forecasts_and_targets_match_systemd_on_ten_pairs():
-    assert len(COINS) == 10
-    rows = gates.parity(coin_closes(), load_rules(), engine.load_book().capital)
-    assert [r["instrument"] for r in rows] == COINS
-    assert all(r["ok"] and r["days"] > 400 for r in rows), rows
-    assert max(r["forecast_diff"] for r in rows) < 1e-9
-
-
-def test_parity_catches_a_target_that_differs(monkeypatch):
-    real = engine.position
-    monkeypatch.setattr(engine, "position", lambda *a, **k: real(*a, **k) * 1.01)
-    assert not any(r["ok"] for r in gates.parity(coin_closes(), load_rules(), engine.load_book().capital))
-
-
-def test_parity_catches_a_forecast_that_differs(monkeypatch):
-    real = engine.combine
-    monkeypatch.setattr(engine, "combine", lambda f, w, fdm: real(f, w, fdm * 1.01))
-    assert not any(r["ok"] for r in gates.parity(coin_closes(), load_rules(), engine.load_book().capital))
-
-
 # Nothing in lab/system can send an order
 
 SYSTEM = Path(__file__).resolve().parents[1] / "system"
-ORDER_PATHS = ("lab.money", "lab.crypto", "lab.stages", "freqtrade")
+ORDER_PATHS = ("lab.money", "lab.stages", "freqtrade")
 
 
 @pytest.mark.parametrize("path", sorted(SYSTEM.glob("*.py")), ids=lambda p: p.name)

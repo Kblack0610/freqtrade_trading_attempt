@@ -67,6 +67,6 @@ These live in the [README](../README.md):
 - [Run locally](../README.md#run-locally): migrations and tests against a throwaway Postgres.
 - [CI](../README.md#ci): what `.forgejo/workflows/image.yml` runs before an image is published.
 - [Releases](../README.md#releases): how `.forgejo/workflows/cut.yml` makes a `v*` tag and its release.
-- [Price data](../README.md#price-data) and [The database](../README.md#the-database): backfill, venues and the numbered migrations.
+- [Price data](../README.md#price-data) and [The database](../README.md#the-database): engine prices, swap funding, survivorship closes and the numbered migrations.
 - [The site](../README.md#the-site), [Watcher](../README.md#watcher) and [Metrics](../README.md#metrics): the pages, the daily loss watch and the exporter.
 - [Troubleshooting](../README.md#troubleshooting): symptom, cause, fix.

@@ -14,16 +14,12 @@ All times UTC. Home-config `apps/freqtrade/` owns the current schedules and plac
 
 | When | Job | What it does | Measured length |
 |---|---|---|---|
-| hourly at :20 | `freqtrade-backfill` | New candles for the league exchanges | about 2 minutes |
-| hourly at :50 | `freqtrade-backfill-research` | New and older candles for okx and kucoin | about 1 minute once caught up |
-| 00:45 | `freqtrade-candles-publish` | Copies the changed candle files to MinIO | about 1 minute (0.02 h on 2026-11-12) |
 | every 5 min | `trader-markets-recorder`, `-recorder-polymarket-us`, `-recorder-predictit`, `-recorder-manifold` | One sweep of every open market per venue (Kalshi, Polymarket US, PredictIt, Manifold) into Postgres and MinIO | a Kalshi sweep 3 to 4.5 minutes (measured 2026-11-06) |
 | every 15 min | `trader-markets-recorder-polymarket` | The same sweep for Polymarket global | about 10 minutes |
 | every 6 h at :07 | `trader-markets-recorder-odds-api` | Sportsbook odds | not measured |
 | every 3 h at :00, :01, :02 | `trader-markets-history-settled`, `-history-bars` (`0 1-23/3`), `-history-trades` (`0 2-23/3`) | Backfill of markets that settled before the recorder started | settled 0.84 h; bars and trades hit their 2 h limit (DeadlineExceeded) on most runs |
 | 01:30 | `trader-markets-compact` | Folds each settled day's quote parts into one object | about 1 minute |
 | daily 05:35 | `freqtrade-funding` | Funding rates and open interest of the okx and kucoin swaps | under a minute (0.01 h) |
-| Sunday 02:50 | `freqtrade-lab-backup` | Tars the lab volume to the NAS | 0.11 h (2026-11-08) |
 
 Schedules are read from home-config `apps/freqtrade`; the markets jobs are described in [markets.md](markets.md). Lengths are start to completion of the Jobs `kubectl -n freqtrade get jobs` still holds (about 6 days, 2026-11-06 to 12); a Job past its deadline has no completion time and the column says so.
 
@@ -32,7 +28,7 @@ Schedules are read from home-config `apps/freqtrade`; the markets jobs are descr
 
 A backtest is only as good as its candles. A candle is one time bar of a pair: open, high, low, close and volume.
 
-- `lab/crypto/backfill.py` keeps, per exchange, pair and timeframe (1m to 1d), every candle the exchange will give, prepended back to a floor per timeframe, less the flat zero-volume padding an exchange serves for a suspended market (binanceus 1d across its 2023-07 to 2025-02 USD suspension), and writes what it holds to `data_coverage`.
+- `lab/system/prices.py` writes each registry instrument's daily close to `instrument_prices`. The candle collector retired in tr-697; `pair_closes` keeps the binanceus daily closes it left, delisted pairs included.
 - Kraken's past comes from its published archive and its present from the newest candles each hour, because Kraken's API only serves recent candles.
 - OKX 1m history comes from OKX's monthly files, minutes instead of the day its API would take. Coinbase serves no 4h, so 4h is built from its 1h.
 - **The pair list is survivor-only.** Whitelists are today's most traded pairs. The system's survivorship test instead reads the listed and delisted pairs from `pair_closes`.

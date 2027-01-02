@@ -15,7 +15,6 @@ import ast
 import base64
 import dataclasses
 import datetime as dt
-import json
 from pathlib import Path
 from typing import Callable
 from urllib.parse import urlparse
@@ -37,7 +36,6 @@ from lab.stages.recorder import load_config
 REPO = Path(__file__).resolve().parents[2]
 UTC = dt.timezone.utc
 NOW = dt.datetime(2026, 11, 10, 12, tzinfo=UTC)
-CREDENTIALS = ("key", "secret", "password", "uid", "private_key", "walletAddress")
 
 # 1. Ledger ----------------------------------------------------------------------------------------------------------
 
@@ -280,11 +278,7 @@ MONEY_MAP = {
     ("lab/money/wallet.py", "Esplora"): Client("none", why="the Trezor watch: public addresses on a block explorer, GET only"),
     ("lab/events/links.py", "Llm"): Client("none", why="our LiteLLM gateway: market text in, no account"),
     ("lab/healthcheck.py", "healthy"): Client("none", why="our own pod's health endpoint"),
-    ("lab/crypto/archive.py", "<module>"): Client("none", why="public candle archives (Kraken zips, the OKX listing and files)"),
     ("lab/futures/funding.py", "Ccxt"): Client("none", why="public funding and open interest through ccxt, no key"),
-    ("lab/crypto/listings.py", "<module>"): Client("none", why="Binance.US public exchangeInfo and klines, GET only, no key"),
-    ("lab/crypto/backfill.py", "Cli"): Client("none", why="public candles through ccxt, no key"),
-    ("lab/crypto/pairs.py", "main"): Client("none", why="public tickers through ccxt, no key"),
     ("web/auth.py", "login_for_code"): Client("none", why="Forgejo sign-in for the read-only site"),
 }
 TRADERS = {k: c for k, c in MONEY_MAP.items() if c.kind != "none"}
@@ -417,13 +411,3 @@ def test_a_manifold_bet_is_a_limit_that_expires_on_its_own():
 
 
 # 3. Refusals --------------------------------------------------------------------------------------------------------
-
-
-def test_the_shipped_configs_are_dry_run_with_no_exchange_keys():
-    base = json.loads((REPO / "user_data" / "config.base.json").read_text())
-    assert base["dry_run"] is True and base.get("trading_mode", "spot") == "spot"
-    exchanges = sorted((REPO / "user_data" / "exchanges").glob("*.json"))
-    assert exchanges
-    for p in exchanges:
-        ex = json.loads(p.read_text()).get("exchange", {})
-        assert not any(ex.get(f) for f in CREDENTIALS), f"{p.name} carries a credential"

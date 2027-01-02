@@ -1,6 +1,5 @@
-"""lab/system/survivorship.py and the daily closes it reads (lab/crypto/listings.py store_closes): the copy writes only
-finished days and rewrites only a changed pair, the two books stop at the lockbox and differ by the delisted pairs, and
-the gate passes and fails on its two conditions."""
+"""lab/system/survivorship.py on the daily closes in pair_closes: the two books stop at the lockbox and differ by
+the delisted pairs, and the gate passes and fails on its two conditions."""
 
 import dataclasses
 import datetime as dt
@@ -10,7 +9,6 @@ import pandas as pd
 import pytest
 
 from lab.core import config
-from lab.crypto import backfill, listings
 from lab.system import store, survivorship as sv
 from lab.system.instruments import load_registry
 
@@ -79,49 +77,9 @@ def test_the_gate_fails_under_the_coverage_bar_or_on_a_loss():
     assert not sv.survivorship_verdict(pd.Series(dtype=float), pd.Series(dtype=float), {"share": None}, CONF)["pass"]
 
 
-# The copy from the volume
-
-@pytest.fixture
-def volume(monkeypatch, tmp_path):
-    monkeypatch.setattr(backfill, "RESULTS", tmp_path)
-    backfill.datadir("binanceus").mkdir(parents=True)
-
-
-def write_daily(pair, start, closes):
-    days = pd.date_range(start, periods=len(closes), freq="D", tz=UTC)
-    df = pd.DataFrame({"date": days, "open": closes, "high": closes, "low": closes, "close": closes, "volume": 1.0})
-    df.to_feather(backfill.series_file("binanceus", pair, "1d"))
-
-
 def windows(conn, rows):
     conn.cursor().executemany("INSERT INTO pair_windows (exchange, pair, status, first_ts, last_ts) VALUES "
                               "('binanceus', %s, %s, %s, %s)", rows)
-
-
-def test_store_closes_writes_finished_days_and_rewrites_only_a_changed_pair(conn, volume):
-    t = dt.datetime(2026, 1, 1, tzinfo=UTC)
-    windows(conn, [("BTC/USDT", "TRADING", t, t + dt.timedelta(days=4)), ("SRM/USDT", "BREAK", t, t + dt.timedelta(days=1)),
-                   ("NOFILE/USDT", "BREAK", t, t)])
-    write_daily("BTC/USDT", "2026-01-01", [1.0, 2.0, 3.0, 4.0, 5.0])
-    write_daily("SRM/USDT", "2026-01-01", [9.0, 8.0])
-    today = dt.date(2026, 1, 5)  # BTC's 2026-01-05 candle is still trading
-    assert listings.store_closes(conn, today) == {"written": 2, "same": 0, "missing": 1}
-    rows = conn.execute("SELECT pair, day, close FROM pair_closes ORDER BY pair, day").fetchall()
-    assert [r for r in rows if r[0] == "BTC/USDT"][-1] == ("BTC/USDT", dt.date(2026, 1, 4), 4.0)
-    assert len(rows) == 6
-
-    assert listings.store_closes(conn, today) == {"written": 0, "same": 2, "missing": 1}
-    write_daily("SRM/USDT", "2025-12-31", [7.0, 9.0, 8.0])  # the file reached further back
-    assert listings.store_closes(conn, today)["written"] == 1
-    assert conn.execute("SELECT min(day), count(*) FROM pair_closes WHERE pair = 'SRM/USDT'").fetchone() == \
-        (dt.date(2025, 12, 31), 3)
-
-
-def test_a_live_pair_fetches_its_whole_daily_window():
-    first, last = dt.datetime(2019, 9, 23, tzinfo=UTC), dt.datetime(2026, 12, 1, tzinfo=UTC)
-    got = dict(listings.series("TRADING", first, last, ["1h", "1d"]))
-    assert got["1d"] == first, "1d from the pair's first candle"
-    assert got["1h"] == pd.Timestamp(listings.UNIVERSE_FROM, tz="UTC").to_pydatetime(), "other timeframes from UNIVERSE_FROM"
 
 
 # The two books against a database

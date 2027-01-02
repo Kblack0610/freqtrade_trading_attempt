@@ -6,7 +6,7 @@ time, the ones it later delisted included, and not only over today's survivors?
 
 The registry's coins are today's liquid survivors. This replays the same rule set, book and sim.simulate call as
 lab/system/backtest.py over every binanceus USDT pair in pair_windows, from the daily closes in pair_closes
-(lab/crypto/listings.py copies them from the lab volume), into two books cut at the lockbox date and rewritten on each
+(frozen since 2027-01-02: no job adds a pair, a close or a delisting), into two books cut at the lockbox date and rewritten on each
 run:
 
   survivorship  every pair, each tradable only while it has closes: listed pairs join as their history starts, a
@@ -37,7 +37,7 @@ from lab.system import engine, sim, store
 from lab.system.instruments import Instrument, Registry, load_registry
 from lab.system.rules import load_rules
 
-LISTINGS_VENUE = "binanceus"  # the venue of pair_windows and pair_closes (lab/crypto/listings.py, gone with P11)
+LISTINGS_VENUE = "binanceus"  # the venue of pair_windows and pair_closes (frozen, nothing writes them)
 BLOCK = 1e-8  # the finest step a binanceus symbol has: its own lot sizes are not stored, so the size filter does not bind
 BOOKS = (store.SURVIVORSHIP, store.SURVIVORS)
 
@@ -114,7 +114,7 @@ def replay_books(conn) -> dict[str, sim.Result]:
     mkt = market(conn, listed)
     first, last = mkt.first_day(), mkt.last_day()
     if first is None or last is None:
-        raise RuntimeError(f"pair_closes holds no {LISTINGS_VENUE} close before the lockbox date: run the backfill job first")
+        raise RuntimeError(f"pair_closes holds no {LISTINGS_VENUE} close before the lockbox date: restore it from a database backup")
     days = [first + i * sim.DAY for i in range((last - first).days + 1)]
     pairs = {store.SURVIVORSHIP: sorted(listed.closes),
              store.SURVIVORS: sorted(p for p in listed.closes if listed.windows[p][0] == "TRADING")}

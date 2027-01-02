@@ -47,9 +47,9 @@ Run every tradable strategy on binanceus only, one bot each, under its own setti
 
 ## Strategy families
 
-Every family marked retired below left the repo with the zoo (tr-575, 2026-12): only the system (`user_data/strategies/system/`) and the bias controls (`lookahead_bias/`) are still scanned. Their trials stay in the register, so each one still counts toward deflation. The table records what was tried.
+Every family marked retired below left the repo with the zoo (tr-575, 2026-12), and the last strategy files (`user_data/`, the generator `lab/families/`) with the candles (tr-697, 2027-01-02): nothing is scanned now. Their trials stay in the register, so each one still counts toward deflation. The table records what was tried.
 
-Status is `scanned` (in `user_data/strategies/`, backtested nightly, a counted trial), `staged` (in `lab/families/`, loads and is checked but adds no trials; none today) or `blocked`. The generated families run each strategy on a timeframe ladder (15m, 1h, 4h, 1d) for the holding-period axis below; the candlestick family stays on 1h, as it is already the largest. The family of each scanned class is in `lab/crypto/families.toml`.
+Status is `scanned` (in `user_data/strategies/`, backtested nightly, a counted trial), `staged` (in `lab/families/`, loads and is checked but adds no trials; none today) or `blocked`. The generated families run each strategy on a timeframe ladder (15m, 1h, 4h, 1d) for the holding-period axis below; the candlestick family stays on 1h, as it is already the largest. The family of each scanned class was in the method catalog tr-697 deleted.
 
 | Family | Status | In the repo |
 |---|---|---|
@@ -84,14 +84,14 @@ The catalogue above says which mechanisms exist. A strategy's label does not pro
 
 | Axis | Buckets | Read from |
 |---|---|---|
-| Mechanism | the family in `lab/crypto/families.toml` | the family tag, checked against returns (below) |
+| Mechanism | the method family of the strategy class | the family tag, checked against returns (below) |
 | Holding period | median trade under 1 h, 1 h to 1 day, 1 to 7 days, over 7 days | trade durations |
 | Climate it earns in | each BTC trend bucket (up, down, flat) by volatility tercile where the interval's low end is above 0 | retired in tr-606 |
 | Venue | binanceus, coinbase, kraken, okx, kucoin | the backtest's exchange |
 | Trade frequency | trades a month, in terciles across the scanned strategies | trade counts |
 
 - **A cell's elite** is the strategy x venue with the highest low end of the 365-day Sharpe interval among those in the cell, the same score `aggressive` ranks by. `diversity.py` builds the cells from `[diversity]` in `lab/core/gates.toml`.
-- **Two strategies are one** when their daily returns correlate at |rho| over 0.5 (the correlation matrix behind the `max_rho` promote gate), whatever cells they sit in. A family tag that disagrees with that, such as a "trend" strategy at rho 0.9 with a mean-reversion one, is fixed in `lab/crypto/families.toml`.
+- **Two strategies are one** when their daily returns correlate at |rho| over 0.5 (the correlation matrix behind the `max_rho` promote gate), whatever cells they sit in. A family tag that disagrees with that, such as a "trend" strategy at rho 0.9 with a mean-reversion one, was fixed in that catalog.
 - **A diverse pick** is greedy: the best elite first, then each next elite whose edge before fees is above 0 on its own venue and on okx or kucoin, and whose BTC-residual daily returns have |rho| 0.5 or under to every one already picked (the picker was retired in tr-606). BTC is taken out first because it is the one source most strategies share: on 2026-11-09 the first principal component of the binanceus 365-day matrix was 28% of the variance at rho 0.84 with BTC, and the effective count was 10.9 raw, 27.6 with BTC removed (tr-211). The pick prints the picks' residual effective count beside that of the same number of best elites with no cut; it is a report, not a gate.
 - **Residual clusters** are the bets the returns say there are, beside the family labels, which are weak (within-family rho 0.28, across families 0.19, tr-211). The nightly analysis (`analyze.py` `cluster_rows`, `diversity.py` `clusters`) takes BTC out of each series' last 365 days per venue, then clusters on 1 - |rho| with average linkage cut at the same 0.5, into `residual_clusters`; `residual_venues` keeps each venue's cluster count and residual effective count. A cluster holding several families is one bet under several names.
 

@@ -4,7 +4,7 @@ This ledger maps each rule of Robert Carver's *Systematic Trading* (Harriman Hou
 
 The book is paraphrased and cited by chapter and table number, never quoted past a phrase, because this repo is public and the epub stays out of it. Numbers come from the book's text and tables, checked on 2026-12-07 against every chapter, the Epilogue, the Glossary and Appendices A to D.
 
-Where the repo stands: the lab's statistics follow Lopez de Prado more than Carver, and on statistics they are stronger (a block-bootstrap Sharpe interval, deflated Sharpe, a trial register, a lockbox). Part three, the Framework, is in place since all six phases landed: one system, SystemD, with a combined forecast, volatility-targeted sizing and an inertia buffer, replaced the 208 on/off strategy files. A row whose Closes cell is `-` names a gap no phase closes.
+Where the repo stands: the lab's statistics follow Lopez de Prado more than Carver, and on statistics they are stronger (a block-bootstrap Sharpe interval, deflated Sharpe, a trial register, a lockbox). Part three, the Framework, is in place since all six phases landed: one system, SystemD, with a combined forecast, volatility-targeted sizing and an inertia buffer, replaced the 208 on/off strategy files. SystemD and its generator left the repo in tr-697 (2027-01-02), and the engine `lab/system/` runs the same rules; a path below under `user_data/` or `lab/families/` is the file as of commit `f955101`. A row whose Closes cell is `-` names a gap no phase closes.
 
 ## The phases
 
