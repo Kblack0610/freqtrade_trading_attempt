@@ -12,6 +12,9 @@ on:
 
 env:
   IMAGE: git.kblab.me/kblack0610/trader
+  # ms-a2's pull-through cache (home-config apps/ci-registry). Only the test shards read it, so one
+  # of the four copies the image from Forgejo; `publish` pulls what it ships from Forgejo over TLS.
+  LAN_CACHE: 192.168.1.28:30500
 
 jobs:
   # gitleaks over the commits this push or PR adds. History before 2026-11 holds freqtrade API
@@ -145,8 +148,13 @@ jobs:
           REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
         run: |
           printf '%s' "$REGISTRY_TOKEN" | docker login "${IMAGE%%/*}" -u "$REGISTRY_USER" --password-stdin
-          docker pull "$IMAGE:ci-$GITHUB_SHA"
-          docker tag "$IMAGE:ci-$GITHUB_SHA" trader:ci
+          ref="$LAN_CACHE/$IMAGE:ci-$GITHUB_SHA"
+          docker pull "$ref" || {
+            echo "::warning::the LAN cache did not serve the image; pulling it from Forgejo"
+            ref="$IMAGE:ci-$GITHUB_SHA"
+            docker pull "$ref"
+          }
+          docker tag "$ref" trader:ci
       # The test container is a sibling on the dind daemon, so it joins this job's network, where
       # the service answers as `postgres`. The job container's hostname is its container id.
       - name: Migrate twice, then this shard's unit and database tests (lab/tests/conftest.py)
