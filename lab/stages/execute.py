@@ -60,10 +60,10 @@ def refresh(conn, client: AlpacaPaper, book: str, now: dt.datetime) -> None:
 
 def missing(spec: books.Spec, state, last: dt.date, at_broker: dict[str, float], working: set[str]) -> list[Order]:
     """The orders that take the broker to the book's shares once its pending trades fill. An instrument with an order
-    still working waits for it. One order cannot cross zero at Alpaca, so a change of side closes first and the next pass
-    opens the rest."""
+    still working waits for it; one off the account's list is sold out of. One order cannot cross zero at Alpaca, so a
+    change of side closes first and the next pass opens the rest."""
     out = []
-    for name, inst in sorted(spec.registry.instruments.items()):
+    for name, inst in sorted(spec.registry.known.items()):
         if name in working:
             continue
         day, trade = state.pending.get(name, (last, 0.0))
@@ -110,7 +110,8 @@ def execute_book(conn, client: AlpacaPaper, spec: books.Spec, now: dt.datetime) 
         # The day's first comparison stands: a later run may read the broker after another session's fills.
         cur.executemany("INSERT INTO system_broker_held (book, day, instrument, held) VALUES (%s, %s, %s, %s) "
                         "ON CONFLICT DO NOTHING",
-                        [(spec.name, last, n, at_broker.get(i.symbol, 0.0)) for n, i in spec.registry.instruments.items()])
+                        [(spec.name, last, n, at_broker.get(i.symbol, 0.0)) for n, i in spec.registry.known.items()
+                         if n in spec.registry.instruments or state.held.get(n) or at_broker.get(i.symbol)])
     working = {r[0] for r in conn.execute("SELECT instrument FROM system_orders WHERE book = %s AND NOT done", (spec.name,))}
     orders = missing(spec, state, last, at_broker, working)
     if orders and not client.takes_close_orders(now):

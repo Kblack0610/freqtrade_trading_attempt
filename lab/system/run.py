@@ -45,7 +45,7 @@ def book_pass(conn, spec: books.Spec, market, now: dt.datetime | None = None,
     days = [first + i * sim.DAY for i in range((last - first).days + 1)]
     if not days:
         return []
-    prep = prepared.select(spec.registry.instruments) if prepared is not None else sim.prepare(spec.registry, rules, market)
+    prep = prepared if prepared is not None else sim.prepare(spec.registry, rules, market)
     result = sim.simulate(book, spec.registry, rules, prep, state, days, market.final)
     store.write_result(conn, spec.name, store.PAPER, result)
     replay_paper(conn, spec.name, book, spec.registry, rules, prep, market.final)

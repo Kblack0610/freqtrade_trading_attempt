@@ -162,12 +162,13 @@ def rebalance(book: Book, registry: Registry, rules: RuleSet, inputs: Mapping[st
     An instrument with no volatility yet or too expensive to trade (Ch12) is out of the weights; one whose forecast-20
     position is under book.min_blocks blocks is dropped and the weights redone until none is (dropping one only raises
     the others). A missing price keeps its weight but trades nothing that day; so does a missing forecast. An excluded
-    instrument trades to flat."""
+    instrument trades to flat, and so does one of registry.closing, which has a line only when it has inputs."""
     if book.capital is None:
         raise ValueError("opening capital is unresolved")
-    insts = registry.instruments
-    excluded: dict[str, str] = {}
-    for n, inst in insts.items():
+    leaving = {n: i for n, i in registry.closing.items() if n in inputs}
+    insts = {**registry.instruments, **leaving}
+    excluded = {n: "off the account's list" for n in leaving}
+    for n, inst in registry.instruments.items():
         x = inputs.get(n)
         if x is None or not _ok(x.vol):
             excluded[n] = "no volatility"

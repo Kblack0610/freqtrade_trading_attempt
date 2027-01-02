@@ -32,7 +32,7 @@ def replay_book(conn, now: dt.datetime, spec: books.Spec | None = None,
     if first is None or last is None:
         raise RuntimeError("instrument_prices holds no closes before the lockbox date")
     days = [first + i * sim.DAY for i in range((last - first).days + 1)]
-    prep = prepared.select(spec.registry.instruments) if prepared is not None else sim.prepare(spec.registry, rules, market)
+    prep = prepared if prepared is not None else sim.prepare(spec.registry, rules, market)
     result = sim.simulate(spec.book, spec.registry, rules, prep,
                           sim.State(spec.book.capital), days, market.final)
     store.write_result(conn, spec.name, store.BACKTEST, result, replace=True, daily_only=bool(spec.account.balance))

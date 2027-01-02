@@ -287,3 +287,30 @@ def test_a_variants_trial_changes_with_its_weights_and_not_with_a_new_rule_at_we
     wider = dataclasses.replace(rs, rules={**rs.rules, "idle": idle})
     assert store.book_variant(dataclasses.replace(spec, rules=wider)) == name
     assert store.book_variant(dataclasses.replace(spec, rules=rs.reweighted({"carry": 1.0}))) != name   # the control
+
+
+def test_an_instrument_taken_off_the_accounts_list_leaves_the_stored_book(conn, monkeypatch):
+    """Through the database: the nights after the list loses it sell it, then store no line for it."""
+    from web import system
+    from lab.tests.test_web_system import reader
+    end = dt.date(2027, 1, 12)
+    fill_prices(conn, end + 3 * sim.DAY)
+    paper_pass(conn, now_after(end - sim.DAY))
+    paper_pass(conn, now_after(end))
+    state, _ = store.load_state(conn, books.MAIN, store.PAPER, 10_000.0)
+    name = next(n for n, h in sorted(state.held.items()) if h and REG.instruments[n].asset_class == "crypto")
+    spec = books.load_spec()
+    account = dataclasses.replace(spec.account, instruments=tuple(n for n in spec.account.instruments if n != name))
+    short = dataclasses.replace(spec, registry=books.holdable(load_registry(), account))
+    monkeypatch.setattr(books, "load_books", lambda: {books.MAIN: short})
+    seen = []
+    for i in (1, 2, 3):
+        now = now_after(end + i * sim.DAY)
+        assert run.book_pass(conn, short, store.load_market(conn, load_registry(), now), now) == [end + i * sim.DAY]
+        seen.append(conn.execute("SELECT held, trade FROM system_positions WHERE book = 'main' AND run = 'paper' AND day = %s "
+                                 "AND instrument = %s", (end + i * sim.DAY, name)).fetchall())
+        view = system.steps(reader(conn), short, name, store.PAPER, end + i * sim.DAY)
+        assert (view is None) == (i == 3)
+        assert list(system.holders(reader(conn), name)) == ([] if i == 3 else [books.MAIN])  # its page opens until it is gone
+    (held, trade), = seen[0]
+    assert held and trade == -held and seen[1:] == [[(0.0, 0.0)], []]

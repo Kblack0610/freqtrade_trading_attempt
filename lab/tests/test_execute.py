@@ -1,6 +1,7 @@
 """lab/stages/execute.py against a fake Alpaca paper account: the book's trades go out once as whole-share market-on-close
 orders, the fills come back into system_orders, and every way the two can differ is reported."""
 
+import dataclasses
 import datetime as dt
 import tomllib
 
@@ -10,6 +11,7 @@ import requests
 from lab.money import broker
 from lab.stages import execute
 from lab.system import books
+from lab.system.instruments import load_registry
 from lab.tests.test_broker import PAPER, Resp
 
 UTC = dt.timezone.utc
@@ -180,6 +182,17 @@ def test_a_change_of_side_closes_first_and_opens_the_rest_on_the_next_pass(conn)
     paper_day(conn, DAY + ONE, {"SPY": (-3, 0)})
     sent, = run(conn, s, NIGHT + ONE)
     assert sent.qty == -3
+
+
+def test_shares_of_an_instrument_off_the_list_are_sold_at_the_broker_too(conn):
+    spec = books.load_spec(BOOK)
+    account = dataclasses.replace(spec.account, instruments=tuple(n for n in spec.account.instruments if n != "TLT"))
+    spec = dataclasses.replace(spec, registry=books.holdable(load_registry(), account))
+    s = Alpaca({"TLT": 4})
+    paper_day(conn, DAY, {"TLT": (4, -4)})
+    assert [(o.instrument, o.qty) for o in execute.execute_book(conn, client(s), spec, NIGHT)] == [("TLT", -4)]
+    held = dict(conn.execute("SELECT instrument, held FROM system_broker_held").fetchall())
+    assert held["TLT"] == 4 and held.keys() == {*spec.registry.instruments, "TLT"}
 
 
 def test_a_weekend_pass_leaves_an_open_order_alone(conn):

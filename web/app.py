@@ -338,7 +338,7 @@ def instruments_page(request: Request):
 def instrument_page(request: Request, name: str, book: str = "", run: str = system_store.PAPER, day: str = ""):
     """One instrument's five-step calculation on one stored day of a book's run: `book`, or the first that may hold it."""
     user_of(request)
-    holders = {n: s for n, s in system.opened(rows).items() if name in s.registry.instruments}
+    holders = system.holders(rows, name)
     if not holders:
         raise HTTPException(404, f"No book holds an instrument named {name}")
     book = book or next(iter(holders))

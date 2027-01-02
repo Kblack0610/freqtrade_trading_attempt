@@ -171,12 +171,12 @@ def test_shared_preparation_equals_the_standalone_calculation():
     registry = load_registry()
     mkt = market(n=100)
     main = books.load_spec().registry
-    shared = sim.prepare(registry, load_rules(), mkt).select(main.instruments)
-    standalone = sim.prepare(main, load_rules(), mkt)
+    shared, standalone = sim.prepare(registry, load_rules(), mkt), sim.prepare(main, load_rules(), mkt)
+    a, b = ([p.names.index(n) for n in main.instruments] for p in (shared, standalone))
     for field in ("price", "mark", "vol", "cost_vol", "rate"):
-        np.testing.assert_equal(getattr(shared, field), getattr(standalone, field))
+        np.testing.assert_equal(getattr(shared, field)[:, a], getattr(standalone, field)[:, b])
     for name in shared.rule_names:
-        np.testing.assert_equal(shared.forecasts[name], standalone.forecasts[name])
+        np.testing.assert_equal(shared.forecasts[name][:, a], standalone.forecasts[name][:, b])
 
 
 def test_sell_assessment_and_minimum_quantity_are_enforced():

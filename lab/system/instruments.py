@@ -6,7 +6,7 @@ APIs; pure apart from reading the TOML file.
 import math
 import tomllib
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from lab.core import risk
@@ -47,8 +47,14 @@ class Instrument:
 
 @dataclass(frozen=True)
 class Registry:
+    """What a book may hold, and `closing`: what it may only sell out of, should it still hold any (books.holdable)."""
     instruments: dict[str, Instrument]
     groups: dict[str, float]
+    closing: dict[str, Instrument] = field(default_factory=dict)
+
+    @property
+    def known(self) -> dict[str, Instrument]:
+        return {**self.instruments, **self.closing}
 
     def weights(self, names: Iterable[str]) -> dict[str, float]:
         """Handcrafted instrument weights over `names` (Ch4 Table 8, Ch11): each group holding one of them gets its

@@ -85,6 +85,8 @@ class State:
 
 @dataclass
 class Prepared:
+    """Every instrument's series, one column per name. A book reads only its registry's columns, so the night prepares once
+    for all of them: account terms affect sizing and fills only."""
     names: list[str]
     rule_names: list[str]
     calendar: pd.DatetimeIndex
@@ -96,14 +98,6 @@ class Prepared:
     rate: np.ndarray       # a coin's funding rate for each calendar day (NaN for an ETF)
     source: np.ndarray     # which of SOURCES it came from ("" for an ETF)
     ret: pd.DataFrame
-
-    def select(self, names) -> "Prepared":
-        """Reuse the night's forecasts for a registry subset; account terms affect sizing and fills only."""
-        names = list(names)
-        cols = [self.names.index(n) for n in names]
-        return Prepared(names, self.rule_names, self.calendar, self.price[:, cols], self.mark[:, cols],
-                        self.vol[:, cols], self.cost_vol[:, cols], {r: f[:, cols] for r, f in self.forecasts.items()},
-                        self.rate[:, cols], self.source[:, cols], self.ret[names])
 
 
 @dataclass
@@ -141,12 +135,12 @@ def prepare(registry: Registry, rules: RuleSet, market: Market) -> Prepared:
     if first is None or last is None:
         raise ValueError("no stored closes")
     cal = pd.date_range(first, last, freq="D")
-    names, rule_names = list(registry.instruments), list(rules.rules)
+    names, rule_names = list(registry.known), list(rules.rules)
     shape = (len(cal), len(names))
     price, mark, vol, cost_vol = (np.full(shape, np.nan) for _ in range(4))
     fc = {r: np.full(shape, np.nan) for r in rule_names}
     rate, source = np.full(shape, np.nan), np.full(shape, "", dtype=object)
-    for j, (n, inst) in enumerate(registry.instruments.items()):
+    for j, (n, inst) in enumerate(registry.known.items()):
         close = market.closes.get(n)
         if close is None or not len(close):
             continue
@@ -189,17 +183,22 @@ def simulate(book: Book, registry: Registry, rules: RuleSet, prep: Prepared, sta
     """Run `days` in order from `state` through engine.rebalance, one call per day. The days are consecutive calendar
     days of `prep`. Returns the rows of system_forecasts, system_positions, system_fills and system_daily, each without
     its book and run (store.write_result adds them), the funding sources of the coin-days and the state after the last
-    day."""
+    day. An instrument of registry.closing is in a day only while the state holds it or has an order for it."""
     out = Result()
     st = State(state.equity, dict(state.held), dict(state.pending))
-    names = prep.names
-    insts = registry.instruments
+    insts, col = registry.known, {n: j for j, n in enumerate(prep.names)}
+    unknown = ({n for n, h in st.held.items() if h} | st.pending.keys()) - insts.keys()
+    if unknown:
+        raise ValueError(f"{sorted(unknown)} held or ordered but not in the instrument registry, so nothing prices the exit: "
+                         "an instrument leaves the account's list first and the registry once every book is flat in it")
+    listed_ret = prep.ret[list(registry.instruments)]
     for day in days:
         i = prep.calendar.get_loc(pd.Timestamp(day))
-        before = prep.mark[i - 1] if i else np.full(len(names), np.nan)
+        before = prep.mark[i - 1] if i else np.full(len(prep.names), np.nan)
+        names = [*registry.instruments, *(n for n in registry.closing if st.held.get(n) or n in st.pending)]
         move = funding = borrow = cost = 0.0
-        for j, n in enumerate(names):
-            h = st.held.get(n, 0.0)
+        for n in names:
+            h, j = st.held.get(n, 0.0), col[n]
             if not h:
                 continue
             p0, p1 = before[j], prep.mark[i, j]
@@ -212,13 +211,12 @@ def simulate(book: Book, registry: Registry, rules: RuleSet, prep: Prepared, sta
                 funding -= h * ref * prep.rate[i, j]
             elif h < 0:
                 borrow -= abs(h) * ref * insts[n].borrow / YEAR
-        for j, n in enumerate(names):
-            if prep.source[i, j]:
-                out.funding_days[prep.source[i, j]] += 1
+        for n in names:
+            if prep.source[i, col[n]]:
+                out.funding_days[prep.source[i, col[n]]] += 1
 
         for n, (decided, qty) in list(st.pending.items()):
-            j = names.index(n)
-            px = prep.price[i, j]
+            px = prep.price[i, col[n]]
             if not _finite(px):
                 continue
             fee = abs(qty) * px * (insts[n].cost_bps + (insts[n].sell_bps if qty < 0 else 0.0)) / 1e4
@@ -229,10 +227,11 @@ def simulate(book: Book, registry: Registry, rules: RuleSet, prep: Prepared, sta
             del st.pending[n]
 
         inputs = {}
-        for j, n in enumerate(names):
+        for n in names:
+            j = col[n]
             inputs[n] = Inputs(_none(prep.price[i, j]), _none(prep.vol[i, j]),
                                {r: float(prep.forecasts[r][i, j]) for r in prep.rule_names}, _none(prep.cost_vol[i, j]))
-        corr = prep.ret.iloc[max(0, i + 1 - CORR_DAYS):i + 1].corr(min_periods=CORR_MIN)
+        corr = listed_ret.iloc[max(0, i + 1 - CORR_DAYS):i + 1].corr(min_periods=CORR_MIN)
         reb = engine.rebalance(book, registry, rules, inputs, st.held, corr)
         for line in reb.lines:
             out.positions.append((day, line.name, line.price, line.combined, line.fdm, line.vol,
@@ -243,7 +242,7 @@ def simulate(book: Book, registry: Registry, rules: RuleSet, prep: Prepared, sta
                     out.forecasts.append((day, line.name, r, f, line.rule_weights.get(r, 0.0)))
             if line.trade:
                 st.pending[line.name] = (day, line.trade)
-        gross = sum(abs(h * prep.mark[i, names.index(n)]) for n, h in st.held.items() if h)
+        gross = sum(abs(h * prep.mark[i, col[n]]) for n, h in st.held.items() if h)
         pnl = move + funding + borrow - cost
         st.equity += pnl
         out.daily.append((day, st.equity, pnl, cost, funding, gross, reb.idm, reb.scale, borrow))

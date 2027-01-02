@@ -38,6 +38,9 @@ NEIGHBOURS = """SELECT (SELECT max(day) FROM system_positions WHERE book = %(boo
                                 AND instrument = %(name)s AND day > %(day)s) AS next"""
 EQUITY = "SELECT day, equity FROM system_daily WHERE book = %s AND run = %s ORDER BY day"
 POSITIONS = "SELECT * FROM system_positions WHERE book = %s AND run = %s AND day = %s ORDER BY instrument"
+ON_NEWEST_DAY = """SELECT p.book FROM (SELECT book, max(day) AS day FROM system_daily WHERE run = %(run)s GROUP BY book) n
+                  JOIN system_positions p ON p.book = n.book AND p.run = %(run)s AND p.day = n.day
+                  WHERE p.instrument = %(name)s"""
 POSITION = "SELECT * FROM system_positions WHERE book = %s AND run = %s AND day = %s AND instrument = %s"
 FORECASTS = """SELECT rule, forecast, weight FROM system_forecasts
 WHERE book = %s AND run = %s AND day = %s AND instrument = %s"""
@@ -66,6 +69,14 @@ def opened(rows: Rows) -> dict[str, books.Spec]:
     stored = {r["book"]: r["capital"] for r in rows(OPENINGS)}
     return {n: dataclasses.replace(s, book=dataclasses.replace(s.book, capital=stored.get(n, s.book.capital)))
             for n, s in books.load_books().items()}
+
+
+def holders(rows: Rows, name: str) -> dict[str, books.Spec]:
+    """The books that may hold the instrument, then those still selling out of it after it left their list."""
+    specs = opened(rows)
+    leaving = {r["book"] for r in rows(ON_NEWEST_DAY, {"run": store.PAPER, "name": name})}
+    return {n: s for n, s in specs.items() if name in s.registry.instruments} \
+        | {n: s for n, s in specs.items() if n in leaving and name in s.registry.closing}
 
 
 def copies_view(rows: Rows, specs: dict[str, books.Spec]) -> list[dict]:
@@ -97,7 +108,7 @@ def book_view(rows: Rows, spec: books.Spec) -> dict:
     day = (rows(LAST_DAY, (spec.name, store.PAPER, None, None)) or [None])[0]
     positions = rows(POSITIONS, (spec.name, store.PAPER, day["day"])) if day else []
     for p in positions:
-        inst = registry.instruments.get(p["instrument"])
+        inst = registry.known.get(p["instrument"])
         p["group"] = inst.group if inst else "-"
     positions.sort(key=lambda p: (p["held"] == 0 and p["trade"] == 0, p["group"], p["instrument"]))
     backtest = rows(EQUITY, (spec.name, store.BACKTEST))
@@ -131,7 +142,7 @@ def steps(rows: Rows, spec: books.Spec, name: str, run: str = store.PAPER, day: 
     found = rows(POSITION, (book_name, run, d, name))
     if not found:
         return None
-    p, inst, book = found[0], spec.registry.instruments[name], spec.book
+    p, inst, book = found[0], spec.registry.known[name], spec.book
     forecasts = []
     for f in sorted(rows(FORECASTS, (book_name, run, d, name)), key=lambda f: list(rules).index(f["rule"])
                     if f["rule"] in rules else len(rules)):

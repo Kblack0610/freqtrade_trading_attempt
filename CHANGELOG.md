@@ -34,6 +34,7 @@ Notable changes to the trader strategy repo, newest first. The image is built on
 
 ### Fixed
 
+- System: an instrument taken out of an account's list while its book holds it is sold at the next close and dropped, at Alpaca too. Before, that book's pass failed every night.
 - Status: an instrument that was never priced counts as unpriced. It was missing from both numbers of the card, so 22 of 23 priced read "22 of 22" (#57).
 - Sign-in: a code Forgejo refuses, or Forgejo not answering, shows a message with a 502 instead of a bare 500 at `/oauth/callback` (#58).
 - Sign-in: a session cookie with a non-ASCII signature reads as signed out. It was a 500 on every page, `/login` included (#59).

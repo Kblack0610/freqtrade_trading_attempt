@@ -110,20 +110,22 @@ def load_accounts(path: Path = ACCOUNTS) -> dict[str, Account]:
 
 
 def holdable(registry: Registry, account: Account, short: bool = True) -> Registry:
-    """The registry as the account sees it: only its classes, and no short where the account or the book may not short."""
+    """The registry as the account sees it: only its classes, and no short where the account or the book may not short.
+    Every other instrument is `closing`, at the account's terms: a book that holds one taken off the list trades it to zero."""
     unknown = set(account.instruments) - registry.instruments.keys()
     if unknown:
         raise ValueError(f"account {account.name}: unknown instruments {sorted(unknown)}")
     incompatible = [n for n in account.instruments if registry.instruments[n].asset_class not in account.classes]
     if incompatible:
         raise ValueError(f"account {account.name}: instruments outside permitted classes {incompatible}")
-    selected = {n: dataclasses.replace(i, can_short=i.can_short and account.short and short, **dict(account.terms))
-                for n, i in registry.instruments.items()
+    termed = {n: dataclasses.replace(i, can_short=i.can_short and account.short and short, **dict(account.terms))
+              for n, i in registry.instruments.items()}
+    selected = {n: i for n, i in termed.items()
                 if i.asset_class in account.classes and (not account.instruments or n in account.instruments)}
     underlyings = [i.underlying or i.name for i in selected.values()]
     if len(underlyings) != len(set(underlyings)):
         raise ValueError(f"account {account.name}: more than one instrument for an underlying")
-    return Registry(selected, registry.groups)
+    return Registry(selected, registry.groups, {n: i for n, i in termed.items() if n not in selected})
 
 
 def load_books(registry: Registry | None = None, path: Path = BOOKS, accounts: Path = ACCOUNTS,

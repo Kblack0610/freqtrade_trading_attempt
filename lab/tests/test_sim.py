@@ -218,6 +218,60 @@ def test_the_day_after_a_fill_holds_what_filled():
             assert held[n][after] == pytest.approx(held[n][decided] + qty)
 
 
+# An instrument taken off the account's list
+
+NO_ETH = Registry({"SPY": SPY, "BTC": BTC}, REG.groups, {"ETH": ETH})
+
+
+def leave(mkt, days, state, reg=NO_ETH):
+    return sim.simulate(BOOK, reg, RULES, sim.prepare(reg, RULES, mkt), state, days, mkt.final)
+
+
+def test_a_held_instrument_off_the_list_is_sold_to_zero_charged_and_dropped():
+    m = market()
+    days = span(m, 5)
+    res = leave(m, days, sim.State(10_000.0, {"ETH": 3.0}))
+    lines = [r for r in res.positions if r[1] == "ETH"]
+    assert [(r[0], r[10], r[11], r[12], r[13]) for r in lines] == [
+        (days[0], 3.0, -3.0, "sell", "off the account's list"), (days[1], 0.0, 0.0, "hold", "off the account's list")]
+    (decided, _, qty, price, cost, _), = [f for f in res.fills if f[1] == "ETH"]
+    assert (decided, qty, price) == (days[0], -3.0, m.closes["ETH"][pd.Timestamp(days[1])])
+    assert cost == pytest.approx(3 * price * 6 / 1e4)
+    assert res.daily[1][3] == pytest.approx(sum(f[4] for f in res.fills if f[0] == days[0]))  # in the day's cost
+    assert not res.state.held["ETH"] and "ETH" not in res.state.pending
+    # its last day still earns its price move and pays its funding
+    flat = leave(m, days, sim.State(10_000.0))
+    px = m.closes["ETH"]
+    moved = 3 * (price - px[pd.Timestamp(days[0]) - pd.Timedelta(days=1)])
+    funding = 3 * 0.001 * (px[pd.Timestamp(days[0]) - pd.Timedelta(days=1)] + px[pd.Timestamp(days[0])])
+    assert res.state.equity - flat.state.equity == pytest.approx(moved - funding - cost)
+    assert [r for r in res.positions if r[1] != "ETH"] == flat.positions  # and it moves no other position
+
+
+def test_an_order_for_an_instrument_off_the_list_fills_and_is_then_sold():
+    m = market()
+    days = span(m, 4)
+    res = leave(m, days, sim.State(10_000.0, {}, {"ETH": (days[0] - dt.timedelta(days=1), 2.0)}))
+    assert [f[2] for f in res.fills if f[1] == "ETH"] == [2.0, -2.0]
+    assert not res.state.held["ETH"]
+
+
+def test_leaving_one_day_at_a_time_equals_leaving_in_one_run():
+    m = market()
+    days = span(m, 6)
+    start = sim.State(10_000.0, {"ETH": 3.0, "SPY": 2.0})
+    whole, state, lines = leave(m, days, start), start, []
+    for d in days:
+        one = leave(m, [d], state)
+        state, lines = one.state, lines + one.positions
+    assert (lines, state) == (whole.positions, whole.state)
+
+
+def test_a_held_instrument_no_registry_knows_is_named():
+    with pytest.raises(ValueError, match="ETH.*not in the instrument registry"):
+        leave(market(), [END], sim.State(10_000.0, {"ETH": 3.0}), Registry(NO_ETH.instruments, REG.groups))
+
+
 # What a day charges
 
 def flat_market(rows=5):
