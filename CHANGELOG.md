@@ -33,6 +33,12 @@ Notable changes to the trader strategy repo, newest first. The image is built on
 
 ### Fixed
 
+- Status: an instrument that was never priced counts as unpriced. It was missing from both numbers of the card, so 22 of 23 priced read "22 of 22" (#57).
+- Sign-in: a code Forgejo refuses, or Forgejo not answering, shows a message with a 502 instead of a bare 500 at `/oauth/callback` (#58).
+- Sign-in: a session cookie with a non-ASCII signature reads as signed out. It was a 500 on every page, `/login` included (#59).
+- Results: a paper-ledger date before 2000 or a filter holding a NUL byte is a 404 with the site's message instead of a 500 (#60).
+- Results: under a filter of two families or more, each category row links to that category alone; it linked back to all of them (#61).
+- Instruments: "Day before" and "Day after" skip days the instrument has no stored line for, so an instrument added late no longer links to a missing page (#62).
 - Markets: taking a turn from the per-venue request budget no longer waits for Postgres to flush it to disk. Each request held the venue's row for one flush (137 ms on average, 663 ms at p95 on 2027-01-01), so Kalshi sweeps ran up to 11 min and its recorder read stale (ar-13186).
 - Gates: the "not decayed" gate (`metrics.cusum_decay`) no longer assumes normal returns. Each step is the log growth of a bet against the replay's low end, which holds `decay_false_alarm_trades` on fat-tailed and skewed returns; the normal steps raised up to three times the allowed false alarms on them (tr-709).
 - Markets: the history jobs (settled, bars, trades) and the per-venue request budget reconnect after a Postgres restart instead of failing the run; on 2027-01-01 a restart 46 min into history-trades failed it (ar-13247).
