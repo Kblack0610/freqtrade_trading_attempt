@@ -36,9 +36,10 @@ def url() -> str:
     return found
 
 
-def connect(autocommit: bool = False, dsn: str | None = None) -> psycopg.Connection:
-    """A connection to `dsn`, by default DATABASE_URL, with KEEPALIVE set."""
-    return psycopg.connect(url() if dsn is None else dsn, autocommit=autocommit, **KEEPALIVE)
+def connect(autocommit: bool = False, dsn: str | None = None, options: str | None = None) -> psycopg.Connection:
+    """A connection to `dsn`, by default DATABASE_URL, with KEEPALIVE set. `options` is libpq's: server settings for
+    this session, as `-c name=value`."""
+    return psycopg.connect(url() if dsn is None else dsn, autocommit=autocommit, options=options, **KEEPALIVE)
 
 
 RECONNECT_S = 600  # how long Reconnecting retries a lost server: a Postgres pod rescheduled to another node is back in minutes
@@ -54,10 +55,10 @@ class Reconnecting:
     The rerun is safe for an upsert, a delete or an update by key, the writes these jobs make. A statement whose reply
     was lost after the server committed it runs twice; for an INSERT ... RETURNING that means one stray row."""
 
-    def __init__(self, dsn: str | None = None):
-        self._dsn = dsn
+    def __init__(self, dsn: str | None = None, options: str | None = None):
+        self._dsn, self._options = dsn, options
         self._depth = 0
-        self.conn = connect(autocommit=True, dsn=dsn)
+        self.conn = connect(autocommit=True, dsn=dsn, options=options)
 
     def __enter__(self) -> "Reconnecting":
         return self
@@ -73,7 +74,7 @@ class Reconnecting:
         give_up, delay = time.monotonic() + RECONNECT_S, 1.0
         while True:
             try:
-                self.conn = connect(autocommit=True, dsn=self._dsn)
+                self.conn = connect(autocommit=True, dsn=self._dsn, options=self._options)
                 print("db: reconnected to Postgres", file=sys.stderr, flush=True)
                 return
             except psycopg.OperationalError:

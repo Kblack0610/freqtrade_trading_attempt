@@ -10,6 +10,11 @@ so pods with skewed clocks agree. A hold (a 429 seen by anyone) pushes `next_at`
 The budget keeps its own autocommit connection: a turn taken inside a caller's open transaction would hold the
 row lock until that transaction ends and stall every other process. It is a Reconnecting, so a Postgres restart
 pauses the callers instead of failing them; a take whose reply was lost runs twice and skips one slot.
+
+Its commits do not wait for the disk (synchronous_commit off): the row lock is held until the commit returns, so a
+waiting commit caps the whole venue at one request per flush. On 2027-01-01 a flush took 137 ms on average and 663 ms
+at p95, and Kalshi sweeps ran past their stale limit. A Postgres crash can lose the last second of turns, which costs
+a few requests sent early.
 """
 
 from lab.core.db import Reconnecting
@@ -35,7 +40,7 @@ class Budget:
     @property
     def conn(self):
         if self._conn is None:
-            self._conn = Reconnecting()
+            self._conn = Reconnecting(options="-c synchronous_commit=off")
         return self._conn
 
     def take(self) -> float:

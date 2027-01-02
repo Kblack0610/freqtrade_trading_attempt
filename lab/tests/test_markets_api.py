@@ -106,6 +106,17 @@ def test_the_budget_queues_every_caller_of_a_venue_at_its_rate(conn):
         assert other.take() == pytest.approx(0.2)
 
 
+def test_a_turn_does_not_wait_for_the_disk(conn):
+    """A commit that waits for its flush holds the venue's row that long, which caps every caller together at one
+    request per flush. Only the budget's connection commits this way; the jobs' own writes still wait."""
+    budget = Budget("kalshi", 10)
+    budget.take()
+    assert budget.conn.execute("SHOW synchronous_commit").fetchone()[0] == "off"
+    assert conn.execute("SHOW synchronous_commit").fetchone()[0] == "on"
+    assert conn.execute("SELECT count(*) FROM venue_budgets WHERE venue = 'kalshi'").fetchone()[0] == 1
+    budget.conn.close()
+
+
 def test_a_budget_refuses_no_rate():
     with pytest.raises(ValueError):
         Budget("kalshi", 0)

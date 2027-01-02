@@ -16,7 +16,7 @@ def test_connect_passes_keepalive(monkeypatch):
     seen = {}
     monkeypatch.setattr(db.psycopg, "connect", lambda dsn, **kw: seen.update(dsn=dsn, **kw))
     db.connect(autocommit=True, dsn="postgresql://x@h/d")
-    assert seen == {"dsn": "postgresql://x@h/d", "autocommit": True, **db.KEEPALIVE}
+    assert seen == {"dsn": "postgresql://x@h/d", "autocommit": True, "options": None, **db.KEEPALIVE}
 
 
 def test_a_live_connection_probes_a_silent_server():
@@ -87,6 +87,14 @@ def test_reconnecting_reruns_a_statement_on_a_lost_connection(conn):
         before = r.conn.info.backend_pid
         kill(conn, r)
         assert r.execute("SELECT 41 + 1").fetchone()[0] == 42
+        assert r.conn.info.backend_pid != before
+
+
+def test_reconnecting_keeps_its_options_on_a_fresh_connection(conn):
+    with db.Reconnecting(options="-c synchronous_commit=off") as r:
+        before = r.conn.info.backend_pid
+        kill(conn, r)
+        assert r.execute("SHOW synchronous_commit").fetchone()[0] == "off"
         assert r.conn.info.backend_pid != before
 
 
