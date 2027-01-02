@@ -168,7 +168,7 @@ def test_the_asos_archive_becomes_one_running_reading_an_observation_and_only_ra
     api = nws_api(Text(csv))
     obs = nws.asos(api, "KNYC", KNYC, dt.date(2026, 11, 15), dt.date(2026, 11, 16))
     assert api.http.calls[0][1]["station"] == "NYC" and api.http.calls[0][1]["data"] == ["tmpf", "p01i"]
-    got = list(nws.running(obs, KNYC, dt.timedelta(minutes=10)))
+    got = list(nws.running(obs, KNYC, dt.timedelta(minutes=10), []))
     assert [(a.isoformat(), v["day"], v["high"], v["low"], v["rained"]) for a, v in got] == [
         ("2026-11-15T05:01:00+00:00", "2026-11-14", 50, 50, False),  # 11:51 pm on the 14th, local standard
         ("2026-11-15T07:01:00+00:00", "2026-11-15", 44, 44, False),  # a new day starts over; a trace is not rain
@@ -182,13 +182,40 @@ def test_a_backfill_commits_once_a_station_and_month_and_keeps_only_the_days_ask
         return Text("station,valid,tmpf,p01i\n" + "".join(f"NYC,{d} {h}:51,5{h[1]}.0,0.00\n" for d in days for h in ("12", "13")))
 
     reg = inputs.load()
-    api = nws_api(archive("2026-10-31"), archive("2026-11-01", "2026-11-30"), archive("2026-12-01"))
+    api = nws_api(archive("2026-10-31", "2026-11-01", "2026-11-30"), archive("2026-12-01", "2026-12-02"))
     assert nws.backfill(conn, api, reg, ["KNYC"], dt.date(2026, 11, 1), dt.date(2026, 12, 2)) == 6
     rows = conn.execute("SELECT value->>'day', value->>'high', xmin::text FROM input_readings WHERE input = %s ORDER BY as_of",
                         (nws.OBS,)).fetchall()
     assert [r[:2] for r in rows] == [("2026-11-01", "52"), ("2026-11-01", "53"), ("2026-11-30", "52"), ("2026-11-30", "53"),
                                      ("2026-12-01", "52"), ("2026-12-01", "53")]
     assert len({x for _, _, x in rows[:4]}) == 1 and len({x for _, _, x in rows}) == 2  # November, then December
+
+
+def test_a_backfill_keeps_a_local_day_whole_across_the_utc_month_edge_and_reads_the_last_day_to_its_end(conn, monkeypatch):
+    """The fetches are UTC months, and New York's October 31 ends at 05:00 UTC on November 1 (tr-748)."""
+    archive = [(dt.datetime.fromisoformat(t + "+00:00"), f, None) for t, f in (
+        ("2026-10-30T04:51", 90),  # still the 29th in New York
+        ("2026-10-30T18:51", 61), ("2026-10-31T18:51", 70), ("2026-11-01T00:51", 60), ("2026-11-01T04:51", 55),
+        ("2026-11-01T18:51", 65), ("2026-11-02T04:51", 50),
+        ("2026-11-02T05:51", 91))]  # already the 2nd
+    fetched = []
+
+    def asos(api, key, st, start, end):
+        fetched.append((start.isoformat(), end.isoformat()))
+        return [o for o in archive if start <= o[0].date() < end]
+
+    monkeypatch.setattr(nws, "asos", asos)
+    assert nws.backfill(conn, None, inputs.load(), ["KNYC"], dt.date(2026, 10, 30), dt.date(2026, 11, 2)) == 6
+    assert fetched == [("2026-10-30", "2026-11-01"), ("2026-11-01", "2026-11-03")]
+    rows = conn.execute("SELECT value->>'last', value->>'day', (value->>'high')::int, (value->>'low')::int, (value->>'n')::int "
+                        "FROM input_readings WHERE input = %s ORDER BY as_of", (nws.OBS,)).fetchall()
+    assert [(last[:16], *rest) for last, *rest in rows] == [
+        ("2026-10-30T18:51", "2026-10-30", 61, 61, 1),
+        ("2026-10-31T18:51", "2026-10-31", 70, 70, 1),
+        ("2026-11-01T00:51", "2026-10-31", 70, 60, 2),  # the evening keeps the afternoon's high
+        ("2026-11-01T04:51", "2026-10-31", 70, 55, 3),
+        ("2026-11-01T18:51", "2026-11-01", 65, 65, 1),
+        ("2026-11-02T04:51", "2026-11-01", 65, 50, 2)]
 
 
 def test_a_finished_days_climate_report_is_stored_once_and_gives_the_forecast_its_error(conn):

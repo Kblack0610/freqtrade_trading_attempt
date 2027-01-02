@@ -141,13 +141,13 @@ def asos(api: Api, key: str, st: dict, start: dt.date, end: dt.date) -> list[tup
     return sorted(out, key=lambda o: o[0])
 
 
-def running(obs: list[tuple], st: dict, lag: dt.timedelta):
-    """(as_of, summary) for every observation: the day so far as it stood once that observation was served."""
-    day, today = None, []
+def running(obs: list[tuple], st: dict, lag: dt.timedelta, today: list[tuple]):
+    """(as_of, summary) for every observation: the day so far as it stood once that observation was served. `today` holds
+    that day's observations; a caller that reads in pieces passes the same list each time, so no day is split."""
     for o in obs:
         d = local_day(o[0], st)
-        if d != day:
-            day, today = d, []
+        if today and local_day(today[-1][0], st) != d:
+            today.clear()
         today.append(o)
         yield o[0] + lag, summarize(today, d)
 
@@ -259,18 +259,20 @@ def run_obs(conn, api: Api, reg: dict, now: dt.datetime) -> tuple[int, list[str]
 
 
 def backfill(conn, api: Api, reg: dict, keys: list[str], since: dt.date, until: dt.date) -> int:
-    """The ASOS archive of [since, until) as nws_obs readings, a month at a time. A station's month is one transaction:
+    """The ASOS archive of the local days [since, until) as nws_obs readings, a UTC month at a time. A station's month is one transaction:
     a commit a row took 0.3 s each and slowed the live 5-minute read (tr-722)."""
     lag = dt.timedelta(minutes=reg[OBS]["lag_min"])
     wrote = 0
     for key in keys:
         st = reg[NAME]["stations"][key]
-        start = since - dt.timedelta(days=1)  # the first local day began the UTC day before for a station west of UTC
-        while start < until:
-            end = min(until, (start.replace(day=1) + dt.timedelta(days=32)).replace(day=1))
+        start = day_start(since, st).date()
+        stop = (day_start(until, st) - dt.timedelta(microseconds=1)).date() + dt.timedelta(days=1)  # the last local day's last UTC date, whole
+        today: list[tuple] = []  # a local day can run over the month's edge in UTC
+        while start < stop:
+            end = min(stop, (start.replace(day=1) + dt.timedelta(days=32)).replace(day=1))
             obs = asos(api, key, st, start, end)  # read before the transaction, so no request or retry holds it open
             with conn.transaction():
-                for as_of, value in running(obs, st, lag):
+                for as_of, value in running(obs, st, lag, today):
                     if since <= dt.date.fromisoformat(value["day"]) < until:
                         inputs.write(conn, OBS, key, as_of, value)
                         wrote += 1
