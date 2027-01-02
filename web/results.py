@@ -26,6 +26,7 @@ VERDICT = "SELECT * FROM readiness WHERE market = %s AND venue = %s AND strategy
 LEDGER_DAYS = 30  # the default range, ending today
 LEDGER_PRESETS = (("7 days", 7), ("30 days", 30), ("90 days", 90))
 LEDGER_BY = {"day": "Day", "week": "Week", "month": "Month", "venue": "Venue", "family": "Family", "account": "Account"}
+LEDGER_FLOOR = dt.date(2000, 1, 1)  # older than any paper order, and far enough from year 1 for the period before a range
 LEDGER_FIRST = "SELECT min(sent_at) AS first FROM paper_orders"
 LEDGER_CHOICES = "SELECT 'venue' AS col, venue AS value FROM paper_accounts UNION SELECT 'family', family FROM paper_accounts ORDER BY 1, 2"
 PAPER_PROFITS = """

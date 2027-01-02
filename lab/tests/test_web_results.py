@@ -3,6 +3,7 @@ gate module's own sentence, and every nav link answers 200 on a database that ho
 
 import re
 
+import pytest
 from markupsafe import escape
 
 from lab.core.config import load_config
@@ -88,6 +89,19 @@ def test_results_ledger_is_paper_only_and_a_day_drills_to_its_accounts(conn, sig
 def test_results_ledger_rejects_an_unknown_grouping_and_a_bad_day(conn, signed_in):  # noqa: F811
     assert signed_in[1].get("/results?by=nonsense").status_code == 404
     assert signed_in[1].get("/results?from=not-a-day").status_code == 404
+
+
+@pytest.mark.parametrize("query", ["from=0001-01-01", "to=0001-01-01", "from=1999-12-31&to=2026-01-05", "venue=%00",
+                                   "family=%00", "account=%00"])
+def test_results_ledger_refuses_a_day_or_a_filter_no_order_can_have(conn, signed_in, query):  # noqa: F811
+    """Year 1 overflowed the date arithmetic and Postgres text cannot hold a NUL byte: both were a 500."""
+    assert signed_in[1].get(f"/results?{query}").status_code == 404
+
+
+def test_results_ledger_offers_no_previous_period_it_would_refuse(conn, signed_in):  # noqa: F811
+    floor = results.LEDGER_FLOOR.isoformat()
+    page = signed_in[1].get(f"/results?from={floor}&to={floor}")
+    assert page.status_code == 200 and "Previous period" not in page.text and "Next period" in page.text
 
 
 def test_status_shows_the_lane_cards_and_each_instruments_price_age(stored, signed_in):  # noqa: F811

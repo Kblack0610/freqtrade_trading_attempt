@@ -359,8 +359,10 @@ def results_page(request: Request, from_: str = Query("", alias="from"), to: str
     today_d = dt.datetime.now(dt.timezone.utc).date()
     if by not in results.LEDGER_BY:
         raise HTTPException(404, f"by is one of {', '.join(results.LEDGER_BY)}")
-    end = min(parse_day(to, "to") if to else today_d, today_d)
-    start = parse_day(from_, "from") if from_ else end - dt.timedelta(days=results.LEDGER_DAYS - 1)
+    end = min(ledger_day(to, "to") if to else today_d, today_d)
+    start = ledger_day(from_, "from") if from_ else end - dt.timedelta(days=results.LEDGER_DAYS - 1)
+    if any("\0" in v for v in (*venue, *family, *account)):  # Postgres text cannot hold one, so no account has it
+        raise HTTPException(404, "No venue, family or account has that name")
     filters = {c: v for c, v in (("venue", venue), ("family", family), ("account", account)) if v}
     first = (rows(results.LEDGER_FIRST)[0]["first"] or utc_day(today_d)).astimezone(dt.timezone.utc).date()
     link = results.ledger_link
@@ -402,7 +404,7 @@ def results_page(request: Request, from_: str = Query("", alias="from"), to: str
         r["link"] = results.ledger_drill(r, by, start, end, filters)
         r["best"] = top.get(r[by])
     return page(request, "results.html", **ctx, days=days, total=now["total"], prev=prev,
-                prev_link=link(prev_start, prev_end, by, filters),
+                prev_link=link(prev_start, prev_end, by, filters) if prev_start >= results.LEDGER_FLOOR else None,
                 next_link=link(end + dt.timedelta(days=1), min(end + dt.timedelta(days=days), today_d), by, filters)
                 if end < today_d else None,
                 chart=charts.line(points, unit="", label="Cumulative P&L", fmt="%b %d"), table=table)
@@ -452,6 +454,13 @@ def parse_day(s: str, what: str) -> dt.date:
 
 
 
+
+
+def ledger_day(s: str, what: str) -> dt.date:
+    day = parse_day(s, what)
+    if day < results.LEDGER_FLOOR:
+        raise HTTPException(404, f"{what} is a day from {results.LEDGER_FLOOR} on")
+    return day
 
 
 
