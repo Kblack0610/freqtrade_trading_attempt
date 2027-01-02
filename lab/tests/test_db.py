@@ -102,10 +102,10 @@ def test_reconnecting_probes_before_a_transaction_and_a_cursor(conn):
     with db.Reconnecting() as r:
         kill(conn, r)
         with r.transaction():
-            r.execute("INSERT INTO runs (kind, name, raw, started_at) VALUES ('test', 'tx', '{}', now())")
+            r.execute("INSERT INTO venues (venue, title, kind) VALUES ('tx', '', 'test')")
         kill(conn, r)
         with r.cursor() as cur:
-            cur.execute("SELECT count(*) FROM runs WHERE name = 'tx'")
+            cur.execute("SELECT count(*) FROM venues WHERE venue = 'tx'")
             assert cur.fetchone()[0] == 1
 
 
@@ -114,10 +114,10 @@ def test_reconnecting_does_not_rerun_inside_a_transaction(conn):
     with db.Reconnecting() as r:
         with pytest.raises(db.psycopg.OperationalError):
             with r.transaction():
-                r.execute("INSERT INTO runs (kind, name, raw, started_at) VALUES ('test', 'half', '{}', now())")
+                r.execute("INSERT INTO venues (venue, title, kind) VALUES ('half', '', 'test')")
                 kill(conn, r)
                 r.execute("SELECT 1")
-        assert r.execute("SELECT count(*) FROM runs WHERE name = 'half'").fetchone()[0] == 0
+        assert r.execute("SELECT count(*) FROM venues WHERE venue = 'half'").fetchone()[0] == 0
 
 
 def test_reconnecting_gives_up_after_its_budget(conn, monkeypatch):
@@ -144,17 +144,17 @@ class DropsBefore(db.Reconnecting):
 
 
 def test_atomically_reruns_the_whole_block_on_a_lost_connection(conn):
-    with DropsBefore(conn, "INSERT INTO runs (kind, name, raw, started_at) VALUES ('test', 'second'") as r:
+    with DropsBefore(conn, "INSERT INTO venues (venue, title, kind) VALUES ('second', '', 'test'") as r:
         before = r.conn.info.backend_pid
 
         def block():
-            r.execute("INSERT INTO runs (kind, name, raw, started_at) VALUES ('test', 'first', '{}', now())")
-            r.execute("INSERT INTO runs (kind, name, raw, started_at) VALUES ('test', 'second', '{}', now())")
+            r.execute("INSERT INTO venues (venue, title, kind) VALUES ('first', '', 'test')")
+            r.execute("INSERT INTO venues (venue, title, kind) VALUES ('second', '', 'test')")
             return "done"
 
         assert db.atomically(r, block) == "done"
         assert r.conn.info.backend_pid != before
-    names = conn.execute("SELECT name FROM runs WHERE kind = 'test' ORDER BY id").fetchall()
+    names = conn.execute("SELECT venue FROM venues WHERE kind = 'test' ORDER BY venue").fetchall()
     assert names == [("first",), ("second",)]
 
 

@@ -22,7 +22,6 @@ import sys
 import time
 
 import psycopg
-from psycopg.types.json import Jsonb
 
 KEEPALIVE = {"keepalives": 1, "keepalives_idle": 30, "keepalives_interval": 10, "keepalives_count": 3,
              "tcp_user_timeout": 60_000, "connect_timeout": 10}
@@ -129,15 +128,3 @@ def atomically(conn, block):
         return conn.atomically(block)
     with conn.transaction():
         return block()
-
-
-def close_shard(conn, kind: str, shard_id: int, job: str, raw: dict, ok: bool, shards: int) -> list[tuple] | None:
-    """Records this `{kind}_shard` row; when it is the last of the job's shards to finish, the finished shards'
-    (started_at, ok, raw), else None. The advisory lock makes exactly one shard the last. Shared by the analysis
-    (kind "analysis") and the walk-forward (kind "walkforward")."""
-    with conn.transaction():
-        conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"{kind}:{job}",))
-        conn.execute("UPDATE runs SET raw = %s, finished_at = now(), ok = %s WHERE id = %s", (Jsonb(raw), ok, shard_id))
-        rows = conn.execute("SELECT started_at, ok, raw FROM runs WHERE kind = %s AND split_part(name, '#', 1) = %s "
-                            "AND finished_at IS NOT NULL", (f"{kind}_shard", job)).fetchall()
-    return rows if len(rows) >= shards else None

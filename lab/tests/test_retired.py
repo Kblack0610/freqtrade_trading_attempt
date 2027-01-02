@@ -1,4 +1,4 @@
-"""The scoring jobs (P10), the Freqtrade bots (P9) and the candles (P11) must not return as files, imports, jobs, metrics or documented entry points."""
+"""The scoring jobs (P10), the Freqtrade bots (P9), the candles (P11) and their tables (P13) must not return as files, imports, jobs, metrics, SQL or documented entry points."""
 
 import ast
 from pathlib import Path
@@ -20,6 +20,15 @@ JOBS = {"analysis", "walkforward", "league", "ingest", "backfill", "snapshot-pub
 REFERENCE = re.compile(r"lab[/.]crypto[/.](?:" + "|".join(MODULES) + r")(?![\w])"
                        r"|lab[/.]core[/.]roster(?![\w])|lab[/.]crypto[/.]families\.toml|freqtrade-(?:league|ingest|api|backfill|candles-publish|lab-backup)(?![\w])"
                        r"|trader_(?:bot|ingest|candle|coverage)_|LEAGUE_ROSTER")
+
+TABLES = (
+    "bots", "bot_snapshots", "bot_trades", "reconcile", "drift", "runs", "strategies", "backtest_chunks", "backtest_trades",
+    "walkforward", "walkforward_trades", "walkforward_daily", "strategy_daily", "strategy_diversification", "strategy_windows",
+    "vol_forecasts", "vol_scores", "vol_verdict", "variation_daily", "mixtures", "mixture_daily", "pair_listings",
+    "data_coverage", "regimes", "system_diagnostics", "correlations", "residual_clusters", "residual_venues", "overfit",
+    "estimates", "bias_checks", "benchmarks", "book", "book_days", "book_edge", "book_stops",
+)
+SQL = re.compile(r"\b(?:FROM|JOIN|INTO|UPDATE|TABLE)\s+(?:public\.)?(?:" + "|".join(TABLES) + r")\b(?!\.)")
 
 
 def retired(root: Path) -> list[str]:
@@ -45,6 +54,7 @@ def retired(root: Path) -> list[str]:
         if REFERENCE.search(text):
             bad.append(str(rel))
         if path.suffix == ".py":
+            bad.extend(f"{rel}: {sql}" for sql in SQL.findall(text))
             for node in ast.walk(ast.parse(text)):
                 if isinstance(node, ast.ImportFrom) and node.module == "lab.crypto":
                     if any(alias.name in MODULES for alias in node.names):
@@ -113,3 +123,18 @@ def test_system_survivorship_stays_allowed(tmp_path):
     path.parent.mkdir()
     path.write_text("from lab.system import survivorship\n")
     assert retired(tmp_path) == []
+
+
+@pytest.mark.parametrize("table", TABLES)
+def test_sql_on_a_retired_table_is_forbidden(tmp_path, table):
+    path = tmp_path / "web/page.py"
+    path.parent.mkdir()
+    path.write_text(f'rows("SELECT 1 FROM {table} WHERE true")\n')
+    assert retired(tmp_path) == [f"web/page.py: FROM {table}"]
+
+
+def test_the_retired_tables_are_gone_and_trials_stay(conn):
+    """A later migration that makes one of them again fails here."""
+    live = {r[0] for r in conn.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")}
+    assert live & set(TABLES) == set()
+    assert {"trials", "funding_rates", "pair_closes", "pair_windows", "instrument_prices"} <= live

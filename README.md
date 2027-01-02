@@ -163,14 +163,8 @@ Event rules (`lab/inputs/call_rules.py`, `lab/inputs/call_rules.toml`) make call
 
 ## The database
 
-- `001`: `bots`, `bot_trades` (one row per trade, keyed by bot, trade id and open date, so a bot whose sqlite is lost keeps its old trades), `bot_snapshots` (one row per bot per ingest; rows with `source = 'report'` came from the retired daily report; each ingest thins it to every row for 7 days, the last of each hour to 90 days and the last of each UTC day after that, and never prunes a row showing a bot was not dry run), `runs`.
-- `002`: `data_coverage`, first and last candle, rows, gaps and missing candles per exchange x pair x timeframe, retained from the retired candle backfill.
-- `003`: the analysis. `strategies` (every file found, its hash and load error), `backtest_chunks` and `backtest_trades` (the cache and its trades), `bias_checks`; derived, rebuilt in one transaction at the end of each run: `strategy_daily`, `strategy_windows`, `estimates`, `regimes`, `correlations`. `runs` rows of kind `analysis` carry the run summary in `raw`.
-- `004`: clears bias checks that errored before subfolder strategies could load, so they rerun.
 - `012`: `trials`, the register of everything tried, and `confidence` (since `062`, `readiness`), the score and gates per strategy and exchange.
 - `013`: `watch`, one row per account rewritten by `lab/money/watcher.py`: equity, the day's opening equity, breach, drill
-- `014`: `book`, projected return ranges per scored strategy and for holding BTC.
-- `015`: `benchmarks`, the plain alternatives to an active strategy.
 - `018`: `funding_rates` and `open_interest`, measured swap data per exchange, swap symbol and time, written by `lab/futures/funding.py`.
 - `019`: `venues`, `markets`, `outcomes` (each outcome's latest quote), `resolutions` and `market_sweeps` (one row per recorder run), written by `lab/stages/recorder.py`. Quote history is parquet in MinIO, never Postgres.
 - `020`: `market_links` (the same event across venues, proposed, confirmed or rejected) and `market_link_asks` (each market the LLM was asked about), written by `lab/events/links.py`.
@@ -178,12 +172,7 @@ Event rules (`lab/inputs/call_rules.py`, `lab/inputs/call_rules.toml`) make call
 - `023`: `paper_accounts` and `paper_orders` (the event-contract paper league, written by `lab/events/paper.py`) and `demo_orders` (each drill order, written by `lab/events/kalshi_trade.py`, `lab/events/manifold_trade.py` and `lab/money/broker.py`).
 - `025`: `broker_balances`, each read of a broker paper account, written by `lab/money/broker.py`. Its drill writes to `demo_orders`.
 - `026`: `broker_balances.paper`, since the table now also holds read-only reads of real accounts.
-- `029`: `vol_scores` and `vol_verdict`, the volatility forecast's QLIKE per venue, pair, model and month, and whether HAR beats each baseline; retained historical results.
-- `031`: `mixtures` and `mixture_daily`, retained historical mixtures; drops `portfolio` (016), the equal-weight pick on in-sample backtest returns it replaces.
-- `034`: provenance on `backtest_chunks` and `walkforward`: `revision`, `config_digest`, `candles`, and a fold's `seed` (historical provenance).
-- `037`: `vol_forecasts`, daily HAR variance and eligibility from prior months; permits the `har_target` research sleeve in the dated trade store.
-- `038`: `walkforward.robustness`, scenario outcomes and their specification for the confidence stress gates.
-- `047`: the money layer. `fills`, a read-only view of what traded on every engine (`bot_trades`, filled `paper_orders`, executed `demo_orders`); and `bankroll`, the one cross-venue bankroll row `lab/money/watcher.py` rewrites each pass (Watcher).
+- `047`: the money layer. `fills`, a read-only view of what traded on every engine (filled `paper_orders`, executed `demo_orders`); and `bankroll`, the one cross-venue bankroll row `lab/money/watcher.py` rewrites each pass (Watcher).
 - `048`: `calls` and `call_scores`, append-only, written by `lab.inputs.calls add` and `lab.inputs.calls score` (Calls); `fills` gains the `call` source.
 - `050`: required signal source on calls; classifies the Phase 1 event seed and refuses unclassified legacy calls.
 - `055`: `decisions` (why each paper order was made: rule, checks, inputs, sizing, its `fills` row; and capped near-misses) and `decision_funnel` (book rows per pass and account by the first check failed), written by `lab/events/paper.py`.
@@ -191,24 +180,19 @@ Event rules (`lab/inputs/call_rules.py`, `lab/inputs/call_rules.toml`) make call
 - `063`: one paper ledger. `stock_accounts` and `stock_positions` fold into `paper_accounts` (venue `alpaca`) and `paper_orders` (`contracts` becomes fractional, `exit_fee` and `exit_reason` join, one open order per account and market), `decisions` keyed `stock` re-key to `paper`, and `fills` drops its stock union.
 - `058`: `stock_accounts` and `stock_positions`, the stock league's paper accounts and positions (the league was removed by tr-688; its rows stay); `fills` gains the `stock` source.
 - `056`: `input_readings`, what our own input readers read (`lab/inputs/__init__.py`; the first is `lab/inputs/nws.py`), one row per input, key and read time.
-- `057`: `decisions` keyed by fill source, account, fill id and decided_at, so league bots (whose trade ids repeat across bots) join it; the retired bots wrote one `crypto` decision per traced trade.
+- `057`: `decisions` keyed by fill source, account, fill id and decided_at; its `crypto` rows are the retired bots', one per traced trade.
 - `069`: the bankroll's day stop (`day`, `day_open`, `day_stop`) and `blind`, its cap now `[bankroll] ceiling`; `paper_accounts.money`, a lane account the bankroll sums.
 - `086`: an index on `paper_orders (account, sent_at)`, so a read of one account's orders (the paper pass, `/markets`, the exporter's newest order per venue) does not scan the ledger (tr-667).
 - `093`: `system_daily.written_at`, when a row was written: the paper book's newest is its last good pass, which the watcher and `TraderSystemPassLate` read; and the book `replay` beside `paper` and `backtest`.
 - `100`: `market_archive_runs`, the newest archive run over each venue: its due dates, how many it has archived, and when a run last finished, read by `web/exporter.py`.
 - `099`: `market_archive`, which settle dates of each venue are copied to the object store, with their row count, written by `lab/events/archive.py`.
 - `097`: the `run` column on the four `system_*` tables (`paper`, `replay`, `backtest`, `survivorship`, `survivors`, the old `book` values) with `book` now `main`, and `system_books (book, opened, capital)`, written once when a book is first run (tr-712).
-- `094`: `pair_closes`, the daily close of every binanceus USDT pair `pair_windows` names, delisted ones included, copied from the lab volume for `lab/system/survivorship.py`; frozen since 2027-01-02, nothing writes it.
+- `094`: `pair_closes`, the daily close of every binanceus USDT pair `pair_windows` names, delisted ones included, copied from the retired candles for `lab/system/survivorship.py`; frozen since 2027-01-02, nothing writes it.
 - `091`: the engine's five tables: `instrument_prices` (written by `lab/system/prices.py`), and `system_forecasts`, `system_positions`, `system_fills` and `system_daily` for its paper book and backtest, each row keyed by `book`.
-- `089`: `walkforward_daily` becomes a table of each fold's test-month days marked to market, retained from the retired scorer, in place of the view that summed closed trades by close day.
-- `088`: `backtest_trades` keeps each trade's filled orders, both fee rates and its largest stake, so a resized position is marked daily and pays each order's fee (tr-669). It cleared the as-is chunks for a rerun.
 - `087`: drops the tables whose writers tr-606 deleted: `suggestions`, `tier_moves` and its `tiers` view, `shadow_accounts`, `shadow_marks`, `overlays`, `overlay_windows`, `overlay_daily`, `research_state`, `research_events`, `markouts`, `calibration`, `calibration_outcomes`, `horizon_verdict` and `climate_scorecard` (tr-673). The `trader-postgres-backup` dump of 2026-12-30 holds their last rows.
-- `080`: `system_diagnostics`, the nightly diagnostics: as_of, strategy, exchange, diagnostic, value, low, high and ok per system strategy x venue, retained historical diagnostics.
-- `076`: range indexes on `paper_orders (sent_at)`, `paper_orders (settled_at)`, `bot_trades (open_date)` and `bot_trades (close_date)`, so `web/history.py`, the one definition of orders, fills, markets and P&L over a date range that `/today` reads, does not scan the ledger (tr-609).
-- `075`: `variation_daily`, one daily would-have return per EWMAC variation and venue, retained historical variation returns (tr-604).
-- `074`: drops the `har_target` research sleeve's rows from `walkforward_trades`; sizing uses the one estimator and book target in `lab/core/risk.py` (docs/systematic-trading.md Ch9, Ch10), and its `trials` rows stay counted.
-- `072`: `walkforward.survivorship`, a tuned fold's rerun over its venue's point-in-time universe with its candle coverage, retained from the retired scorer.
-- `067`: `pair_windows` and `pair_listings`, the binanceus historical universe, frozen since 2027-01-02: a pair's first and last candle, and the months it was listed.
+- `076`: range indexes on `paper_orders (sent_at)` and `paper_orders (settled_at)`, so `web/history.py`, the one definition of orders, fills, markets and P&L over a date range that `/today` reads, does not scan the ledger (tr-609).
+- `067`: `pair_windows`, the binanceus historical universe, frozen since 2027-01-02: a pair's first and last candle.
+- `098`: drops the 36 tables only the bots, the scoring jobs and the candles wrote, and the `freqtrade` source of `fills`. [Deployment](docs/operations/deploy.md) says where their archive is.
 - `049`: the event-contract walk-forward. `market_backtests` keeps one row per test window (key gains `start_at`, `score` goes, each trade's event and the window's daily returns come in), `market_category_results` follows it, and `market_readiness` holds the markets readiness gate, one row per variant (`lab/events/families.py`).
 
  A schema change is a new numbered file; never edit an applied one.

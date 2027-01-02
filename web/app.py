@@ -45,9 +45,7 @@ HERE = Path(__file__).resolve().parent
 TZ = ZoneInfo(os.environ.get("TRADER_WEB_TZ", "UTC"))
 STALE = dt.timedelta(hours=2)
 POOL_MAX = 4  # connections per pod; a request holds one for its whole life, the rest wait for it
-# Query results are keyed on the newest runs.finished_at, so a finished analysis or walk-forward shows at once.
-# The markets recorder writes no runs row, so its data shows within CACHE_TTL.
-CACHE_TTL = 60.0
+CACHE_TTL = 60.0  # seconds a query's rows are reused, so a job's new rows show within it
 CACHE_MAX = 512  # entries; the oldest goes first
 MARKETS = HERE.parent / "lab" / "events" / "markets.toml"
 
@@ -106,7 +104,7 @@ ORDER BY stopped_at IS NULL, breached_at IS NULL, bot"""
 cfg = auth.Config()
 _pool: ConnectionPool | None = None
 _pool_lock = threading.Lock()
-# The request's connection and cache stamp, filled on its first rows() call. Middleware sets it; the
+# The request's connection, filled on its first rows() call. Middleware sets it; the
 # handler's thread sees the same dict because Starlette copies the context into it.
 _request: ContextVar[dict | None] = ContextVar("request_db", default=None)
 _cache: dict[tuple, tuple[float, list[dict]]] = {}
@@ -245,14 +243,13 @@ def paper_accounts() -> list[dict]:
 
 
 def rows(sql: str, params: tuple = ()) -> list[dict]:
-    """A query's rows, from the cache while no run has finished since and CACHE_TTL has not passed."""
+    """A query's rows, from the cache until CACHE_TTL has passed."""
     slot = _request.get()
     if slot is None:
         raise RuntimeError("rows() runs only inside a request")
     if "conn" not in slot:
         slot["conn"] = pool().getconn()
-        slot["stamp"] = slot["conn"].execute("SELECT max(finished_at) FROM runs").fetchone()[0]
-    key, now = (sql, repr(params), slot["stamp"]), time.monotonic()
+    key, now = (sql, repr(params)), time.monotonic()
     with _cache_lock:
         hit = _cache.get(key)
     if hit and now - hit[0] < CACHE_TTL:
@@ -262,13 +259,13 @@ def rows(sql: str, params: tuple = ()) -> list[dict]:
         found = cur.fetchall()
     if CACHE_TTL > 0:
         with _cache_lock:
-            _keep(key, now, slot["stamp"], found)
+            _keep(key, now, found)
     return [dict(r) for r in found]
 
 
-def _keep(key: tuple, now: float, stamp, found: list[dict]) -> None:
-    """Stores one result after dropping expired ones, those from before the newest run, and past CACHE_MAX the oldest."""
-    for k in [k for k, (t, _) in _cache.items() if now - t >= CACHE_TTL or k[2] != stamp]:
+def _keep(key: tuple, now: float, found: list[dict]) -> None:
+    """Stores one result after dropping expired ones and, past CACHE_MAX, the oldest."""
+    for k in [k for k, (t, _) in _cache.items() if now - t >= CACHE_TTL]:
         del _cache[k]
     while len(_cache) >= CACHE_MAX:
         del _cache[next(iter(_cache))]

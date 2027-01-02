@@ -41,41 +41,6 @@ def signed_in(site):
 
 
 def seed(c):
-    c.execute("INSERT INTO runs (kind, name, raw, started_at, finished_at, ok) VALUES ('analysis', '2026-11-04 03:00:00', "
-              "%s, now() - interval '1 hour', now(), true)",
-              (json.dumps({"strategies": 3, "chunks_run": 4, "chunks_cached": 10, "chunks_failed": 1, "bias_run": 2,
-                           "skipped": ["Scalp on binanceus: no 1m candles"] + [f"S{i} on okx: 5m not fully backfilled" for i in range(4)]}),))
-    c.execute("INSERT INTO strategies (name, file, file_hash, timeframe, load_error) VALUES "
-              "('Strategy001', 'strategies/Strategy001.py', 'h1', '5m', NULL), "
-              "('Planted', 'strategies/Planted.py', 'h2', '5m', NULL), "
-              "('Broken', 'strategies/Broken.py', 'h3', NULL, 'failed to import')")
-    c.execute("INSERT INTO backtest_chunks (strategy, exchange, chunk_start, chunk_end, cache_key, ok, trades, "
-              "start_balance, final_balance, max_drawdown, run_id) VALUES "
-              "('Strategy001', 'binanceus', '2026-01-01', '2026-11-04', 'k', true, 1, 1000, 1032, 0.04, 1)")
-    c.execute("INSERT INTO backtest_chunks (strategy, exchange, chunk_start, chunk_end, cache_key, ok, attempts, error, "
-              "run_id) VALUES ('Strategy001', 'binanceus', '2025-01-01', '2026-01-01', 'k', false, 2, 'exit 2: boom', 1)")
-    c.execute("INSERT INTO backtest_trades (chunk_id, pair, open_date, close_date, profit_ratio, profit_abs, exit_reason) "
-              "VALUES (1, 'ETH/USD', '2026-03-01 10:00+00', '2026-03-01 18:00+00', 0.032, 32, 'roi')")
-    for day, ret in (("2026-03-01", 0.032), ("2026-03-02", -0.01), ("2026-03-03", 0.005)):
-        c.execute("INSERT INTO strategy_daily VALUES ('Strategy001', 'binanceus', %s, %s, 0, 1)", (day, ret))
-        c.execute("INSERT INTO regimes VALUES (%s, 80000, 'up', 0.5, 'mid')", (day,))
-    for name, trades, sharpe_lo in (("Strategy001", 40, 0.4), ("Planted", 90, 3.0)):
-        c.execute("INSERT INTO strategy_windows (strategy, exchange, win, days, start_day, trades, total_return, sharpe, "
-                  "sharpe_lo, sharpe_hi, dsr, trials, trials_raw, trades_needed, max_drawdown, expectancy, gross_expectancy, "
-                  "gross_expectancy_lo, fee_per_trade, capital_exposure, hold_excess, hold_excess_lo, hold_excess_hi, worst_open) "
-                  "VALUES (%s, 'binanceus', '365d', 365, '2025-11-04', %s, 0.032, 1.1, %s, 1.8, 0.62, 1.7, 2, 4321, 0.04, "
-                  "0.012, 0.0145, 0.004, 0.0025, 0.2, 0.123, -0.05, 0.3, -0.271)",
-                  (name, trades, sharpe_lo))
-    c.execute("INSERT INTO overfit (exchange, win, strategies, days, blocks, splits, pbo) "
-              "VALUES ('binanceus', '365d', 2, 365, 16, 12870, 0.64)")
-    c.execute("INSERT INTO estimates VALUES ('Strategy001', 'binanceus', 90, -0.05, 0.021, 0.09, 0.31, 0.06, 5000, 1, 365)")
-    c.execute("INSERT INTO correlations VALUES ('Strategy001', 'binanceus', 'Strategy002', 0.83, 300)")
-    c.execute("INSERT INTO residual_clusters VALUES ('Strategy001', 'binanceus', 1, 300), ('Strategy002', 'binanceus', 1, 300), "
-              "('Lone', 'binanceus', 2, 300)")
-    c.execute("INSERT INTO residual_venues VALUES ('binanceus', 3, 2, 2.4)")
-    c.execute("INSERT INTO bias_checks (strategy, kind, file_hash, has_bias, biased_indicators) VALUES "
-              "('Planted', 'lookahead', 'h2', true, 'next_close'), ('Strategy001', 'lookahead', 'h1', false, NULL), "
-              "('Strategy001', 'recursive', 'h1', NULL, NULL)")
     c.execute("INSERT INTO open_interest (exchange, pair, ts, value_usd) VALUES ('okx', 'BTC/USDT:USDT', '2026-08-03', 3.6e9)")
 
 

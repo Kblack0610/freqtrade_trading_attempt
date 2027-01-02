@@ -22,6 +22,8 @@ For an image rollback, use a reviewed home-config PR restoring the previously ve
 
 An image rollback does not undo SQL migrations or restore Postgres. Review migration compatibility before selecting an older image. The `trader-postgres` backup (`trader-postgres-backup`, a daily `pg_dump` to the NAS) is described in [the database](../../README.md#the-database) and [live backups and recovery](../live.md). Use home-config's storage and backup runbooks for the actual target.
 
+The tables migration `098` dropped and the retired lab volume are in MinIO, bucket `trader-markets`: `archive/trader-tables/2027-01-02/` (a `pg_dump -Fc` with its row counts, read back with `pg_restore`) and `archive/freqtrade-lab/2027-01-02/` (one tar per venue with its `SHA256SUMS`). Both were restored once and matched their source before anything was deleted.
+
 ## Troubleshooting
 
 | Symptom | Check and action |

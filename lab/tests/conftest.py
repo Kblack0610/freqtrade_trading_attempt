@@ -2,8 +2,7 @@ import os
 
 import pytest
 
-TABLES = ("instrument_prices, system_books, system_forecasts, system_positions, system_fills, system_daily, system_diagnostics, strategy_diversification, variation_daily, input_readings, decisions, decision_funnel, call_rule_events, call_scores, calls, residual_clusters, residual_venues, venue_budgets, vol_forecasts, mixture_daily, mixtures, vol_scores, vol_verdict, market_category_results, readiness, broker_balances, wallet_balances, bankroll, demo_orders, paper_orders, paper_accounts, market_backtests, market_archive, market_archive_runs, market_backfill, market_link_asks, market_links, market_sweeps, resolutions, outcomes, markets, venues, benchmarks, book, book_stops, book_days, book_edge, watch, walkforward_trades, walkforward, overfit, strategies, backtest_trades, backtest_chunks, strategy_daily, strategy_windows, estimates, regimes, "
-          "correlations, bias_checks, data_coverage, pair_closes, pair_windows, pair_listings, funding_rates, open_interest, runs, bot_snapshots, bot_trades, bots")
+KEPT = ["schema_migrations", "trials"]  # the migrations write their rows; every other table starts a test empty
 
 
 @pytest.fixture
@@ -16,7 +15,9 @@ def conn():
 
     assert migrate.main() == 0
     with db.connect(autocommit=True) as c:
-        c.execute(f"TRUNCATE {TABLES} RESTART IDENTITY CASCADE")
+        tables = c.execute("SELECT string_agg(format('%%I', tablename), ', ') FROM pg_tables "
+                           "WHERE schemaname = 'public' AND tablename <> ALL(%s)", (KEPT,)).fetchone()[0]
+        c.execute(f"TRUNCATE {tables} RESTART IDENTITY CASCADE")
         yield c
 
 
