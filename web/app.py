@@ -16,6 +16,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import httpx
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -298,7 +299,10 @@ def callback(request: Request, code: str = "", state: str = ""):
     expected = request.cookies.get(auth.STATE_COOKIE)
     if not code or not state or state != expected:
         raise HTTPException(400, "Sign-in expired or was not started here. Go to /login and try again.")
-    login_name = auth.login_for_code(cfg, code)
+    try:
+        login_name = auth.login_for_code(cfg, code)
+    except httpx.HTTPError as e:
+        raise HTTPException(502, "Forgejo did not complete the sign-in. Go to /login and try again.") from e
     if login_name not in cfg.allowed:
         return templates.TemplateResponse(request, "denied.html", {"user": None, "login": login_name}, status_code=403)
     resp = RedirectResponse("/", status_code=303)

@@ -139,6 +139,26 @@ def test_callback_signs_in_only_allowed_logins(site, monkeypatch):
     assert app_mod.auth.read_session(app_mod.cfg, r.cookies[app_mod.auth.COOKIE]) == "alice"
 
 
+@pytest.mark.parametrize("answer", ["refused", "unreachable"])
+def test_a_sign_in_forgejo_does_not_complete_says_so(site, monkeypatch, answer):
+    """A code Forgejo refuses (expired, used twice) or a Forgejo that is down was a bare 500."""
+    import httpx
+
+    app_mod, client = site
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if answer == "unreachable":
+            raise httpx.ConnectError("refused", request=req)
+        return httpx.Response(400, json={"error": "unauthorized_client"})
+
+    forgejo = httpx.Client(transport=httpx.MockTransport(handler))
+    exchange = app_mod.auth.login_for_code
+    monkeypatch.setattr(app_mod.auth, "login_for_code", lambda cfg, code: exchange(cfg, code, forgejo))
+    client.cookies.set(app_mod.auth.STATE_COOKIE, "s1")
+    r = client.get("/oauth/callback", params={"code": "c", "state": "s1"})
+    assert r.status_code == 502 and "/login" in r.text and app_mod.auth.COOKIE not in r.cookies
+
+
 def test_login_for_code_returns_the_forgejo_login():
     import httpx
 
