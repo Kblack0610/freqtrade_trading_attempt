@@ -106,11 +106,10 @@ def buffered_trade(held: float, target: float, buffer: float) -> float:
 
 
 def order_units(value, scale: float, price, inst, held: float, buffer: float) -> tuple:
-    """Round a target by side, apply inertia, then enforce the venue's order minimums."""
+    """Round a target, apply inertia, then enforce the venue's order minimums."""
     if value is None:
         return None, 0.0, ""
-    block = inst.short_block if value < 0 and inst.short_block is not None else inst.block
-    target = rounded(value * scale, price, block)
+    target = rounded(value * scale, price, inst.block)
     trade = buffered_trade(held, target, buffer)
     if trade and (abs(trade * price) < inst.min_order or abs(trade) < inst.min_qty):
         return target, 0.0, "below minimum order"

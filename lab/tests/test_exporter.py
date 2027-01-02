@@ -475,3 +475,29 @@ def test_a_book_with_no_replay_day_reports_no_drift(conn):
     m = scrape(TraderCollector(db.connect))
     assert "trader_system_drift_ratio" not in m and m['trader_system_equity{book="main",run="paper"}'] == 10_000
     assert m["trader_system_capital"] == 10_000  # the drawdown alert reads it before any replay
+
+
+def test_system_order_metrics(conn):
+    """One filled order, one refused: the failure count, the shares apart and the price apart, read from the views."""
+    from lab.core import db
+    from web.exporter import TraderCollector
+
+    day, now = dt.date(2027, 1, 7), dt.datetime.now(dt.timezone.utc)
+    m = scrape(TraderCollector(db.connect))
+    assert not any(k.startswith("trader_system_order_failures{") for k in m)   # no order yet: no series
+    order = ("INSERT INTO system_orders (book, day, instrument, client_id, qty, status, done, sent_at, checked_at, filled_qty, "
+             "price, filled_at) VALUES ('alpaca_paper', %s, %s, %s, 3, %s, true, %s, %s, %s, %s, %s)")
+    conn.execute(order, (day, "SPY", "a", "filled", now, now, 3, 100.1, now))
+    assert scrape(TraderCollector(db.connect))['trader_system_order_failures{book="alpaca_paper"}'] == 0
+    conn.execute(order, (day, "TLT", "b", "refused", now, now, 0, None, None))
+    conn.execute("INSERT INTO system_fills (book, run, day, instrument, qty, price, cost, filled_at) "
+                 "VALUES ('alpaca_paper', 'paper', %s, 'SPY', 3, 100, 0, %s)", (day, now))
+    for n, held, broker_held in (("SPY", 3, 3), ("TLT", 3, 0)):
+        conn.execute("INSERT INTO system_positions (book, run, day, instrument, weight, target, held, trade, action, reason) "
+                     "VALUES ('alpaca_paper', 'paper', %s, %s, 1, 3, %s, 0, 'hold', '')", (day, n, held))
+        conn.execute("INSERT INTO system_broker_held VALUES ('alpaca_paper', %s, %s, %s)", (day, n, broker_held))
+    m = scrape(TraderCollector(db.connect))
+    assert m['trader_system_order_failures{book="alpaca_paper"}'] == 1
+    assert m['trader_system_held_gap_shares{book="alpaca_paper",instrument="SPY"}'] == 0
+    assert m['trader_system_held_gap_shares{book="alpaca_paper",instrument="TLT"}'] == -3
+    assert m['trader_system_fill_gap_bps{book="alpaca_paper",instrument="SPY"}'] == pytest.approx(10)

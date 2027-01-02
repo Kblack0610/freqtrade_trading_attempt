@@ -217,7 +217,7 @@ The agent never types the PIN, the passphrase or the seed, never opens the recov
 
 ## API brokers
 
-None of these places an order for a strategy. Freqtrade trades crypto only. The stock league paper-traded ETFs on Alpaca quotes until tr-688 removed it; the systematic engine (epic tr-681) carries ETFs next.
+Only Alpaca paper takes orders from the system ([Paper orders at Alpaca](#paper-orders-at-alpaca)). Freqtrade trades crypto only. The stock league paper-traded ETFs on Alpaca quotes until tr-688 removed it; the systematic engine (epic tr-681) carries ETFs now.
 
 Only Alpaca and the Tastytrade sandbox can be practised on without money: IBKR paper needs a funded account and Schwab has no paper API. Alpaca is the one connected. No broker here needs a mac-mini re-auth today: Alpaca keys and Tastytrade refresh tokens do not expire, and the IBKR and Schwab logins stay the person's until their terms are read.
 
@@ -244,7 +244,7 @@ Only Alpaca and the Tastytrade sandbox can be practised on without money: IBKR p
 `lab/money/broker.py` is the path, and `AlpacaPaper` refuses any host but `paper-api.alpaca.markets`, so no config can reach a live account.
 
 - `python -m lab.money.broker read` writes one `broker_balances` row: account status, equity, cash, buying power and the position count, or the error. Holdings themselves are not stored. `/accounts` shows the newest row and `trader_broker_equity` and `trader_broker_read_age_seconds` export it.
-- `python -m lab.money.broker drill` rests one SPY share at $1.00 (`lab/money/broker.toml`), reads it back, cancels it and reads it back, writing to `demo_orders`. Outside market hours the order sits in `accepted`, which counts as resting. Whether a limit that far from the market is accepted is Not verified; the first drill settles it.
+- `python -m lab.money.broker drill` rests one VTI share at $1.00 (`lab/money/broker.toml`), a symbol no book sends orders for, because Alpaca [refuses a buy while a market sell of the same symbol is open](https://docs.alpaca.markets/docs/user-protection), reads it back, cancels it and reads it back, writing to `demo_orders`. Outside market hours the order sits in `accepted`, which counts as resting.
 - Input: `ALPACA_PAPER_KEY_ID` and `ALPACA_PAPER_SECRET_KEY`. With none set, `read` exits 0 and writes nothing.
 - Live since 2026-11-12 (home-config #832): `trader-broker-read` runs `read` hourly at :17 and `trader-broker-drill` runs the drill weekdays at 14:40 UTC, keys from SOPS Secret `trader-brokers` (the person's copy is rbw `trading/alpaca-paper`). First run: equity 100000.0 USD, 0 positions, and the drill's SPY order was seen resting and then canceled.
 
@@ -537,7 +537,7 @@ Peer-to-peer sports venues with an order book and an official trading API. Each 
 
 `lab/system/accounts.toml` owns account terms; `books.toml` names the books. `main` retains its original 23 instruments and fixed model capital. `roth_ira`, `sep_ira`, `traditional_ira`, `individual`, `kraken` and `alpaca_paper` start in cash at the latest matching successful USD equity read in `broker_balances`, then freeze that capital and opening day in `system_books`. A later deposit or failed read cannot reset a running book. An unopened copy with no usable balance fails by book name; the remaining books still run and the job exits with an error. An unopened copy cannot backtest until its paper opening exists. No balance or account digits belong in config.
 
-Fidelity's four copies hold long ETFs only, including IBIT and ETHA for bitcoin and ether. They hold no swaps. The individual account remains without shorts under the margin answer N2tbOj (no). Fidelity orders require a person. Kraken is spot only, with no short, funding charge or funding carry forecast. Its spot USD instruments have their own Kraken closes. Alpaca permits fractional longs and whole-share shorts; its book is simulation only until the separate paper-order execution phase lands. A fractional long that reverses into a short will require separate closing and opening orders at that edge.
+Fidelity's four copies hold long ETFs only, including IBIT and ETHA for bitcoin and ether. They hold no swaps. The individual account remains without shorts under the margin answer N2tbOj (no). Fidelity orders require a person. Kraken is spot only, with no short, funding charge or funding carry forecast. Its spot USD instruments have their own Kraken closes. Alpaca permits fractional longs, but not in a market-on-close order, so its book holds whole shares on both sides and its orders go to the paper account (below).
 
 Terms checked on the brokers' own pages on 2027-01-02:
 
@@ -546,12 +546,26 @@ Terms checked on the brokers' own pages on 2027-01-02:
 | Fidelity | [Fractional shares](https://www.fidelity.com/trading/fractional-shares): online US ETF commission zero, 0.001 share quantity, $1 minimum; sell assessment $0.01-$0.03 per $1,000 | 0.001 share steps, $1 minimum, assumed 2 bp half spread and a conservative 0.3 bp sell assessment |
 | Kraken | [Kraken Pro fees](https://www.kraken.com/pro/fees): entry spot tier 0.80% taker per side | 81 bp per side: 80 fee plus assumed 1 bp half spread; no volume discounts assumed |
 | Kraken minimums | [AssetPairs](https://api.kraken.com/0/public/AssetPairs): pair quantity precision, order minimum and USD cost minimum | 8 decimals, pair-specific minimum quantities and $0.50 order minimum, recorded in `instruments.toml` |
-| Alpaca paper | [Commission disclosure](https://alpaca.markets/support/commission-clearing-fees), [fractional trading](https://docs.alpaca.markets/us/docs/fractional-trading), [regulatory fees](https://alpaca.markets/support/regulatory-fees): zero ETF commission, $1 fractional minimum, no fractional short sales; sell regulatory fees pass through | Assumed 2 bp half spread, conservative 0.3 bp sell allowance, $1 minimum and whole-share short targets |
+| Alpaca paper | [Commission disclosure](https://alpaca.markets/support/commission-clearing-fees), [fractional trading](https://docs.alpaca.markets/us/docs/fractional-trading), [regulatory fees](https://alpaca.markets/support/regulatory-fees): zero ETF commission, $1 fractional minimum, no fractional short sales; sell regulatory fees pass through | Assumed 2 bp half spread, conservative 0.3 bp sell allowance, $1 minimum and whole-share targets |
 
 The model uses estimated spread, borrow and regulatory allowances. The model does not reproduce per-order regulatory penny rounding or changing hard-to-borrow charges. Account copies do not add rule trials. Backtests store only the copies' daily results; `main` retains its instrument detail. Paper and replay retain detail for every book. The comparison is before tax; deposits and withdrawals distort a comparison with real balance changes.
+
+### Paper orders at Alpaca
+
+`python -m lab.stages.execute` runs in the `system` job right after the paper pass, for each book whose account says `orders = "paper_api"`. It can reach only the paper host. Each pass:
+
+1. Reads back every order that is not finished, into `system_orders`.
+2. Stores the shares Alpaca holds beside the book's own (`system_broker_held`).
+3. Sends the whole shares that take Alpaca to where the book will be once its stored trades fill. When the two agree that is exactly the book's trades; after a refused order it also makes up the shortfall.
+
+The orders are market-on-close, because the book assumes the next session's close. Alpaca [refuses them from 15:50 to 19:00 New York](https://docs.alpaca.markets/docs/orders-at-alpaca), so a run in those hours sends nothing and fails. One order per book, decision day and instrument is the limit: a second run the same day sends nothing. One order cannot cross zero, so a change of side closes on the first pass and opens on the next, and the shares differ for that day.
+
+The job log prints each difference, and the exporter serves `trader_system_order_failures`, `trader_system_held_gap_shares` and `trader_system_fill_gap_bps` (positive is worse for us). The alert `TraderSystemOrderFailed` fires on the first.
 
 | Symptom | Check |
 |---|---|
 | A new copy reports no matching balance | Run the existing read-only broker reader and inspect its private `broker_balances` rows; verify the config glob matches exactly one account. A newer failed row must be fixed at the reader rather than replaced with an older success. |
 | A copy stays in cash | Inspect its stored instrument reason. Kraken's entry-tier round trip often exceeds the standardized cost limit. |
 | A deposit does not increase the paper copy | Opening capital is fixed. Use a new book name to restart from a new balance. |
+| An Alpaca paper order was refused or did not fill | Read `status` and `error` in `system_orders`. The next day's pass sends the missing shares on its own; the same refusal two days running needs a fix. |
+| Alpaca holds other shares than the book | After a refusal or a change of side it lasts a day. If it stays, look for an order placed by hand on the paper account; the next pass trades it back. |

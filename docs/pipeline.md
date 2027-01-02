@@ -72,7 +72,7 @@ The human set this on 2026-11-30 (tr-8, epic tr-500), with the steer "longevity 
 
 ## The paper books
 
-The engine's paper book (`lab/system/run.py`) takes one step a day, and the event-contract league (`lab/events/paper.py`) runs one paper account per variant, shown on `/results`. Paper is where the time-based gates fill up.
+The engine's paper book (`lab/system/run.py`) takes one step a day, `lab/stages/execute.py` holds the `alpaca_paper` copy at the broker's paper account too, and the event-contract league (`lab/events/paper.py`) runs one paper account per variant, shown on `/results`. Paper is where the time-based gates fill up.
 
 - `lab/money/watcher.py` marks an account breached when its equity falls past the day-loss limit. This is Stage 0, so one account's day-loss breach only raises an alert; a drill, or the one cross-lane bankroll passing its ceiling, its $100 day stop or its hard stop, or reading a money account blind, is what stops entries.
 

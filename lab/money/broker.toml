@@ -12,8 +12,9 @@ page_gap_s = 0.5
 budget_rps = 2
 retries = 4
 timeout_s = 30
-# The drill rests one share of this at this price, far under the market, so it cannot fill before it is cancelled.
-drill_symbol = "SPY"
+# The drill rests one share of this at this price, far under the market, so it cannot fill before it is cancelled. Not an
+# instrument of a book with orders here: Alpaca refuses a buy while a market sell of the same symbol is open.
+drill_symbol = "VTI"
 drill_price = 1.00
 
 [robinhood]

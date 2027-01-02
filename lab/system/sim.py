@@ -184,15 +184,6 @@ def _funding(assumed: float | None, okx: pd.Series | None, alt: pd.Series | None
     return rate.mask(gone), np.where(gone, "", src).astype(object)
 
 
-def filled_position(inst, held: float, quantity: float) -> float:
-    """Retain the account's quantity grid after a fractional long reverses into a whole short."""
-    value = held + quantity
-    if inst.short_block is None:
-        return value
-    block = inst.short_block if value < 0 else inst.block
-    return round(value / block) * block
-
-
 def simulate(book: Book, registry: Registry, rules: RuleSet, prep: Prepared, state: State,
              days: list[dt.date], final: Mapping[str, pd.Series]) -> Result:
     """Run `days` in order from `state` through engine.rebalance, one call per day. The days are consecutive calendar
@@ -231,7 +222,7 @@ def simulate(book: Book, registry: Registry, rules: RuleSet, prep: Prepared, sta
             if not _finite(px):
                 continue
             fee = abs(qty) * px * (insts[n].cost_bps + (insts[n].sell_bps if qty < 0 else 0.0)) / 1e4
-            st.held[n] = filled_position(insts[n], st.held.get(n, 0.0), qty)
+            st.held[n] = st.held.get(n, 0.0) + qty
             cost += fee
             at = final[n].get(pd.Timestamp(day))
             out.fills.append((decided, n, qty, float(px), fee, at.to_pydatetime()))

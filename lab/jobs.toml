@@ -11,10 +11,11 @@ migrate = ["lab.migrate"]
 watcher = ["lab.money.watcher"]
 # Daily funding rates and open interest of the okx and kucoin swaps (lab/futures/funding.py).
 funding = ["lab.futures.funding"]
-# The systematic book's night (lab/system, epic tr-681): funding settlements, every instrument's finished closes, the paper pass
-# and its replay on the closes stored now, the backtest to the lockbox date, then the survivorship books over every binanceus
-# pair. A failed step stops it: the paper pass must not run on a stale price table.
-system = { steps = ["lab.futures.funding", "lab.system.prices", "lab.system.run", "lab.system.backtest", "lab.system.survivorship"], stop_on_failure = true }
+# The systematic book's night (lab/system, epic tr-681): funding settlements, every instrument's finished closes, the paper
+# pass and its replay on the closes stored now, the backtest to the lockbox date, the survivorship books over every binanceus
+# pair, then the paper orders of the books that send them. A failed step stops it: the paper pass must not run on a stale
+# price table, nor an order go out on a book that did not run. The orders go last, so a broker's outage stops nothing else.
+system = { steps = ["lab.futures.funding", "lab.system.prices", "lab.system.run", "lab.system.backtest", "lab.system.survivorship", "lab.stages.execute"], stop_on_failure = true }
 call-rules = ["lab.inputs.call_rules", "lab.inputs.calls score"]
 wallet = ["lab.money.wallet"]
 nws = ["lab.inputs.nws"]

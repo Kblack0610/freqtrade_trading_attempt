@@ -96,6 +96,14 @@ SYSTEM_PRICES = """
 SELECT i AS instrument, (SELECT final_at FROM instrument_prices WHERE instrument = i ORDER BY day DESC LIMIT 1) AS newest
 FROM unnest(%s::text[]) AS i
 """
+# The system's paper orders at a broker, on the views of migration 101 that lab/stages/execute.py reports from.
+SYSTEM_ORDERS = {
+    "failures": "SELECT book, (SELECT count(*) FROM system_order_failures f WHERE f.book = o.book) AS n "
+                "FROM (SELECT DISTINCT book FROM system_orders) o",
+    "held": "SELECT book, instrument, gap FROM system_held_gaps",
+    "prices": "SELECT DISTINCT ON (book, instrument) book, instrument, cost_bps FROM system_price_gaps "
+              "ORDER BY book, instrument, day DESC",
+}
 BROKERS = "SELECT DISTINCT ON (broker) broker, paper, equity, read_at FROM broker_balances WHERE error IS NULL ORDER BY broker, read_at DESC"
 # Hourly reads in the last 3h30m (three or four runs): a name with no good read among them counts its failed ones. A
 # failed login is stored under the source's name (tastytrade), a failed account under the account's (tastytrade_demo).
@@ -137,6 +145,7 @@ class TraderCollector:
                 untraced = cur.execute(UNTRACED).fetchall()
                 brokers = cur.execute(BROKERS).fetchall()
                 broker_fails = cur.execute(BROKER_FAILS).fetchall()
+                system_orders = {k: cur.execute(q).fetchall() for k, q in SYSTEM_ORDERS.items()}
                 newest = {r["input"]: r["newest"] for r in cur.execute(inputs.NEWEST).fetchall()}
                 registry = load_registry()
                 books = cur.execute(SYSTEM_BOOKS).fetchall()
@@ -160,6 +169,7 @@ class TraderCollector:
         yield from paper_metrics(now, paper, orders)
         yield from decision_metrics(decisions, funnel, untraced)
         yield from broker_metrics(now, brokers, broker_fails)
+        yield from order_metrics(**system_orders)
         yield from input_metrics(now, newest)
         yield from system_metrics(now, registry, books, drift, paper_book, prices)
 
@@ -296,6 +306,17 @@ def paper_metrics(now, paper, orders):
                  (([p["account"]], p["open_positions"]) for p in paper))
     yield family("trader_paper_marked_age_seconds", "Seconds since the paper league last marked the account",
                  ["account"], (([p["account"]], age(now, p["marked_at"])) for p in paper))
+
+
+def order_metrics(failures, held, prices):
+    yield family("trader_system_order_failures", "The book's broker paper orders that ended short of whole in the last "
+                 "day, or are still open after a session closed: above 0 is TraderSystemOrderFailed", ["book"],
+                 (([f["book"]], f["n"]) for f in failures))
+    yield family("trader_system_held_gap_shares", "Shares the broker held beyond the book's own on the newest day "
+                 "compared", ["book", "instrument"], (([h["book"], h["instrument"]], h["gap"]) for h in held))
+    yield family("trader_system_fill_gap_bps", "The newest broker fill price against the book's assumed one, in basis "
+                 "points; positive is worse for us", ["book", "instrument"],
+                 (([p["book"], p["instrument"]], p["cost_bps"]) for p in prices))
 
 
 def broker_metrics(now, brokers, fails):

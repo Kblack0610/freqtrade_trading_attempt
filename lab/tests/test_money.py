@@ -230,7 +230,8 @@ MONEY_MAP = {
     ("lab/money/broker.py", "AlpacaPaper"): Client(
         "paper", frozenset({"paper-api.alpaca.markets"}), lambda: {broker.PAPER_HOST}, _broker("alpaca"),
         lambda cfg, s: broker.AlpacaPaper(cfg, "k", "s", s, sleep=lambda _: None),
-        lambda c, conn: (broker.read(c), broker.rest_and_cancel(conn, c, "SPY", 1.0)), Paper),
+        lambda c, conn: (broker.read(c), broker.rest_and_cancel(conn, c, "SPY", 1.0),
+                         c.market_on_close("SPY", -2, "x-1"), c.order_by_client_id("x-1")), Paper),
     ("lab/money/broker.py", "TastytradeSandbox"): Client(
         "paper", frozenset({"api.cert.tastyworks.com"}), lambda: {broker.TastytradeSandbox.host},
         _broker("tastytrade_sandbox"), lambda cfg, s: broker.TastytradeSandbox(cfg, "c", "s", "r", s, sleep=lambda _: None),

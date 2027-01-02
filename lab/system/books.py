@@ -25,7 +25,7 @@ MAIN = "main"  # the book the real-money gates read
 SETTINGS = ("buffer", "exposure_cap", "max_std_cost", "min_blocks")
 KEYS = (*SETTINGS, "short", "trial", "weights")  # every key a book may change, and so every key [defaults] has
 ACCOUNT_KEYS = {"class", "short"}
-TERMS = {"cost_bps", "block", "short_block", "min_order", "sell_bps"}
+TERMS = {"cost_bps", "block", "min_order", "sell_bps"}
 ACCOUNT_OPTIONS = {"capital", "balance", "instruments", "orders", *TERMS}
 
 
@@ -97,7 +97,7 @@ def load_accounts(path: Path = ACCOUNTS) -> dict[str, Account]:
         if not isinstance(selected, list) or any(not isinstance(n, str) for n in selected) or len(set(selected)) != len(selected):
             raise ValueError(f"{path.name} account {name}: instruments must be unique names")
         terms = {k: _number(row[k], f"{path.name} account {name} {k}") for k in TERMS if k in row}
-        if any(not math.isfinite(v) or v < 0 or (k in {"block", "short_block"} and v == 0) for k, v in terms.items()):
+        if any(not math.isfinite(v) or v < 0 or (k == "block" and v == 0) for k, v in terms.items()):
             raise ValueError(f"{path.name} account {name}: invalid order terms")
         orders = row.get("orders", "simulation")
         if orders not in {"simulation", "person", "paper_api"}:
@@ -158,6 +158,9 @@ def load_books(registry: Registry | None = None, path: Path = BOOKS, accounts: P
         out[name] = Spec(name, account, holdable(registry, account, short), book_rules,
                          Book(account.capital, vol_target, s["buffer"], s["exposure_cap"], s["max_std_cost"], s["min_blocks"]),
                          trial)
+    sending = [s.account.name for s in out.values() if s.account.orders == "paper_api"]
+    if len(set(sending)) != len(sending):
+        raise ValueError(f"{path.name}: two books send orders to one account, and each would undo the other's")
     if MAIN not in out:
         raise ValueError(f"{path.name}: the book {MAIN} is required")
     return out

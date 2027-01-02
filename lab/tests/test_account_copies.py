@@ -53,14 +53,14 @@ def test_account_copies_are_configured_and_never_mix_underlyings():
     assert any(line.target < 0 for line in sized(specs[books.MAIN], -10).lines)  # control
 
 
-def test_alpaca_shorts_are_whole_shares_but_longs_can_be_fractional():
+def test_the_alpaca_book_holds_whole_shares_on_both_sides():
+    """A market-on-close order takes no fraction (lab/stages/execute.py)."""
     spec = books.load_spec("alpaca_paper")
-    shorts = sized(spec, -10).lines
-    assert any(line.target < 0 for line in shorts)
-    assert all(line.target == int(line.target) for line in shorts)
-    assert any(line.target != int(line.target) for line in sized(spec, 10).lines)
-    assert any(line.target < 0 and line.target != int(line.target)
-               for line in sized(books.load_spec(), -10).lines)  # control
+    for forecast, side in ((-10, -1), (10, 1)):
+        targets = [line.target for line in sized(spec, forecast).lines]
+        assert any(t * side > 0 for t in targets)
+        assert all(t == int(t) for t in targets)
+        assert any(line.target != int(line.target) for line in sized(books.load_spec(), forecast).lines)  # control
 
 
 def test_openings_come_from_balances_and_stay_fixed_after_deposits_or_errors(conn):
@@ -304,18 +304,3 @@ def test_main_gate_loads_only_its_own_registry(conn, monkeypatch):
     gates.store_verdict(conn, NOW)
     assert loaded == [set(books.load_spec().registry.instruments)]
     assert "BTC_SPOT" not in loaded[0] and "IBIT" not in loaded[0]
-
-
-def test_filled_alpaca_shorts_remain_whole_after_a_fractional_long_reverses():
-    from lab.tests.test_sim import BOOK, SPY, market
-    mkt = market(n=100)
-    day = mkt.closes["SPY"].index[-1].date()
-    state = sim.State(10000, {"SPY": 0.001}, {"SPY": (day - sim.DAY, -1.001)})
-    held = []
-    for short_block in (1.0, None):
-        inst = dataclasses.replace(SPY, short_block=short_block)
-        reg = Registry({"SPY": inst}, {"equity": 1})
-        result = sim.simulate(BOOK, reg, load_rules(), sim.prepare(reg, load_rules(), mkt), state, [day], mkt.final)
-        held.append(result.state.held["SPY"])
-    assert held[0] == -1.0
-    assert held[1] != int(held[1])  # control: binary addition alone leaves a fractional short

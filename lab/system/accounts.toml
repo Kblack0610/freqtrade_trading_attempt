@@ -63,6 +63,6 @@ class = ["etf"]
 short = true
 orders = "paper_api"
 instruments = ["SPY", "QQQ", "IWM", "DIA", "XLE", "XLF", "XLK", "XLV", "TLT", "IEF", "GLD", "DBC", "UUP", "IBIT", "ETHA"]
-short_block = 1.0
+block = 1.0
 min_order = 1.0
 sell_bps = 0.3

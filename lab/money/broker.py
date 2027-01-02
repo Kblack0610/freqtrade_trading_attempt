@@ -50,6 +50,7 @@ import time
 import tomllib
 from pathlib import Path
 from urllib.parse import urlencode, urlparse
+from zoneinfo import ZoneInfo
 
 import requests
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -63,11 +64,20 @@ from lab.events.polymarket import PolymarketUSRead
 CONFIG = Path(os.environ.get("BROKER_CONFIG", Path(__file__).resolve().parent / "broker.toml"))
 PAPER_HOST = "paper-api.alpaca.markets"
 DATA_HOST = "data.alpaca.markets"
+NEW_YORK = ZoneInfo("America/New_York")
 TERMINAL = frozenset({"canceled", "filled", "expired", "rejected", "replaced", "done_for_day"})
 
 
 class NotPaper(ValueError):
     """An Alpaca client pointed anywhere but the paper API."""
+
+
+class Refused(RuntimeError):
+    """A 4xx other than a 429: Alpaca read the request and said no, so it did nothing."""
+
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
 
 
 class ProviderDown(RuntimeError):
@@ -96,7 +106,8 @@ class AlpacaPaper:
     def call(self, method: str, path: str, body: dict | None = None, params: dict | None = None):
         r = self.api.request(method, path, params, body, headers=self.headers)
         if r.status_code >= 400:
-            raise RuntimeError(f"alpaca paper {method} {path}: HTTP {r.status_code}: {str(r.text)[:300]}")
+            message = f"alpaca paper {method} {path}: HTTP {r.status_code}: {str(r.text)[:300]}"
+            raise Refused(r.status_code, message) if r.status_code < 500 and r.status_code != 429 else RuntimeError(message)
         return r.json() if r.status_code != 204 else None
 
     def account(self) -> dict:
@@ -116,8 +127,28 @@ class AlpacaPaper:
             "limit_price": f"{price:.2f}", "client_order_id": client_id})
         return {"order_id": o["id"]}
 
+    def takes_close_orders(self, now: dt.datetime) -> bool:
+        """Whether a market-on-close order sent at `now` is accepted: from 15:50 to 19:00 New York it is refused, and
+        after 19:00 it waits for the next session (https://docs.alpaca.markets/docs/orders-at-alpaca, read 2027-01-02)."""
+        return not dt.time(15, 50) <= now.astimezone(NEW_YORK).time() < dt.time(19)
+
+    def market_on_close(self, ticker: str, qty: int, client_id: str) -> dict:
+        """Buy `qty` whole shares in the next closing auction, or sell them when it is negative; the order as placed."""
+        return self.call("POST", "/v2/orders", {
+            "symbol": ticker, "qty": str(abs(qty)), "side": "buy" if qty > 0 else "sell", "type": "market",
+            "time_in_force": "cls", "client_order_id": client_id})
+
     def order(self, order_id: str) -> dict:
         return self.call("GET", f"/v2/orders/{order_id}")
+
+    def order_by_client_id(self, client_id: str) -> dict | None:
+        """The order we gave this id, None when Alpaca never received one."""
+        try:
+            return self.call("GET", "/v2/orders:by_client_order_id", params={"client_order_id": client_id})
+        except Refused as e:
+            if e.status == 404:
+                return None
+            raise
 
     def cancel(self, order_id: str, ticker: str) -> None:
         self.call("DELETE", f"/v2/orders/{order_id}")

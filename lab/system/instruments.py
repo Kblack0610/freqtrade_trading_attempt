@@ -30,7 +30,6 @@ class Instrument:
     borrow: float = 0.0
     funding_assumed: float | None = None
     underlying: str = ""
-    short_block: float | None = None
     min_order: float = 0.0
     sell_bps: float = 0.0
     min_qty: float = 0.0
