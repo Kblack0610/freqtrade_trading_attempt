@@ -10,8 +10,8 @@ from lab.system.instruments import Instrument, Registry, load_registry
 UTC = dt.timezone.utc
 NOW = dt.datetime(2026, 12, 31, 18, 0, tzinfo=UTC)  # 13:00 in New York: the 31st's ETF bar is not final yet
 SPY = Instrument("SPY", "etf", "equity", "alpaca", "SPY", 252, True, 2, 0.001)
-BTC = Instrument("BTC", "crypto", "crypto", "okx", "BTC/USDT:USDT", 365, True, 6, 0.0001)
-ETH = Instrument("ETH", "crypto", "crypto", "okx", "ETH/USDT:USDT", 365, True, 6, 0.01)
+BTC = Instrument("BTC", "crypto", "crypto", "okx", "BTC/USDT:USDT", 365, True, 6, 0.0001, funding_assumed=0.10)
+ETH = Instrument("ETH", "crypto", "crypto", "okx", "ETH/USDT:USDT", 365, True, 6, 0.01, funding_assumed=0.10)
 REG = Registry({"SPY": SPY, "BTC": BTC, "ETH": ETH}, {"equity": 1.0, "crypto": 1.0})
 
 
@@ -152,7 +152,7 @@ def test_a_candle_off_the_utc_day_is_refused(conn):
 
 def test_every_registry_venue_has_a_price_source_and_funding_reads_the_registry():
     reg = load_registry()
-    assert {i.venue for i in reg.instruments.values()} <= {prices.ETF_VENUE, *prices.CCXT_ID}
+    assert {i.venue for i in reg.instruments.values()} <= {prices.ETF_VENUE, *prices.PRICE_CCXT}
     assert funding.swaps_of("okx") == [i.symbol for i in reg.instruments.values() if i.venue == "okx"]
     assert len(funding.swaps_of("okx")) == 10 and funding.swaps_of("kucoin") == []
     assert funding.swap_venues() == ["okx"]

@@ -1,5 +1,5 @@
-# The instrument registry (lab/system/instruments.py): one table per underlying, each appearing once. Adding an
-# instrument is a row here; nothing else names it.
+# The instrument registry (lab/system/instruments.py): one table per instrument. Alternative wrappers share an underlying.
+# Adding an instrument is a row here; accounts.toml selects what each book holds.
 #
 # class     asset class: etf or crypto
 # group     the handcrafting group its weight comes from ([groups] below)
@@ -13,7 +13,7 @@
 #           every calendar day on the short's value; absent for a coin. Alpaca bills a hard-to-borrow fee that no
 #           record of ours holds, so a short that turns hard to borrow is cheaper here than in life
 # funding_assumed  a swap's yearly funding a long pays when neither okx nor kucoin has a stored rate for the day, a
-#           fraction (0.10 is the usual 0.01% per 8 hours); required for a coin, absent for an ETF
+#           fraction (0.10 is the usual 0.01% per 8 hours); required for a swap, absent for spot and ETFs
 # block     the smallest quantity the venue fills, in units: okx's contract value times its lot size (read from
 #           /api/v5/public/instruments on 2026-12-31); for an ETF 0.001 share, under Alpaca's 1 USD fractional minimum
 
@@ -279,3 +279,167 @@ short = true
 funding_assumed = 0.10
 cost_bps = 6
 block = 1.0
+
+[instrument.IBIT]
+class = "etf"
+group = "crypto"
+venue = "alpaca"
+symbol = "IBIT"
+underlying = "BTC"
+days = 252
+short = true
+borrow = 0.005
+cost_bps = 2
+block = 0.001
+
+[instrument.ETHA]
+class = "etf"
+group = "crypto"
+venue = "alpaca"
+symbol = "ETHA"
+underlying = "ETH"
+days = 252
+short = true
+borrow = 0.005
+cost_bps = 2
+block = 0.001
+
+[instrument.BTC_SPOT]
+class = "crypto"
+group = "crypto"
+market = "spot"
+venue = "kraken"
+symbol = "BTC/USD"
+underlying = "BTC"
+days = 365
+short = false
+cost_bps = 1
+block = 0.00000001
+min_order = 0.5
+min_qty = 6e-05
+
+[instrument.ETH_SPOT]
+class = "crypto"
+group = "crypto"
+market = "spot"
+venue = "kraken"
+symbol = "ETH/USD"
+underlying = "ETH"
+days = 365
+short = false
+cost_bps = 1
+block = 0.00000001
+min_order = 0.5
+min_qty = 0.002
+
+[instrument.SOL_SPOT]
+class = "crypto"
+group = "crypto"
+market = "spot"
+venue = "kraken"
+symbol = "SOL/USD"
+underlying = "SOL"
+days = 365
+short = false
+cost_bps = 1
+block = 0.00000001
+min_order = 0.5
+min_qty = 0.05
+
+[instrument.XRP_SPOT]
+class = "crypto"
+group = "crypto"
+market = "spot"
+venue = "kraken"
+symbol = "XRP/USD"
+underlying = "XRP"
+days = 365
+short = false
+cost_bps = 1
+block = 0.00000001
+min_order = 0.5
+min_qty = 4
+
+[instrument.ADA_SPOT]
+class = "crypto"
+group = "crypto"
+market = "spot"
+venue = "kraken"
+symbol = "ADA/USD"
+underlying = "ADA"
+days = 365
+short = false
+cost_bps = 1
+block = 0.00000001
+min_order = 0.5
+min_qty = 20
+
+[instrument.DOGE_SPOT]
+class = "crypto"
+group = "crypto"
+market = "spot"
+venue = "kraken"
+symbol = "DOGE/USD"
+underlying = "DOGE"
+days = 365
+short = false
+cost_bps = 1
+block = 0.00000001
+min_order = 0.5
+min_qty = 50
+
+[instrument.LINK_SPOT]
+class = "crypto"
+group = "crypto"
+market = "spot"
+venue = "kraken"
+symbol = "LINK/USD"
+underlying = "LINK"
+days = 365
+short = false
+cost_bps = 1
+block = 0.00000001
+min_order = 0.5
+min_qty = 0.35
+
+[instrument.LTC_SPOT]
+class = "crypto"
+group = "crypto"
+market = "spot"
+venue = "kraken"
+symbol = "LTC/USD"
+underlying = "LTC"
+days = 365
+short = false
+cost_bps = 1
+block = 0.00000001
+min_order = 0.5
+min_qty = 0.08
+
+[instrument.AVAX_SPOT]
+class = "crypto"
+group = "crypto"
+market = "spot"
+venue = "kraken"
+symbol = "AVAX/USD"
+underlying = "AVAX"
+days = 365
+short = false
+cost_bps = 1
+block = 0.00000001
+min_order = 0.5
+min_qty = 0.5
+
+[instrument.DOT_SPOT]
+class = "crypto"
+group = "crypto"
+market = "spot"
+venue = "kraken"
+symbol = "DOT/USD"
+underlying = "DOT"
+days = 365
+short = false
+cost_bps = 1
+block = 0.00000001
+min_order = 0.5
+min_qty = 3.9

@@ -253,7 +253,7 @@ def test_combined_renormalises_over_rules_with_a_value():
 # The configs.
 
 def test_the_registry_loads_with_every_underlying_once():
-    reg = instruments.load_registry()
+    reg = books.load_spec().registry
     assert len(reg.instruments) == 23
     assert {i.days for i in reg.instruments.values() if i.asset_class == "etf"} == {252}
     assert {i.days for i in reg.instruments.values() if i.asset_class == "crypto"} == {365}
@@ -329,7 +329,7 @@ def imports(source: str) -> set[str]:
     return {n if n.startswith("lab.") else n.split(".")[0] for n in names}
 
 
-@pytest.mark.parametrize("module", ["engine", "instruments", "rules", "sim"])
+@pytest.mark.parametrize("module", ["engine", "instruments", "rules", "sim", "books"])
 def test_the_engine_imports_no_database_or_venue(module):
     found = imports((Path(__file__).resolve().parents[1] / "system" / f"{module}.py").read_text())
     assert found <= PURE, f"lab/system/{module}.py imports {sorted(found - PURE)}"

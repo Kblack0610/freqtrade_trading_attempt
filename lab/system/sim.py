@@ -97,6 +97,14 @@ class Prepared:
     source: np.ndarray     # which of SOURCES it came from ("" for an ETF)
     ret: pd.DataFrame
 
+    def select(self, names) -> "Prepared":
+        """Reuse the night's forecasts for a registry subset; account terms affect sizing and fills only."""
+        names = list(names)
+        cols = [self.names.index(n) for n in names]
+        return Prepared(names, self.rule_names, self.calendar, self.price[:, cols], self.mark[:, cols],
+                        self.vol[:, cols], self.cost_vol[:, cols], {r: f[:, cols] for r, f in self.forecasts.items()},
+                        self.rate[:, cols], self.source[:, cols], self.ret[names])
+
 
 @dataclass
 class Result:
@@ -149,7 +157,7 @@ def prepare(registry: Registry, rules: RuleSet, market: Market) -> Prepared:
         vol[:, j] = _carried(v.reindex(cal)).to_numpy()
         cost_vol[:, j] = _carried(v.rolling(COST_VOL_DAYS, min_periods=1).mean().reindex(cal)).to_numpy()
         carry = None
-        if inst.asset_class == "crypto":
+        if inst.is_swap:
             day_rate, day_src = _funding(inst.funding_assumed, market.funding.get(n), market.funding_alt.get(n), cal,
                                          close.index[0])
             rate[:, j], source[:, j] = day_rate.to_numpy(), day_src
@@ -176,6 +184,15 @@ def _funding(assumed: float | None, okx: pd.Series | None, alt: pd.Series | None
     return rate.mask(gone), np.where(gone, "", src).astype(object)
 
 
+def filled_position(inst, held: float, quantity: float) -> float:
+    """Retain the account's quantity grid after a fractional long reverses into a whole short."""
+    value = held + quantity
+    if inst.short_block is None:
+        return value
+    block = inst.short_block if value < 0 else inst.block
+    return round(value / block) * block
+
+
 def simulate(book: Book, registry: Registry, rules: RuleSet, prep: Prepared, state: State,
              days: list[dt.date], final: Mapping[str, pd.Series]) -> Result:
     """Run `days` in order from `state` through engine.rebalance, one call per day. The days are consecutive calendar
@@ -198,7 +215,7 @@ def simulate(book: Book, registry: Registry, rules: RuleSet, prep: Prepared, sta
             if _finite(p0) and _finite(p1):
                 move += h * (p1 - p0)
             ref = p0 if _finite(p0) else p1
-            if insts[n].asset_class == "crypto":
+            if insts[n].is_swap:
                 if not _finite(prep.rate[i, j]):
                     raise MissingFunding(f"{n} is held on {day} and has no funding rate")
                 funding -= h * ref * prep.rate[i, j]
@@ -213,8 +230,8 @@ def simulate(book: Book, registry: Registry, rules: RuleSet, prep: Prepared, sta
             px = prep.price[i, j]
             if not _finite(px):
                 continue
-            fee = abs(qty) * px * insts[n].cost_bps / 1e4
-            st.held[n] = st.held.get(n, 0.0) + qty
+            fee = abs(qty) * px * (insts[n].cost_bps + (insts[n].sell_bps if qty < 0 else 0.0)) / 1e4
+            st.held[n] = filled_position(insts[n], st.held.get(n, 0.0), qty)
             cost += fee
             at = final[n].get(pd.Timestamp(day))
             out.fills.append((decided, n, qty, float(px), fee, at.to_pydatetime()))

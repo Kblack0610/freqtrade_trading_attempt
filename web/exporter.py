@@ -98,7 +98,7 @@ FROM unnest(%s::text[]) AS i
 """
 BROKERS = "SELECT DISTINCT ON (broker) broker, paper, equity, read_at FROM broker_balances WHERE error IS NULL ORDER BY broker, read_at DESC"
 # Hourly reads in the last 3h30m (three or four runs): a name with no good read among them counts its failed ones. A
-# failed login is stored under the source's name (tastytrade), a failed account under the account's (tastytrade_7055).
+# failed login is stored under the source's name (tastytrade), a failed account under the account's (tastytrade_demo).
 BROKER_FAILS = """
 SELECT broker, CASE WHEN bool_and(error IS NOT NULL) THEN count(*) ELSE 0 END AS failed FROM broker_balances
 WHERE read_at > now() - interval '3 hours 30 minutes' GROUP BY broker

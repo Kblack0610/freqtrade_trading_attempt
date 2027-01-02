@@ -301,9 +301,9 @@ def test_a_robinhood_next_page_on_another_host_is_refused():
 
 
 ACCOUNTS = [
-    {"id": "u1", "name": "Individual", "number": "Z12341234", "institution_name": "Fidelity", "status": "open",
+    {"id": "u1", "name": "Individual", "number": "ZTESTtest", "institution_name": "Fidelity", "status": "open",
      "is_paper": False, "balance": {"total": {"amount": 15363.23, "currency": "USD"}}},
-    {"id": "u2", "name": "Roth IRA", "number": "Z99995678", "institution_name": "Fidelity", "status": "open",
+    {"id": "u2", "name": "Roth IRA", "number": "ZDEMOdemo", "institution_name": "Fidelity", "status": "open",
      "is_paper": False, "balance": {"total": None}},
 ]
 
@@ -332,8 +332,8 @@ def test_snaptrade_signs_the_canonical_json_with_the_consumer_key():
 def test_snaptrade_gives_one_row_per_connected_account():
     rows = SnapTrade(ST, "c", "k", Snap()).read()
     assert [(r["broker"], r["paper"], r["status"], r["equity"], r["error"]) for r in rows] == [
-        ("fidelity_individual_1234", False, "open", 15363.23, None),
-        ("fidelity_roth_ira_5678", False, "open", None, "snaptrade: no total balance for this account")]
+        ("fidelity_individual_test", False, "open", 15363.23, None),
+        ("fidelity_roth_ira_demo", False, "open", None, "snaptrade: no total balance for this account")]
 
 
 def test_a_refused_snaptrade_read_is_one_row_without_the_key():
@@ -357,7 +357,7 @@ def test_main_reads_every_source_whose_keys_are_set(conn, monkeypatch):
     monkeypatch.setenv("SNAPTRADE_CONSUMER_KEY", "k")
     assert broker.main(["read"], session=Both(), sleep=NO_SLEEP) == 0  # the Roth IRA has no total: an error row
     assert conn.execute("SELECT broker, paper, equity FROM broker_balances ORDER BY broker").fetchall() == [
-        ("fidelity_individual_1234", False, 15363.23), ("fidelity_roth_ira_5678", False, None),
+        ("fidelity_individual_test", False, 15363.23), ("fidelity_roth_ira_demo", False, None),
         ("robinhood_crypto", False, 850.5)]
 
 
@@ -556,7 +556,7 @@ def test_alpaca_paper_reads_signed_positions_and_fills_newest_first():
 # Tastytrade: real accounts, read only, GET behind an OAuth refresh-token exchange.
 
 TT = {"base_url": "https://api.tastyworks.com", "timeout_s": 5, "page_gap_s": 0, "retries": 2}
-TT_ACCOUNTS = ["5WJ00001", "5WJ00002"]
+TT_ACCOUNTS = ["5WJAAAA", "5WJBBBB"]
 
 
 class Tasty:
@@ -599,9 +599,9 @@ def tt(s):
 def test_tastytrade_reads_one_row_per_account_named_by_its_last_four():
     s = Tasty()
     assert tt(s).read() == [
-        {"broker": "tastytrade_0001", "paper": False, "status": "open", "currency": "USD", "equity": 1250.75,
+        {"broker": "tastytrade_AAAA", "paper": False, "status": "open", "currency": "USD", "equity": 1250.75,
          "cash": 1000.5, "buying_power": 900.0, "positions": 2, "error": None},
-        {"broker": "tastytrade_0002", "paper": False, "status": "open", "currency": "USD", "equity": 0.0,
+        {"broker": "tastytrade_BBBB", "paper": False, "status": "open", "currency": "USD", "equity": 0.0,
          "cash": 0.0, "buying_power": 0.0, "positions": 0, "error": None}]
 
 
@@ -655,7 +655,7 @@ def test_main_reads_tastytrade_when_its_keys_are_set(conn, monkeypatch):
     monkeypatch.setenv("TASTYTRADE_REFRESH_TOKEN", "rtoken")
     assert broker.main(["read"], session=Tasty(), sleep=NO_SLEEP) == 0
     assert conn.execute("SELECT broker, paper, equity, positions FROM broker_balances ORDER BY broker").fetchall() == [
-        ("tastytrade_0001", False, 1250.75, 2), ("tastytrade_0002", False, 0.0, 0)]
+        ("tastytrade_AAAA", False, 1250.75, 2), ("tastytrade_BBBB", False, 0.0, 0)]
 
 
 # Tastytrade cert sandbox: the drill's order client, sandbox host only.
@@ -681,7 +681,7 @@ class Sandbox:
         if headers.get("Authorization") != "Bearer sb-1":
             return Resp(401, {"error": {"code": "unauthorized"}})
         if (method, path) == ("GET", "/customers/me/accounts"):
-            return Resp(200, {"data": {"items": [{"account": {"account-number": "5WT00001", "is-closed": True}},
+            return Resp(200, {"data": {"items": [{"account": {"account-number": "5WTAAAA", "is-closed": True}},
                                                  {"account": {"account-number": TS_ACCOUNT, "is-closed": False}}]}})
         if (method, path) == ("POST", f"/accounts/{TS_ACCOUNT}/orders"):
             self.status = self.placed

@@ -328,7 +328,7 @@ Also seen, to record later: Tradier (personal tokens that never expire, 60 tradi
 
 `SnapTrade` in `lab/money/broker.py` is the path. It sends only GET, refuses any host but `api.snaptrade.com`, and has no order method.
 
-- `python -m lab.money.broker read` writes one `broker_balances` row per connected account, named institution, account name and the last four of the number (`fidelity_individual_1234`), with `paper` from SnapTrade's `is_paper`. It stores the total value and status; holdings stay at SnapTrade. An account with no total is a row with an error.
+- `python -m lab.money.broker read` writes one `broker_balances` row per connected account, named institution, account name and the last four of the number (`fidelity_individual_test`), with `paper` from SnapTrade's `is_paper`. It stores the total value and status; holdings stay at SnapTrade. An account with no total is a row with an error.
 - Input: `SNAPTRADE_CLIENT_ID` and `SNAPTRADE_CONSUMER_KEY`. With none set, the source is skipped.
 - Cadence: once a day is enough, since SnapTrade refreshes once a day.
 - Key deployed 2026-11-12 (home-config #832): the Personal key is in rbw `trading/snaptrade` and Secret `trader-brokers`, read hourly by `trader-broker-read`; `/api/v1/accounts` answers 200 with no accounts. It is live once the person connects the sandbox, then Fidelity with a read connection, and a Fidelity row appears on `/accounts`.
@@ -532,3 +532,26 @@ Peer-to-peer sports venues with an order book and an official trading API. Each 
 - Sporttrade: stopped US wagering 2026-05-25 and closed accounts 2026-06-26; a CFTC application is pending with no relaunch date (secondary, https://www.rotowire.com/news/sporttrade-stops-us-wagering-as-it-exits-market-116232).
 - Robinhood event contracts run on Kalshi, with no API for them (snippet). Underdog's sports markets are backed by Kalshi and Crypto.com (snippet). Crypto.com event contracts: no API found. Trade the underlying Kalshi market instead ([Kalshi](#kalshi)).
 - Kalshi and Polymarket US sports contracts are in their own records above.
+
+## Paper account copies
+
+`lab/system/accounts.toml` owns account terms; `books.toml` names the books. `main` retains its original 23 instruments and fixed model capital. `roth_ira`, `sep_ira`, `traditional_ira`, `individual`, `kraken` and `alpaca_paper` start in cash at the latest matching successful USD equity read in `broker_balances`, then freeze that capital and opening day in `system_books`. A later deposit or failed read cannot reset a running book. An unopened copy with no usable balance fails by book name; the remaining books still run and the job exits with an error. An unopened copy cannot backtest until its paper opening exists. No balance or account digits belong in config.
+
+Fidelity's four copies hold long ETFs only, including IBIT and ETHA for bitcoin and ether. They hold no swaps. The individual account remains without shorts under the margin answer N2tbOj (no). Fidelity orders require a person. Kraken is spot only, with no short, funding charge or funding carry forecast. Its spot USD instruments have their own Kraken closes. Alpaca permits fractional longs and whole-share shorts; its book is simulation only until the separate paper-order execution phase lands. A fractional long that reverses into a short will require separate closing and opening orders at that edge.
+
+Terms checked on the brokers' own pages on 2027-01-02:
+
+| Account | Published terms | Model |
+|---|---|---|
+| Fidelity | [Fractional shares](https://www.fidelity.com/trading/fractional-shares): online US ETF commission zero, 0.001 share quantity, $1 minimum; sell assessment $0.01-$0.03 per $1,000 | 0.001 share steps, $1 minimum, assumed 2 bp half spread and a conservative 0.3 bp sell assessment |
+| Kraken | [Kraken Pro fees](https://www.kraken.com/pro/fees): entry spot tier 0.80% taker per side | 81 bp per side: 80 fee plus assumed 1 bp half spread; no volume discounts assumed |
+| Kraken minimums | [AssetPairs](https://api.kraken.com/0/public/AssetPairs): pair quantity precision, order minimum and USD cost minimum | 8 decimals, pair-specific minimum quantities and $0.50 order minimum, recorded in `instruments.toml` |
+| Alpaca paper | [Commission disclosure](https://alpaca.markets/support/commission-clearing-fees), [fractional trading](https://docs.alpaca.markets/us/docs/fractional-trading), [regulatory fees](https://alpaca.markets/support/regulatory-fees): zero ETF commission, $1 fractional minimum, no fractional short sales; sell regulatory fees pass through | Assumed 2 bp half spread, conservative 0.3 bp sell allowance, $1 minimum and whole-share short targets |
+
+The model uses estimated spread, borrow and regulatory allowances. The model does not reproduce per-order regulatory penny rounding or changing hard-to-borrow charges. Account copies do not add rule trials. Backtests store only the copies' daily results; `main` retains its instrument detail. Paper and replay retain detail for every book. The comparison is before tax; deposits and withdrawals distort a comparison with real balance changes.
+
+| Symptom | Check |
+|---|---|
+| A new copy reports no matching balance | Run the existing read-only broker reader and inspect its private `broker_balances` rows; verify the config glob matches exactly one account. A newer failed row must be fixed at the reader rather than replaced with an older success. |
+| A copy stays in cash | Inspect its stored instrument reason. Kraken's entry-tier round trip often exceeds the standardized cost limit. |
+| A deposit does not increase the paper copy | Opening capital is fixed. Use a new book name to restart from a new balance. |

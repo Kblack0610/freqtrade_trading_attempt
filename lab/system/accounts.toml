@@ -1,12 +1,68 @@
-# The accounts a book can run in (lab/system/books.py): what an account may hold and whether it may short. A book names
-# one. Every account has every key; an unknown key or a missing one stops the load with the account's name.
-#
-# capital  USD the book opens with on its first day; stored once in system_books and never read from here again
-# class    the instrument classes (instruments.toml) the account may hold: etf, crypto
-# short    whether the account may hold anything short; false overrides every instrument's own `short`
+# Account terms; books.py validates the rows. A fixed capital is for model accounts only.
+# balance is a broker_balances glob, resolved once when the book opens. No account digits belong here.
+# instruments selects one instrument per underlying. Order terms override the registry for this account.
+# Fees and minimums: docs/platforms.md, Paper account copies (checked 2027-01-02).
 
-# The engine's own paper account: no broker's terms, so it holds every class and may short.
 [account.model]
 capital = 10000.0
 class = ["etf", "crypto"]
 short = true
+instruments = ["SPY", "QQQ", "IWM", "DIA", "XLE", "XLF", "XLK", "XLV", "TLT", "IEF", "GLD", "DBC", "UUP", "BTC", "ETH", "SOL", "XRP", "ADA", "DOGE", "LINK", "LTC", "AVAX", "DOT"]
+
+[account.roth_ira]
+balance = "fidelity_roth_ira_*"
+class = ["etf"]
+short = false
+orders = "person"
+instruments = ["SPY", "QQQ", "IWM", "DIA", "XLE", "XLF", "XLK", "XLV", "TLT", "IEF", "GLD", "DBC", "UUP", "IBIT", "ETHA"]
+block = 0.001
+min_order = 1.0
+sell_bps = 0.3
+
+[account.sep_ira]
+balance = "fidelity_sep_ira_*"
+class = ["etf"]
+short = false
+orders = "person"
+instruments = ["SPY", "QQQ", "IWM", "DIA", "XLE", "XLF", "XLK", "XLV", "TLT", "IEF", "GLD", "DBC", "UUP", "IBIT", "ETHA"]
+block = 0.001
+min_order = 1.0
+sell_bps = 0.3
+
+[account.traditional_ira]
+balance = "fidelity_traditional_ira_*"
+class = ["etf"]
+short = false
+orders = "person"
+instruments = ["SPY", "QQQ", "IWM", "DIA", "XLE", "XLF", "XLK", "XLV", "TLT", "IEF", "GLD", "DBC", "UUP", "IBIT", "ETHA"]
+block = 0.001
+min_order = 1.0
+sell_bps = 0.3
+
+[account.individual]
+balance = "fidelity_individual_*"
+class = ["etf"]
+short = false
+orders = "person"
+instruments = ["SPY", "QQQ", "IWM", "DIA", "XLE", "XLF", "XLK", "XLV", "TLT", "IEF", "GLD", "DBC", "UUP", "IBIT", "ETHA"]
+block = 0.001
+min_order = 1.0
+sell_bps = 0.3
+
+[account.kraken]
+balance = "kraken"
+class = ["crypto"]
+short = false
+orders = "person"
+instruments = ["BTC_SPOT", "ETH_SPOT", "SOL_SPOT", "XRP_SPOT", "ADA_SPOT", "DOGE_SPOT", "LINK_SPOT", "LTC_SPOT", "AVAX_SPOT", "DOT_SPOT"]
+cost_bps = 81.0
+
+[account.alpaca_paper]
+balance = "alpaca_paper"
+class = ["etf"]
+short = true
+orders = "paper_api"
+instruments = ["SPY", "QQQ", "IWM", "DIA", "XLE", "XLF", "XLK", "XLV", "TLT", "IEF", "GLD", "DBC", "UUP", "IBIT", "ETHA"]
+short_block = 1.0
+min_order = 1.0
+sell_bps = 0.3

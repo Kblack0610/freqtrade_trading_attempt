@@ -25,7 +25,7 @@ from lab.system.rules import RuleSet
 
 @dataclass(frozen=True)
 class Book:
-    capital: float
+    capital: float | None
     vol_target: float
     buffer: float
     exposure_cap: float
@@ -105,6 +105,18 @@ def buffered_trade(held: float, target: float, buffer: float) -> float:
     return target - held if risk.inertia(abs(held), abs(target), buffer) else 0.0
 
 
+def order_units(value, scale: float, price, inst, held: float, buffer: float) -> tuple:
+    """Round a target by side, apply inertia, then enforce the venue's order minimums."""
+    if value is None:
+        return None, 0.0, ""
+    block = inst.short_block if value < 0 and inst.short_block is not None else inst.block
+    target = rounded(value * scale, price, block)
+    trade = buffered_trade(held, target, buffer)
+    if trade and (abs(trade * price) < inst.min_order or abs(trade) < inst.min_qty):
+        return target, 0.0, "below minimum order"
+    return target, trade, ""
+
+
 @dataclass(frozen=True)
 class Inputs:
     """One instrument's day: its price (None when missing or stale), its annual volatility, each rule's forecast, and
@@ -152,6 +164,8 @@ def rebalance(book: Book, registry: Registry, rules: RuleSet, inputs: Mapping[st
     position is under book.min_blocks blocks is dropped and the weights redone until none is (dropping one only raises
     the others). A missing price keeps its weight but trades nothing that day; so does a missing forecast. An excluded
     instrument trades to flat."""
+    if book.capital is None:
+        raise ValueError("opening capital is unresolved")
     insts = registry.instruments
     excluded: dict[str, str] = {}
     for n, inst in insts.items():
@@ -192,8 +206,8 @@ def rebalance(book: Book, registry: Registry, rules: RuleSet, inputs: Mapping[st
     lines = []
     for n, (x, fc, fdm, used, reason, value) in rows.items():
         h = float(held.get(n, 0.0))
-        target = None if value is None else rounded(value * scale, x.price, insts[n].block)
-        t = 0.0 if target is None else buffered_trade(h, target, book.buffer)
+        target, t, minimum = order_units(value, scale, x.price, insts[n], h, book.buffer)
+        reason = minimum or reason
         action = "buy" if t > 0 else "sell" if t < 0 else "hold"
         if target is not None and not t and not reason:
             reason = "inside buffer" if h != target else ""

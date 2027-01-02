@@ -45,9 +45,9 @@ class Venue(Protocol):
 
 
 class Ccxt:
-    def __init__(self, exchange: str, sleep=time.sleep):
+    def __init__(self, exchange: str, sleep=time.sleep, *, ccxt_id: str | None = None):
         import ccxt
-        self.exchange, self.ex = exchange, getattr(ccxt, CCXT_ID[exchange])({"enableRateLimit": True})
+        self.exchange, self.ex = exchange, getattr(ccxt, ccxt_id or CCXT_ID[exchange])({"enableRateLimit": True})
         self.throttled, self.sleep = ccxt.RateLimitExceeded, sleep
 
     def _call(self, fetch, *args, **kwargs):
@@ -81,12 +81,12 @@ class Ccxt:
 
 def swap_venues() -> list[str]:
     """The venues of the registry's swaps: the exchanges collected from, and the ones whose age the exporter reports."""
-    return sorted({i.venue for i in load_registry().instruments.values() if i.asset_class == "crypto"})
+    return sorted({i.venue for i in load_registry().instruments.values() if i.is_swap})
 
 
 def swaps_of(exchange: str) -> list[str]:
     """The registry's swap symbols on the venue (lab/system/instruments.toml venue and symbol)."""
-    return [i.symbol for i in load_registry().instruments.values() if i.venue == exchange]
+    return [i.symbol for i in load_registry().instruments.values() if i.venue == exchange and i.is_swap]
 
 
 def ms(t: dt.datetime) -> int:

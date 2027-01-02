@@ -7,7 +7,7 @@ writer. The engine reads prices from that table and nowhere else. One of the eng
 Two calendars, each close stored with the moment it became final (final_at), and only finished closes stored:
 - An ETF (venue alpaca): Alpaca's split- and dividend-adjusted daily closes, final at 16:00 New York on its session
   and read once settled (lab/inputs/calls.py `final`). Its SIP bars start at ETF_FROM. One paged request reads every ETF.
-- A coin (a ccxt venue, okx): the perpetual swap's close of the UTC day, final at the next 00:00 UTC, through
+- A coin (a ccxt venue, okx or kraken): the swap or spot close of the UTC day, final at the next 00:00 UTC, through
   lab/futures/funding.py's client.
 
 Each run reads from OVERLAP_DAYS before an instrument's newest stored day (all of it on the first run) and compares
@@ -35,6 +35,7 @@ from lab.inputs import calls
 from lab.system.instruments import Instrument, Registry, load_registry
 
 ETF_VENUE = "alpaca"
+PRICE_CCXT = {**CCXT_ID, "kraken": "kraken"}
 ETF_FROM = dt.date(2016, 1, 1)
 OVERLAP_DAYS = 5  # days re-read and compared before the newest stored one: covers a weekend and a holiday
 
@@ -56,8 +57,8 @@ class Etfs:
                 for sym, name in names.items()}, {}
 
 
-class Swaps:
-    """A ccxt venue's daily swap closes, one instrument at a time, so one delisted or throttled swap fails alone."""
+class Coins:
+    """A ccxt venue's daily spot or swap closes; a failed instrument leaves the others running."""
 
     def __init__(self, venue, now: dt.datetime):
         self.venue, self.today = venue, now.astimezone(UTC).date()
@@ -151,10 +152,10 @@ def set_funding(conn, coin: Instrument) -> int:
         (coin.venue, coin.symbol, coin.name)).rowcount
 
 
-def collect_prices(conn, registry: Registry, alpaca, swaps: Callable[[str], object], now: dt.datetime,
+def collect_prices(conn, registry: Registry, alpaca, coins: Callable[[str], object], now: dt.datetime,
             settle_h: float) -> list[str]:
     """Write every instrument's closes and funding. `alpaca` is a lab/money/broker.py AlpacaData, or None when its
-    keys are unset; `swaps(venue)` makes a ccxt venue. The failures, one line each; the rest are still written."""
+    keys are unset; `coins(venue)` makes a ccxt venue. The failures, one line each; the rest are still written."""
     insts = list(registry.instruments.values())
     by_venue: dict[str, list[Instrument]] = {}
     for i in insts:
@@ -167,8 +168,8 @@ def collect_prices(conn, registry: Registry, alpaca, swaps: Callable[[str], obje
                 if alpaca is None:
                     raise RuntimeError("no ALPACA_PAPER_KEY_ID and ALPACA_PAPER_SECRET_KEY")
                 source = Etfs(alpaca, now, settle_h)
-            elif venue in CCXT_ID:
-                source = Swaps(swaps(venue), now)
+            elif venue in PRICE_CCXT:
+                source = Coins(coins(venue), now)
             else:
                 raise ValueError(f"no price source for venue {venue}")
             n, errors = update(conn, source, members)
@@ -177,8 +178,8 @@ def collect_prices(conn, registry: Registry, alpaca, swaps: Callable[[str], obje
             continue
         rows += n
         failed += [f"{name}: {err}" for name, err in errors.items()]
-        if venue in CCXT_ID:
-            funding += sum(set_funding(conn, i) for i in members)
+        if venue in PRICE_CCXT:
+            funding += sum(set_funding(conn, i) for i in members if i.is_swap)
     print(f"prices: {len(insts) - len(failed)} of {len(insts)} instruments, {rows} closes read, "
           f"{funding} funding days set", flush=True)
     return failed
@@ -187,7 +188,8 @@ def collect_prices(conn, registry: Registry, alpaca, swaps: Callable[[str], obje
 def refresh_all(now: dt.datetime | None = None) -> int:
     settle_h = calls.load_config()["settle_hours"]
     with connect(autocommit=True) as conn:
-        failed = collect_prices(conn, load_registry(), calls.client(), Ccxt, now or dt.datetime.now(UTC), settle_h)
+        failed = collect_prices(conn, load_registry(), calls.client(), lambda v: Ccxt(v, ccxt_id=PRICE_CCXT[v]),
+                                now or dt.datetime.now(UTC), settle_h)
     for line in failed:
         print(f"prices: {line}", file=sys.stderr, flush=True)
     return 1 if failed else 0

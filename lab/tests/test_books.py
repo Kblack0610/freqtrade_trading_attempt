@@ -28,6 +28,7 @@ MODEL = """
     capital = 10000.0
     class = ["etf", "crypto"]
     short = true
+    instruments = ["SPY", "BTC"]
 """
 MAIN = "[book.main]\naccount = \"model\"\n"
 
@@ -36,7 +37,9 @@ def test_main_is_the_book_the_engine_always_ran():
     main = books.load_spec().book
     assert (main.capital, main.buffer, main.exposure_cap, main.max_std_cost, main.min_blocks) == (10_000.0, 0.10, 1.0, 0.01, 4)
     assert main.vol_target == pytest.approx(0.20)
-    assert books.load_spec().registry == load_registry()   # every instrument, each with its own `short`
+    spec = books.load_spec()
+    assert spec.registry.instruments == {n: load_registry().instruments[n] for n in spec.account.instruments}
+    assert len(spec.registry.instruments) == 23
 
 
 def test_a_changed_setting_moves_the_number_the_main_test_reads(tmp_path):

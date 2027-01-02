@@ -34,7 +34,7 @@ from lab import metrics
 from lab.core import config
 from lab.core.consts import UTC
 from lab.system import books, sim, store
-from lab.system.instruments import Instrument, Registry, load_registry
+from lab.system.instruments import Instrument, Registry
 from lab.system.rules import load_rules
 
 LISTINGS_VENUE = "binanceus"  # the venue of pair_windows and pair_closes (frozen, nothing writes them)
@@ -60,7 +60,7 @@ def coin(registry: Registry) -> Instrument:
 
 def universe(pairs, template: Instrument) -> Registry:
     """Each pair as an instrument made from the coin template, in its one group."""
-    insts = {p: dataclasses.replace(template, name=p, venue=LISTINGS_VENUE, symbol=p, block=BLOCK) for p in pairs}
+    insts = {p: dataclasses.replace(template, name=p, venue=LISTINGS_VENUE, symbol=p, underlying=p, block=BLOCK) for p in pairs}
     return Registry(insts, {template.group: 1.0})
 
 
@@ -110,7 +110,7 @@ def replay_books(conn) -> dict[str, sim.Result]:
     """Both runs of `main` over every day from the first stored close to the day before the lockbox, written whole."""
     rules, spec = load_rules(), store.frozen(conn, books.load_spec())
     book = spec.book
-    template = coin(load_registry())
+    template = coin(spec.registry)
     listed = load_listed(conn, store.lockbox_start())
     mkt = market(conn, listed)
     first, last = mkt.first_day(), mkt.last_day()

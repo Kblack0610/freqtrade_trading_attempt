@@ -7,6 +7,7 @@ import dataclasses
 import datetime as dt
 import hashlib
 import json
+import math
 import tomllib
 
 import pandas as pd
@@ -91,19 +92,42 @@ def kucoin_funding(conn, by_symbol: dict[str, str]) -> dict[str, pd.Series]:
     return _series([(by_symbol[p], d, r) for p, d, r in kucoin], 2)
 
 
-def load_opening(conn, book: str, day: dt.date, capital: float) -> tuple[dt.date, float]:
-    """The book's opening day and capital from system_books, written on first sight of the book (`day` and `capital`
-    then) and never changed: a later change to the account's capital does not move a running book."""
+def opening_capital(conn, spec, now: dt.datetime) -> float:
+    """Resolve one account's latest balance, without exposing its identifier or value in an error."""
+    account = spec.account
+    if account.capital is not None:
+        return account.capital
+    pattern = account.balance.replace("_", "\\_").replace("*", "%")
+    matches = conn.execute(
+        "SELECT DISTINCT ON (broker) broker, equity, currency, error FROM broker_balances "
+        "WHERE broker LIKE %s AND read_at <= %s ORDER BY broker, read_at DESC", (pattern, now)).fetchall()
+    if len(matches) != 1:
+        raise ValueError(f"book {spec.name}: balance must match exactly one account, got {len(matches)}")
+    _, equity, currency, error = matches[0]
+    if error or currency != "USD" or equity is None or not math.isfinite(equity) or equity <= 0:
+        raise ValueError(f"book {spec.name}: latest balance must be a successful positive USD equity read")
+    return equity
+
+
+def load_opening(conn, spec, day: dt.date, now: dt.datetime) -> tuple[dt.date, float]:
+    """Open once from the balance read; a later deposit, outage or config edit never resets the capital."""
+    row = conn.execute("SELECT opened, capital FROM system_books WHERE book = %s", (spec.name,)).fetchone()
+    if row is not None:
+        return row
+    capital = opening_capital(conn, spec, now)
     conn.execute("INSERT INTO system_books (book, opened, capital) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
-                 (book, day, capital))
-    return conn.execute("SELECT opened, capital FROM system_books WHERE book = %s", (book,)).fetchone()
+                 (spec.name, day, capital))
+    return conn.execute("SELECT opened, capital FROM system_books WHERE book = %s", (spec.name,)).fetchone()
 
 
 def frozen(conn, spec):
-    """`spec` with the capital its book opened on, as `load_opening` stored it, so every run of a book (backtest, survivorship,
-    the gates) starts from the capital the paper run did. A book not yet opened keeps the account's capital."""
+    """Every run uses the paper opening. An unopened balance-backed book cannot run a backtest."""
     row = conn.execute("SELECT capital FROM system_books WHERE book = %s", (spec.name,)).fetchone()
-    return spec if row is None else dataclasses.replace(spec, book=dataclasses.replace(spec.book, capital=row[0]))
+    if row is None:
+        if spec.account.balance:
+            raise ValueError(f"book {spec.name}: no opening; run the paper pass first")
+        return spec
+    return dataclasses.replace(spec, book=dataclasses.replace(spec.book, capital=row[0]))
 
 
 def load_state(conn, book: str, run: str, capital: float) -> tuple[State, dt.date | None]:
@@ -123,7 +147,7 @@ def load_state(conn, book: str, run: str, capital: float) -> tuple[State, dt.dat
     return State(last[1], held, pending), last[0]
 
 
-def write_result(conn, book: str, run: str, result: Result, replace: bool = False) -> None:
+def write_result(conn, book: str, run: str, result: Result, replace: bool = False, daily_only: bool = False) -> None:
     """The result's rows into their tables under `book` and `run`, in one transaction; `replace` first deletes the
     run's rows (a replay rewrites its run whole). A lockboxed run's row on or after the lockbox date raises before
     anything is written."""
@@ -132,6 +156,8 @@ def write_result(conn, book: str, run: str, result: Result, replace: bool = Fals
         for table, cols in TABLES.items():
             if replace:
                 conn.execute(f"DELETE FROM {table} WHERE book = %s AND run = %s", (book, run))
+            if daily_only and table != "system_daily":
+                continue
             rows = getattr(result, table.removeprefix("system_"))
             with conn.cursor().copy(f"COPY {table} ({cols}) FROM STDIN") as cp:
                 for row in rows:

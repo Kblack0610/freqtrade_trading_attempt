@@ -9,8 +9,7 @@ import pandas as pd
 import pytest
 
 from lab.core import config
-from lab.system import store, survivorship as sv
-from lab.system.instruments import load_registry
+from lab.system import books, store, survivorship as sv
 
 UTC = dt.timezone.utc
 LOCKBOX = config.load_config()["lockbox"]["start"]
@@ -20,19 +19,20 @@ CONF = config.load_config()["confidence"]
 # The coin template and the universe
 
 def test_each_pair_is_traded_as_the_registry_trades_a_coin():
-    reg = load_registry()
+    reg = books.load_spec().registry
     template = sv.coin(reg)
     u = sv.universe(["ADA/USDT", "SRM/USDT"], template)
     srm = u.instruments["SRM/USDT"]
     assert (srm.asset_class, srm.can_short, srm.cost_bps, srm.funding_assumed) == \
         (template.asset_class, template.can_short, template.cost_bps, template.funding_assumed)
+    assert {i.underlying for i in u.instruments.values()} == {"ADA/USDT", "SRM/USDT"}
     assert srm.venue == "binanceus" and srm.symbol == "SRM/USDT" and srm.block == sv.BLOCK
     assert u.weights(["ADA/USDT", "SRM/USDT"]) == {"ADA/USDT": 0.5, "SRM/USDT": 0.5}
     assert sv.swap_symbol("ADA/USDT") == "ADA/USDT:USDT"
 
 
 def test_coins_that_differ_have_no_template():
-    reg = load_registry()
+    reg = books.load_spec().registry
     btc = reg.instruments["BTC"]
     odd = dataclasses.replace(reg.instruments["ETH"], cost_bps=btc.cost_bps + 1)
     with pytest.raises(ValueError):

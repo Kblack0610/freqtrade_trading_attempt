@@ -9,15 +9,14 @@ import pytest
 from psycopg.rows import dict_row
 
 from lab.core import risk
-from lab.system import backtest, books, engine, run, store
-from lab.system.instruments import load_registry
+from lab.system import backtest, books, engine, store
 from lab.system.rules import load_rules
-from lab.tests.test_system_run import LOCKBOX, fill_prices, now_after
+from lab.tests.test_system_run import LOCKBOX, fill_prices, now_after, paper_pass
 from lab.tests.test_web import fresh_now, signed_in, site  # noqa: F401 (fixtures)
 from web import system
 
 END = dt.date(2027, 1, 10)
-REG = load_registry()
+REG = books.load_spec().registry
 RULES = load_rules()
 
 
@@ -31,8 +30,8 @@ def stored(conn):
     """A replay up to the lockbox and a paper book of four days, so some decisions have filled; the site's rows()."""
     fill_prices(conn, END, n=800)
     backtest.replay_book(conn, now_after(END))
-    run.paper_pass(conn, now_after(END - dt.timedelta(days=3)))
-    run.paper_pass(conn, now_after(END))
+    paper_pass(conn, now_after(END - dt.timedelta(days=3)))
+    paper_pass(conn, now_after(END))
 
     def rows(sql, params=()):
         with conn.cursor(row_factory=dict_row) as cur:
@@ -49,7 +48,7 @@ def test_each_step_recomputes_from_the_stored_inputs(stored):
     checked = {"forecast": 0, "portfolio": 0, "trade": 0, "fill": 0, "excluded": 0}
     for day in days:
         for name, inst in REG.instruments.items():
-            s = system.steps(rows, name, store.PAPER, day, REG, RULES)
+            s = system.steps(rows, name, store.PAPER, day, rule_set=RULES)
             p, d = s["p"], s["daily"]
             # 1. Forecast: the weighted rules' forecasts, renormalised weights, the FDM of that set, capped at 20
             used = {f["rule"]: f["weight"] for f in s["forecasts"] if f["weight"] > 0}
@@ -104,7 +103,7 @@ def test_a_planted_wrong_input_fails_the_recompute(stored):
                 "LIMIT 1", (day,))[0]["instrument"]
     conn.execute("UPDATE system_positions SET cash_at_ten = cash_at_ten * 1.01 WHERE book = 'main' AND run = 'paper' AND day = %s "
                  "AND instrument = %s", (day, name))
-    p = system.steps(rows, name, store.PAPER, day, REG, RULES)["p"]
+    p = system.steps(rows, name, store.PAPER, day, rule_set=RULES)["p"]
     assert not close(p["cash_at_ten"], engine.cash_at_ten(book.capital, book.vol_target, p["vol"]))
 
 

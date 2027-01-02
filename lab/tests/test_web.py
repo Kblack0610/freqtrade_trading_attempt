@@ -328,7 +328,7 @@ def seed_markets(c):
               "('kalshi', 'KXDEMO-1', 'c1', 0.01, 1, now(), 'canceled', now())")
     c.execute("INSERT INTO broker_balances (broker, read_at, paper, status, currency, equity, cash, buying_power, positions) VALUES "
               "('alpaca_paper', now(), true, 'ACTIVE', 'USD', 100012.5, 99000, 199000, 2), "
-              "('fidelity_individual_1234', now(), false, 'open', 'USD', 15363.23, NULL, NULL, NULL)")
+              "('fidelity_individual_test', now(), false, 'open', 'USD', 15363.23, NULL, NULL, NULL)")
 
 
 def test_markets_pages_render_with_data(conn, signed_in):
@@ -361,7 +361,7 @@ def test_accounts_shows_every_balance_and_kill_switch_read_only(conn, signed_in)
                  "('kraken-s001', now(), now(), true, 'running', 980.5, 1000, now())")
     client = signed_in[1]
     body = client.get("/accounts").text
-    for n in ("Real-money guard: <span class=\"pill ok\">On</span>", "alpaca_paper", "100,012.50", "fidelity_individual_1234",
+    for n in ("Real-money guard: <span class=\"pill ok\">On</span>", "alpaca_paper", "100,012.50", "fidelity_individual_test",
               "real, read only", "15,363.23", "trezor-savings", "0.12345678", "-0.00002000", "kraken-s001", "980.50",
               "paper-longshot-abcdef01"):
         assert n in body, n

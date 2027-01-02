@@ -21,3 +21,21 @@ survivors = "the same pairs, the ones still listed"
 # The current setup, at its unchanged numbers.
 [book.main]
 account = "model"
+
+[book.roth_ira]
+account = "roth_ira"
+
+[book.sep_ira]
+account = "sep_ira"
+
+[book.traditional_ira]
+account = "traditional_ira"
+
+[book.individual]
+account = "individual"
+
+[book.kraken]
+account = "kraken"
+
+[book.alpaca_paper]
+account = "alpaca_paper"

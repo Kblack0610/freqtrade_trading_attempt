@@ -38,7 +38,7 @@ from lab.core import config as core_config
 from lab.core import readiness, risk
 from lab.core.config import gate
 from lab.system import books, store
-from lab.system.instruments import Registry, load_registry
+from lab.system.instruments import Registry
 
 YEAR = risk.YEAR
 HOLD_LEVEL = 0.90  # the level of the beats-holding interval, as metrics.hold_excess
@@ -275,7 +275,7 @@ def edge_verdict(gates: list[dict], cfg: dict) -> tuple[str, str]:
 def store_verdict(conn, now: dt.datetime | None = None) -> dict:
     """Read both books, score every gate, store the one readiness row and return the verdict."""
     cfg = core_config.load_config()
-    registry = load_registry()
+    registry = books.load_spec().registry
     now = now or dt.datetime.now(dt.timezone.utc)
     market = store.load_market(conn, registry, now)
     replay, paper = (rows_of(store.read_book(conn, books.MAIN, run)) for run in (store.BACKTEST, store.PAPER))

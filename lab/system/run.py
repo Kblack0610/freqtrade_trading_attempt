@@ -32,17 +32,18 @@ class BooksFailed(Exception):
         self.failed, self.ran = failed, ran
 
 
-def book_pass(conn, spec: books.Spec, rules, market) -> list[dt.date]:
+def book_pass(conn, spec: books.Spec, rules, market, now: dt.datetime | None = None,
+              prepared: sim.Prepared | None = None) -> list[dt.date]:
     """Run one book's paper days not yet stored on `market`, then replay every paper day; the days run."""
     last = market.last_day()
-    opened, capital = store.load_opening(conn, spec.name, last, spec.book.capital)
+    opened, capital = store.load_opening(conn, spec, last, now or dt.datetime.now(UTC))
     book = dataclasses.replace(spec.book, capital=capital)
     state, done = store.load_state(conn, spec.name, store.PAPER, capital)
     first = opened if done is None else done + sim.DAY
     days = [first + i * sim.DAY for i in range((last - first).days + 1)]
     if not days:
         return []
-    prep = sim.prepare(spec.registry, rules, market)
+    prep = prepared.select(spec.registry.instruments) if prepared is not None else sim.prepare(spec.registry, rules, market)
     result = sim.simulate(book, spec.registry, rules, prep, state, days, market.final)
     store.write_result(conn, spec.name, store.PAPER, result)
     replay_paper(conn, spec.name, book, spec.registry, rules, prep, market.final)
@@ -56,11 +57,12 @@ def paper_pass(conn, now: dt.datetime) -> dict[str, list[dt.date]]:
     market = store.load_market(conn, load_registry(), now)
     if market.last_day() is None:
         raise RuntimeError("instrument_prices holds no closes: run lab.system.prices first")
+    prepared = sim.prepare(load_registry(), rules, market)
     ran, failed = {}, {}
     for name, spec in specs.items():
         try:
             with conn.transaction():
-                ran[name] = book_pass(conn, spec, rules, market)
+                ran[name] = book_pass(conn, spec, rules, market, now, prepared)
         except Exception as e:  # noqa: BLE001 - a book's failure must not stop the others
             failed[name] = e
     if failed:

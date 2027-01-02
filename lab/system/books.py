@@ -9,6 +9,7 @@ from reading the files, as instruments.py is: no database, no network, no broker
 """
 
 import dataclasses
+import math
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,15 +22,21 @@ ACCOUNTS = Path(__file__).resolve().parent / "accounts.toml"
 BOOKS = Path(__file__).resolve().parent / "books.toml"
 MAIN = "main"  # the book the real-money gates read
 SETTINGS = ("buffer", "exposure_cap", "max_std_cost", "min_blocks")
-ACCOUNT_KEYS = {"capital", "class", "short"}
+ACCOUNT_KEYS = {"class", "short"}
+TERMS = {"cost_bps", "block", "short_block", "min_order", "sell_bps"}
+ACCOUNT_OPTIONS = {"capital", "balance", "instruments", "orders", *TERMS}
 
 
 @dataclass(frozen=True)
 class Account:
     name: str
-    capital: float
+    capital: float | None
     classes: frozenset[str]
     short: bool
+    balance: str = ""
+    instruments: tuple[str, ...] = ()
+    orders: str = "simulation"
+    terms: tuple[tuple[str, float], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -48,9 +55,13 @@ def _table(raw: dict, key: str, path: Path) -> dict:
     return table
 
 
-def _exact(name: str, row: dict, keys: set[str], path: Path) -> None:
-    if set(row) != keys:
-        raise ValueError(f"{path.name} {name}: keys must be exactly {sorted(keys)}, not {sorted(row)}")
+def _number(value, label: str) -> float:
+    try:
+        if isinstance(value, bool):
+            raise TypeError("boolean")
+        return float(value)
+    except (TypeError, ValueError) as e:
+        raise ValueError(f"{label}: expected a number") from e
 
 
 def load_accounts(path: Path = ACCOUNTS) -> dict[str, Account]:
@@ -59,20 +70,52 @@ def load_accounts(path: Path = ACCOUNTS) -> dict[str, Account]:
         raise ValueError(f"{path.name}: only [account.<name>] tables, not {sorted(set(raw) - {'account'})}")
     out = {}
     for name, row in _table(raw, "account", path).items():
-        _exact(f"account {name}", row, ACCOUNT_KEYS, path)
+        if not isinstance(row, dict):
+            raise ValueError(f"{path.name} account {name}: expected a table")
+        if not ACCOUNT_KEYS <= set(row) or set(row) - ACCOUNT_KEYS - ACCOUNT_OPTIONS:
+            raise ValueError(f"{path.name} account {name}: unknown or missing keys")
+        if ("capital" in row) == ("balance" in row):
+            raise ValueError(f"{path.name} account {name}: exactly one of capital or balance is required")
+        if not isinstance(row["class"], list) or any(not isinstance(c, str) for c in row["class"]):
+            raise ValueError(f"{path.name} account {name}: class must be a list of names")
         classes = frozenset(row["class"])
         if not classes or not classes <= CLASSES:
             raise ValueError(f"{path.name} account {name}: class must be a non-empty subset of {sorted(CLASSES)}")
-        if not isinstance(row["short"], bool) or not float(row["capital"]) > 0:
+        capital = _number(row["capital"], f"{path.name} account {name}") if "capital" in row else None
+        if not isinstance(row["short"], bool) or (capital is not None and (not math.isfinite(capital) or capital <= 0)):
             raise ValueError(f"{path.name} account {name}: short is true or false and capital positive")
-        out[name] = Account(name, float(row["capital"]), classes, row["short"])
+        balance = row.get("balance", "")
+        if capital is None and (not isinstance(balance, str) or not balance or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789_*" for c in balance)
+                                or "*" in balance[:-1]):
+            raise ValueError(f"{path.name} account {name}: balance must be a nonempty pattern")
+        selected = row.get("instruments", [])
+        if not isinstance(selected, list) or any(not isinstance(n, str) for n in selected) or len(set(selected)) != len(selected):
+            raise ValueError(f"{path.name} account {name}: instruments must be unique names")
+        terms = {k: _number(row[k], f"{path.name} account {name} {k}") for k in TERMS if k in row}
+        if any(not math.isfinite(v) or v < 0 or (k in {"block", "short_block"} and v == 0) for k, v in terms.items()):
+            raise ValueError(f"{path.name} account {name}: invalid order terms")
+        orders = row.get("orders", "simulation")
+        if orders not in {"simulation", "person", "paper_api"}:
+            raise ValueError(f"{path.name} account {name}: unknown orders mode")
+        out[name] = Account(name, capital, classes, row["short"], balance, tuple(selected), orders, tuple(terms.items()))
     return out
 
 
 def holdable(registry: Registry, account: Account) -> Registry:
     """The registry as the account sees it: only its classes, and no short where the account may not short."""
-    return Registry({n: dataclasses.replace(i, can_short=i.can_short and account.short)
-                     for n, i in registry.instruments.items() if i.asset_class in account.classes}, registry.groups)
+    unknown = set(account.instruments) - registry.instruments.keys()
+    if unknown:
+        raise ValueError(f"account {account.name}: unknown instruments {sorted(unknown)}")
+    incompatible = [n for n in account.instruments if registry.instruments[n].asset_class not in account.classes]
+    if incompatible:
+        raise ValueError(f"account {account.name}: instruments outside permitted classes {incompatible}")
+    selected = {n: dataclasses.replace(i, can_short=i.can_short and account.short, **dict(account.terms))
+                for n, i in registry.instruments.items()
+                if i.asset_class in account.classes and (not account.instruments or n in account.instruments)}
+    underlyings = [i.underlying or i.name for i in selected.values()]
+    if len(underlyings) != len(set(underlyings)):
+        raise ValueError(f"account {account.name}: more than one instrument for an underlying")
+    return Registry(selected, registry.groups)
 
 
 def load_books(registry: Registry | None = None, path: Path = BOOKS, accounts: Path = ACCOUNTS,
@@ -91,10 +134,15 @@ def load_books(registry: Registry | None = None, path: Path = BOOKS, accounts: P
         extra = set(row) - {"account", *SETTINGS}
         if extra or "account" not in row:
             raise ValueError(f"{path.name} book {name}: an `account` and any of {sorted(SETTINGS)}, not {sorted(row)}")
-        if row["account"] not in known:
+        if not isinstance(row["account"], str) or row["account"] not in known:
             raise ValueError(f"{path.name} book {name}: account {row['account']!r} is not in {accounts.name}")
         account = known[row["account"]]
-        s = {k: float(row.get(k, defaults[k])) for k in SETTINGS}
+        try:
+            s = {k: _number(row.get(k, defaults[k]), f"{path.name} book {name} {k}") for k in SETTINGS}
+        except (ValueError, TypeError) as e:
+            raise ValueError(f"{path.name} book {name}: settings must be numbers") from e
+        if any(not math.isfinite(v) or v < 0 for v in s.values()) or s["buffer"] >= 1 or s["exposure_cap"] == 0:
+            raise ValueError(f"{path.name} book {name}: invalid settings")
         out[name] = Spec(name, account, holdable(registry, account),
                          Book(account.capital, vol_target, s["buffer"], s["exposure_cap"], s["max_std_cost"], s["min_blocks"]))
     if MAIN not in out:

@@ -14,7 +14,7 @@ from lab.system.instruments import load_registry
 
 UTC = dt.timezone.utc
 LOCKBOX = config.load_config()["lockbox"]["start"]
-REG = load_registry()
+REG = books.load_spec().registry
 
 
 def closes(name: str, n: int, end: dt.date):
@@ -47,7 +47,7 @@ def now_after(day: dt.date) -> dt.datetime:
 
 def paper_pass(conn, now):
     """The days the pass ran for the main book."""
-    return run.paper_pass(conn, now)[books.MAIN]
+    return run.book_pass(conn, books.load_spec(), rules.load_rules(), store.load_market(conn, REG, now), now)
 
 
 def targets(conn, run_name, since=None):
