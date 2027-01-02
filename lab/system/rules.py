@@ -7,6 +7,7 @@ every one of them. The calls forecast reads the calls the event rules made; whic
 lab/inputs/call_rules.toml's alone.
 """
 
+import dataclasses
 import math
 import tomllib
 from dataclasses import dataclass
@@ -91,11 +92,13 @@ class Rule:
             return meanrev_forecast(close, self.params["eq"], self.params["scalar"])
         if self.function == "calls":
             return calls_forecast(close, calls, self.params["hold"], self.params["scalar"])
+        if self.function == "constant":
+            return pd.Series(float(self.params["scalar"]), index=close.index)
         return carry_forecast(close, carry, days, self.params.get("scalar", CARRY_SCALAR))
 
 
 FUNCTIONS = {"ewmac": {"fast"}, "breakout": {"window"}, "carry": {"scalar"}, "meanrev": {"eq", "scalar"},
-             "calls": {"hold", "scalar"}}
+             "calls": {"hold", "scalar"}, "constant": {"scalar"}}
 
 
 @dataclass(frozen=True)
@@ -107,6 +110,15 @@ class RuleSet:
     def weights(self) -> dict[str, float]:
         return {n: r.weight for n, r in self.rules.items()}
 
+    def reweighted(self, weights: dict[str, float]) -> "RuleSet":
+        """This rule set with `weights` in place of every rule's own (a rule left out gets 0), checked as load_rules checks
+        the file: known rules, weights summing to 1, a correlation for each weighted pair."""
+        unknown = sorted(set(weights) - set(self.rules))
+        if unknown or any(w < 0 for w in weights.values()):
+            raise ValueError(f"weights {weights}: unknown rules {unknown} or a negative weight")
+        rules = {n: dataclasses.replace(r, weight=float(weights.get(n, 0.0))) for n, r in self.rules.items()}
+        return checked(rules, self.corr)
+
     def correlation(self, names: list[str]) -> np.ndarray:
         """The forecast correlation matrix of `names`, in that order."""
         return np.array([[1.0 if a == b else self.corr[frozenset((a, b))] for b in names] for a in names])
@@ -115,6 +127,17 @@ class RuleSet:
               calls: pd.Series | None = None) -> pd.DataFrame:
         """Every rule's forecast series, one column per rule."""
         return pd.DataFrame({n: r.forecast(close, days, carry, calls) for n, r in self.rules.items()}, index=close.index)
+
+
+def checked(rules: dict[str, Rule], corr: dict[frozenset, float]) -> RuleSet:
+    """The rule set once its weights sum to 1 and every weighted pair has a correlation."""
+    if not np.isclose(sum(r.weight for r in rules.values()), 1.0):
+        raise ValueError("rule weights must sum to 1")
+    weighted = [n for n, r in rules.items() if r.weight > 0]
+    missing = [f"{a} {b}" for i, a in enumerate(weighted) for b in weighted[i + 1:] if frozenset((a, b)) not in corr]
+    if missing:
+        raise ValueError(f"weighted rules with no correlation: {missing}")
+    return RuleSet(rules, corr)
 
 
 def load_rules(path: Path = RULES) -> RuleSet:
@@ -129,19 +152,13 @@ def load_rules(path: Path = RULES) -> RuleSet:
             raise ValueError(f"{name}: function {fn} with {sorted(params)} and weight {weight} is not a rule")
         if fn == "ewmac" and params.get("fast") not in forecasts.EWMAC_SCALAR:
             raise ValueError(f"{name}: EWMAC has no published scalar for fast span {params.get('fast')}")
-        if fn in ("meanrev", "calls") and set(params) != FUNCTIONS[fn]:
+        if fn in ("meanrev", "calls", "constant") and set(params) != FUNCTIONS[fn]:
             raise ValueError(f"{name}: {fn} needs both {' and '.join(sorted(FUNCTIONS[fn]))}")
         rules[name] = Rule(name, fn, params, weight)
-    if not np.isclose(sum(r.weight for r in rules.values()), 1.0):
-        raise ValueError("rule weights must sum to 1")
     corr: dict[frozenset, float] = {}
     for pair, c in raw.get("correlation", {}).items():
         a, b = pair.split()
         if a not in rules or b not in rules:
             raise ValueError(f"correlation {pair!r} names an unknown rule")
         corr[frozenset((a, b))] = float(c)
-    weighted = [n for n, r in rules.items() if r.weight > 0]
-    missing = [f"{a} {b}" for i, a in enumerate(weighted) for b in weighted[i + 1:] if frozenset((a, b)) not in corr]
-    if missing:
-        raise ValueError(f"weighted rules with no correlation: {missing}")
-    return RuleSet(rules, corr)
+    return checked(rules, corr)

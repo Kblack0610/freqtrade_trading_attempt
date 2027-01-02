@@ -99,8 +99,10 @@ BRANCH = re.compile(r"\b(?:if|elif|while)\b")
 
 
 def branches_on_a_name(text: str, names: set[str]) -> list[str]:
-    """The lines with an `if` that also hold one of `names` in quotes."""
-    quoted = re.compile("|".join(f"[\"']{re.escape(n)}[\"']" for n in sorted(names)))
+    """The lines with an `if` that also compare or list one of `names` in quotes (`== "x"`, `in ("x", ...)`, `"x" ==`);
+    a value that only shares a book's name, as the action "hold" an order reads, is not a branch."""
+    alt = "|".join(re.escape(n) for n in sorted(names))
+    quoted = re.compile(rf"(?:(?:==|!=|\bin|[(\[{{,])\s*[\"'](?:{alt})[\"'])|(?:[\"'](?:{alt})[\"']\s*(?:==|!=|\bin\b))")
     return [ln for ln in text.splitlines() if BRANCH.search(ln) and quoted.search(ln)]
 
 
@@ -118,3 +120,30 @@ def test_the_name_scan_catches_a_branch():
     """The control: the scan above fails on a branch that names a book."""
     assert branches_on_a_name('    if book == "main":\n        pass\n', {"main"})
     assert not branches_on_a_name('    rows = load("main")\n', {"main"})
+    assert branches_on_a_name('    if kind in ("x", "main"):\n', {"main"})
+    assert not branches_on_a_name('    a = "buy" if t > 0 else "hold"\n', {"hold"})   # a value, not a branch
+
+
+def test_the_variants_are_three_and_each_differs_from_main_in_config_alone():
+    specs = books.load_books()
+    assert {n for n, s in specs.items() if s.trial} == {"hold", "long_only", "carry"}
+    assert not specs["main"].trial
+    assert specs["hold"].rules.weights["constant"] == 1.0 and sum(specs["hold"].rules.weights.values()) == 1.0
+    assert specs["carry"].rules.weights["carry"] == 0.5
+    assert specs["main"].rules.weights["carry"] == 0.0   # the control: carry has no weight in main
+    assert not any(i.can_short for i in specs["long_only"].registry.instruments.values())
+    assert any(i.can_short for i in specs["main"].registry.instruments.values())
+    assert specs["long_only"].rules == specs["main"].rules
+
+
+@pytest.mark.parametrize("row, word", [
+    ('weights = { ewmac16_64 = 0.5 }', "book x"),                        # does not sum to 1
+    ('weights = { nope = 1.0 }', "book x"),                              # an unknown rule
+    ('weights = { ewmac16_64 = 1.5, carry = -0.5 }', "book x"),          # a negative weight
+    ('weights = { ewmac16_64 = 0.5, breakout20 = 0.5 }', "book x"),      # no correlation for the pair
+    ('short = "no"', "book x"),
+    ('trial = 1', "book x"),
+])
+def test_a_wrong_variant_row_stops_the_load_with_its_name(tmp_path, row, word):
+    with pytest.raises(ValueError, match=word):
+        books.load_books(**files(tmp_path, MODEL, MAIN + f'[book.x]\naccount = "model"\n{row}\n'))

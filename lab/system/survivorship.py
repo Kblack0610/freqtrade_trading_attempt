@@ -35,7 +35,6 @@ from lab.core import config
 from lab.core.consts import UTC
 from lab.system import books, sim, store
 from lab.system.instruments import Instrument, Registry
-from lab.system.rules import load_rules
 
 LISTINGS_VENUE = "binanceus"  # the venue of pair_windows and pair_closes (frozen, nothing writes them)
 BLOCK = 1e-8  # the finest step a binanceus symbol has: its own lot sizes are not stored, so the size filter does not bind
@@ -108,7 +107,8 @@ def market(conn, listed: Listed) -> sim.Market:
 
 def replay_books(conn) -> dict[str, sim.Result]:
     """Both runs of `main` over every day from the first stored close to the day before the lockbox, written whole."""
-    rules, spec = load_rules(), store.frozen(conn, books.load_spec())
+    spec = store.frozen(conn, books.load_spec())
+    rules = spec.rules
     book = spec.book
     template = coin(spec.registry)
     listed = load_listed(conn, store.lockbox_start())

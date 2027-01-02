@@ -189,6 +189,15 @@ def rule_set_variant(path=rules_mod.RULES) -> str:
     return "rules-" + hashlib.sha256(json.dumps(raw, sort_keys=True).encode()).hexdigest()[:12]
 
 
+def book_variant(spec) -> str:
+    """A name for a variant book as run: the hash of its account, rule weights above 0, short flag and settings, so a
+    change to any is another variant; a new rule at weight 0 is not."""
+    book = dataclasses.asdict(spec.book)
+    body = {"account": spec.account.name, "weights": {n: w for n, w in spec.rules.weights.items() if w > 0}, "short": sorted(
+        n for n, i in spec.registry.instruments.items() if i.can_short), "book": book}
+    return f"book-{spec.name}-" + hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()[:12]
+
+
 def register_trial(conn, variant: str) -> bool:
     """The rule set is one pre-registered trial in `trials` (the deflated Sharpe counts them); another weight is
     another. True when this variant is new."""

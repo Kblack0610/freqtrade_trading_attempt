@@ -32,10 +32,12 @@ class BooksFailed(Exception):
         self.failed, self.ran = failed, ran
 
 
-def book_pass(conn, spec: books.Spec, rules, market, now: dt.datetime | None = None,
+def book_pass(conn, spec: books.Spec, market, now: dt.datetime | None = None,
               prepared: sim.Prepared | None = None) -> list[dt.date]:
     """Run one book's paper days not yet stored on `market`, then replay every paper day; the days run."""
-    last = market.last_day()
+    last, rules = market.last_day(), spec.rules
+    if spec.trial:
+        store.register_trial(conn, store.book_variant(spec))
     opened, capital = store.load_opening(conn, spec, last, now or dt.datetime.now(UTC))
     book = dataclasses.replace(spec.book, capital=capital)
     state, done = store.load_state(conn, spec.name, store.PAPER, capital)
@@ -53,16 +55,16 @@ def book_pass(conn, spec: books.Spec, rules, market, now: dt.datetime | None = N
 def paper_pass(conn, now: dt.datetime) -> dict[str, list[dt.date]]:
     """Every book's paper pass as of `now`: the days each ran. Each book runs in its own transaction; one that raises is
     rolled back and reported in BooksFailed after the rest have run."""
-    specs, rules = books.load_books(), load_rules()
+    specs = books.load_books()
     market = store.load_market(conn, load_registry(), now)
     if market.last_day() is None:
         raise RuntimeError("instrument_prices holds no closes: run lab.system.prices first")
-    prepared = sim.prepare(load_registry(), rules, market)
+    prepared = sim.prepare(load_registry(), load_rules(), market)  # every rule's forecast; a book only weights them
     ran, failed = {}, {}
     for name, spec in specs.items():
         try:
             with conn.transaction():
-                ran[name] = book_pass(conn, spec, rules, market, now, prepared)
+                ran[name] = book_pass(conn, spec, market, now, prepared)
         except Exception as e:  # noqa: BLE001 - a book's failure must not stop the others
             failed[name] = e
     if failed:

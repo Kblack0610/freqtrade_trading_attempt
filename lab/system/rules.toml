@@ -5,7 +5,8 @@
 # function  ewmac (App B, scalar from lab/forecasts.py EWMAC_SCALAR), breakout (AFTS strategy 21, not a Systematic
 #           Trading rule), carry (App B: annual net expected return over annual volatility, times `scalar`), meanrev
 #           (AFTS 26 on daily closes: the gap under an `eq`-day equilibrium over volatility, times `scalar`), or calls
-#           (the event rules' calls of lab/inputs/call_rules.toml: a call's direction times `scalar`, held `hold` sessions)
+#           (the event rules' calls of lab/inputs/call_rules.toml: a call's direction times `scalar`, held `hold` sessions),
+#           or constant (`scalar` on every day)
 
 # Ch8: the three slow EWMAC variations at the handcrafted 42/16/42 the book derives from Table 8 row 11 for one EWMAC
 # group; carry is the book's second rule, kept at 0 until a reviewed change.
@@ -59,6 +60,13 @@ weight = 0.0
 [rule.calls20]
 function = "calls"
 hold = 20
+scalar = 10.0
+weight = 0.0
+
+# A forecast of +10 on every day, the average size of a forecast (Ch7): a position at constant risk, long. It is the
+# `hold` book's whole rule set (books.toml), the reference the trend rules are measured against; weight 0 here.
+[rule.constant]
+function = "constant"
 scalar = 10.0
 weight = 0.0
 

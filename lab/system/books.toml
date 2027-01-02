@@ -7,6 +7,9 @@ buffer = 0.10         # Ch11 position inertia: trade only when the position is m
 exposure_cap = 1.0    # gross position value over capital at most: no borrowing, so low-volatility books sit under target
 max_std_cost = 0.01   # Ch6, Ch12: an instrument whose round trip costs more Sharpe units than this is not traded
 min_blocks = 4        # Ch12: an instrument whose forecast-20 position is under this many venue blocks is not traded
+short = true          # false: the book never holds a short, on top of what its account and each instrument allow
+trial = false         # true: the book is a variant, one more try in `trials`, which raises the deflated Sharpe bar for all
+weights = {}          # rule weights in place of rules.toml's (summing to 1); empty keeps rules.toml's
 # The volatility target is not here: it is the one in lab/core/gates.toml [risk] (lab/core/risk.py book_vol_target,
 # Ch9 Table 25), which every sized position already reads.
 
@@ -39,3 +42,23 @@ account = "kraken"
 
 [book.alpaca_paper]
 account = "alpaca_paper"
+
+# The variants (each one more trial). Three and no others for now: each extra one makes a lucky winner more likely.
+
+# Always long at constant risk, the book's "asset allocating investor". Do the trend rules add anything?
+[book.hold]
+account = "model"
+trial = true
+weights = { constant = 1.0 }
+
+# What losing shorts costs.
+[book.long_only]
+account = "model"
+trial = true
+short = false
+
+# Half trend, half carry. Only coins have carry; an ETF keeps the trend rules' weights renormalised.
+[book.carry]
+account = "model"
+trial = true
+weights = { ewmac16_64 = 0.21, ewmac32_128 = 0.08, ewmac64_256 = 0.21, carry = 0.50 }

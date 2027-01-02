@@ -17,11 +17,13 @@ from pathlib import Path
 from lab.core import config, risk
 from lab.system.engine import Book
 from lab.system.instruments import CLASSES, Registry, load_registry
+from lab.system.rules import RULES, RuleSet, load_rules
 
 ACCOUNTS = Path(__file__).resolve().parent / "accounts.toml"
 BOOKS = Path(__file__).resolve().parent / "books.toml"
 MAIN = "main"  # the book the real-money gates read
 SETTINGS = ("buffer", "exposure_cap", "max_std_cost", "min_blocks")
+KEYS = (*SETTINGS, "short", "trial", "weights")  # every key a book may change, and so every key [defaults] has
 ACCOUNT_KEYS = {"class", "short"}
 TERMS = {"cost_bps", "block", "short_block", "min_order", "sell_bps"}
 ACCOUNT_OPTIONS = {"capital", "balance", "instruments", "orders", *TERMS}
@@ -41,11 +43,14 @@ class Account:
 
 @dataclass(frozen=True)
 class Spec:
-    """One book as the engine runs it: its account, the registry that account may trade and the book's settings."""
+    """One book as the engine runs it: its account, the registry that account may trade, the rules at the book's weights
+    and the book's settings. `trial` is whether the book is a variant, one more try the deflated Sharpe counts."""
     name: str
     account: Account
     registry: Registry
+    rules: RuleSet
     book: Book
+    trial: bool
 
 
 def _table(raw: dict, key: str, path: Path) -> dict:
@@ -101,15 +106,15 @@ def load_accounts(path: Path = ACCOUNTS) -> dict[str, Account]:
     return out
 
 
-def holdable(registry: Registry, account: Account) -> Registry:
-    """The registry as the account sees it: only its classes, and no short where the account may not short."""
+def holdable(registry: Registry, account: Account, short: bool = True) -> Registry:
+    """The registry as the account sees it: only its classes, and no short where the account or the book may not short."""
     unknown = set(account.instruments) - registry.instruments.keys()
     if unknown:
         raise ValueError(f"account {account.name}: unknown instruments {sorted(unknown)}")
     incompatible = [n for n in account.instruments if registry.instruments[n].asset_class not in account.classes]
     if incompatible:
         raise ValueError(f"account {account.name}: instruments outside permitted classes {incompatible}")
-    selected = {n: dataclasses.replace(i, can_short=i.can_short and account.short, **dict(account.terms))
+    selected = {n: dataclasses.replace(i, can_short=i.can_short and account.short and short, **dict(account.terms))
                 for n, i in registry.instruments.items()
                 if i.asset_class in account.classes and (not account.instruments or n in account.instruments)}
     underlyings = [i.underlying or i.name for i in selected.values()]
@@ -119,21 +124,21 @@ def holdable(registry: Registry, account: Account) -> Registry:
 
 
 def load_books(registry: Registry | None = None, path: Path = BOOKS, accounts: Path = ACCOUNTS,
-               gates: Path = config.CONFIG) -> dict[str, Spec]:
+               gates: Path = config.CONFIG, rules: Path = RULES) -> dict[str, Spec]:
     """Every book of books.toml, checked, in file order."""
     raw = tomllib.loads(path.read_text())
     if set(raw) != {"defaults", "run", "book"}:
         raise ValueError(f"{path.name}: the tables are [defaults], [run] and [book.<name>], not {sorted(raw)}")
     defaults = _table(raw, "defaults", path)
-    if set(defaults) != set(SETTINGS):
-        raise ValueError(f"{path.name} [defaults]: keys must be exactly {sorted(SETTINGS)}, not {sorted(defaults)}")
-    known, registry = load_accounts(accounts), registry or load_registry()
+    if set(defaults) != set(KEYS):
+        raise ValueError(f"{path.name} [defaults]: keys must be exactly {sorted(KEYS)}, not {sorted(defaults)}")
+    known, registry, base = load_accounts(accounts), registry or load_registry(), load_rules(rules)
     vol_target = risk.book_vol_target(config.load_config(gates)["risk"])
     out = {}
     for name, row in _table(raw, "book", path).items():
-        extra = set(row) - {"account", *SETTINGS}
+        extra = set(row) - {"account", *KEYS}
         if extra or "account" not in row:
-            raise ValueError(f"{path.name} book {name}: an `account` and any of {sorted(SETTINGS)}, not {sorted(row)}")
+            raise ValueError(f"{path.name} book {name}: an `account` and any of {sorted(KEYS)}, not {sorted(row)}")
         if not isinstance(row["account"], str) or row["account"] not in known:
             raise ValueError(f"{path.name} book {name}: account {row['account']!r} is not in {accounts.name}")
         account = known[row["account"]]
@@ -143,8 +148,16 @@ def load_books(registry: Registry | None = None, path: Path = BOOKS, accounts: P
             raise ValueError(f"{path.name} book {name}: settings must be numbers") from e
         if any(not math.isfinite(v) or v < 0 for v in s.values()) or s["buffer"] >= 1 or s["exposure_cap"] == 0:
             raise ValueError(f"{path.name} book {name}: invalid settings")
-        out[name] = Spec(name, account, holdable(registry, account),
-                         Book(account.capital, vol_target, s["buffer"], s["exposure_cap"], s["max_std_cost"], s["min_blocks"]))
+        short, trial, weights = (row.get(k, defaults[k]) for k in ("short", "trial", "weights"))
+        if not isinstance(short, bool) or not isinstance(trial, bool) or not isinstance(weights, dict):
+            raise ValueError(f"{path.name} book {name}: short and trial are true or false, weights a table of rule weights")
+        try:
+            book_rules = base.reweighted(weights) if weights else base
+        except ValueError as e:
+            raise ValueError(f"{path.name} book {name}: {e}") from e
+        out[name] = Spec(name, account, holdable(registry, account, short), book_rules,
+                         Book(account.capital, vol_target, s["buffer"], s["exposure_cap"], s["max_std_cost"], s["min_blocks"]),
+                         trial)
     if MAIN not in out:
         raise ValueError(f"{path.name}: the book {MAIN} is required")
     return out

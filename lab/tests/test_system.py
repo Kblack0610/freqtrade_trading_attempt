@@ -263,10 +263,11 @@ def test_the_registry_loads_with_every_underlying_once():
     assert w["GLD"] == pytest.approx(1 / 6) and w["BTC"] == pytest.approx(1 / 60)
 
 
-def test_the_rules_load_with_breakout_carry_meanrev_and_calls_at_weight_0():
+def test_the_rules_load_with_breakout_carry_meanrev_calls_and_constant_at_weight_0():
     rs = rules.load_rules()
     assert {n: w for n, w in rs.weights.items() if w > 0} == EWMAC
-    assert {r.function for r in rs.rules.values() if r.weight == 0} == {"breakout", "carry", "meanrev", "calls"}
+    assert {r.function for r in rs.rules.values() if r.weight == 0} == {"breakout", "carry", "meanrev", "calls",
+                                                                                    "constant"}
     assert rs.rules["ewmac16_64"].scalar == 3.75 and rs.rules["carry"].scalar == 30.0
     assert rs.rules["meanrev16"].scalar == 7.7
     close = flat_vol(400)
@@ -338,3 +339,11 @@ def test_the_engine_imports_no_database_or_venue(module):
 def test_the_purity_check_catches_a_database_or_venue_import():
     for line in ("from lab.core import db", "import ccxt", "from lab.money.broker import AlpacaData", "import psycopg"):
         assert not imports(line) <= PURE, line
+
+
+def test_the_constant_rule_is_its_scalar_on_every_day():
+    import pandas as pd
+    rule = rules.load_rules().rules["constant"]
+    out = rule.forecast(pd.Series([1.0, 2.0, 3.0]), 365)
+    assert list(out) == [10.0, 10.0, 10.0]
+    assert rules.load_rules().rules["ewmac16_64"].forecast(pd.Series([1.0, 2.0, 3.0]), 365).isna().any()   # the control

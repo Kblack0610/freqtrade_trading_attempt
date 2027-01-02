@@ -47,7 +47,7 @@ def now_after(day: dt.date) -> dt.datetime:
 
 def paper_pass(conn, now):
     """The days the pass ran for the main book."""
-    return run.book_pass(conn, books.load_spec(), rules.load_rules(), store.load_market(conn, REG, now), now)
+    return run.book_pass(conn, books.load_spec(), store.load_market(conn, REG, now), now)
 
 
 def targets(conn, run_name, since=None):
@@ -141,7 +141,7 @@ def test_a_books_capital_and_first_day_are_stored_once(conn):
     spec = books.load_spec()
     richer = dataclasses.replace(spec, book=dataclasses.replace(spec.book, capital=99_999.0))
     market = store.load_market(conn, REG, now_after(end))
-    run.book_pass(conn, richer, rules.load_rules(), market)
+    run.book_pass(conn, richer, market)
     assert conn.execute("SELECT opened, capital FROM system_books WHERE book = 'main'").fetchone() == opened
     assert store.frozen(conn, richer).book.capital == opened[1]   # every other run reads the stored capital too
     first = conn.execute("SELECT equity - pnl FROM system_daily WHERE book = 'main' AND run = 'paper' ORDER BY day LIMIT 1")
@@ -236,3 +236,54 @@ def test_the_rule_set_is_one_registered_trial_and_another_weight_is_another(conn
                        .replace("weight = 0.16", "weight = 0.17", 1))
     assert store.rule_set_variant(heavier) != variant
     assert conn.execute("SELECT count(*) FROM trials WHERE strategy = 'system'").fetchone()[0] == 1
+
+
+# The variants
+
+def variant_passes(conn, monkeypatch):
+    """Two paper passes of every model-account book (an account copy needs a broker balance), with `trials` of the system
+    lane emptied first."""
+    models = {n: s for n, s in books.load_books().items() if not s.account.balance}
+    monkeypatch.setattr(books, "load_books", lambda: models)
+    conn.execute("DELETE FROM trials WHERE strategy = 'system'")
+    end = dt.date(2027, 1, 12)
+    fill_prices(conn, end)
+    run.paper_pass(conn, now_after(end - dt.timedelta(days=3)))
+    return run.paper_pass(conn, now_after(end))
+
+
+def test_the_variants_raise_the_trial_count_by_exactly_three_and_a_rerun_adds_none(conn, monkeypatch):
+    variant_passes(conn, monkeypatch)
+    names = [n for n, s in books.load_books().items() if s.trial]
+    assert sorted(names) == ["carry", "hold", "long_only"]
+    count = lambda: conn.execute("SELECT count(*) FROM trials WHERE strategy = 'system'").fetchone()[0]  # noqa: E731
+    assert count() == 3
+    run.paper_pass(conn, now_after(dt.date(2027, 1, 12)))
+    assert count() == 3
+
+
+def test_hold_has_a_forecast_of_plus_ten_on_every_instrument_every_day(conn, monkeypatch):
+    variant_passes(conn, monkeypatch)
+    rows = conn.execute("SELECT DISTINCT rule, forecast FROM system_forecasts WHERE book = 'hold' AND run = 'paper' "
+                        "AND weight > 0").fetchall()
+    assert rows == [("constant", 10.0)]
+    n, days = conn.execute("SELECT count(*), count(DISTINCT day) FROM system_forecasts WHERE book = 'hold' AND run = 'paper' "
+                           "AND rule = 'constant'").fetchone()
+    assert days == 4 and n == days * len(REG.instruments)
+
+
+def test_long_only_never_holds_a_short_and_main_does(conn, monkeypatch):
+    variant_passes(conn, monkeypatch)
+    short = lambda book: conn.execute("SELECT count(*) FROM system_positions WHERE book = %s AND held < 0",  # noqa: E731
+                                      (book,)).fetchone()[0]
+    assert short("long_only") == 0
+    assert short("main") > 0   # the control: the same prices give main a short
+
+
+def test_a_variants_trial_changes_with_its_weights_and_not_with_a_new_rule_at_weight_0():
+    spec = books.load_books()["carry"]
+    name, rs = store.book_variant(spec), spec.rules
+    idle = dataclasses.replace(rs.rules["constant"], name="idle", weight=0.0)
+    wider = dataclasses.replace(rs, rules={**rs.rules, "idle": idle})
+    assert store.book_variant(dataclasses.replace(spec, rules=wider)) == name
+    assert store.book_variant(dataclasses.replace(spec, rules=rs.reweighted({"carry": 1.0}))) != name   # the control

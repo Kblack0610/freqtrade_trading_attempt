@@ -24,7 +24,8 @@ from lab.system.rules import load_rules
 def replay_book(conn, now: dt.datetime, spec: books.Spec | None = None,
                 market: sim.Market | None = None, prepared: sim.Prepared | None = None) -> sim.Result:
     """One book's backtest (`main` unless `spec` says otherwise) into its run 'backtest'."""
-    spec, rules = store.frozen(conn, spec or books.load_spec()), load_rules()
+    spec = store.frozen(conn, spec or books.load_spec())
+    rules = spec.rules
     cut = store.lockbox_start()
     market = market or store.load_market(conn, load_registry(), now, until=cut)
     first, last = market.first_day(), market.last_day()

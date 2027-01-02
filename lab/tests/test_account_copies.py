@@ -17,6 +17,7 @@ UTC = dt.timezone.utc
 NOW = dt.datetime(2027, 1, 2, tzinfo=UTC)
 DAY = NOW.date()
 COPIES = {"roth_ira", "sep_ira", "traditional_ira", "individual", "kraken", "alpaca_paper"}
+MODELS = {books.MAIN, "hold", "long_only", "carry"}  # on the model account, so no balance to open from
 RULES = RuleSet({"trend": Rule("trend", "ewmac", {"fast": 16}, 1.0)}, {})
 
 
@@ -39,7 +40,7 @@ def sized(spec, forecast):
 
 def test_account_copies_are_configured_and_never_mix_underlyings():
     specs = books.load_books()
-    assert set(specs) == {books.MAIN, *COPIES}
+    assert set(specs) == {*MODELS, *COPIES}
     for spec in specs.values():
         underlying = [i.underlying for i in spec.registry.instruments.values()]
         assert len(set(underlying)) == len(underlying)
@@ -139,8 +140,8 @@ def test_missing_balances_fail_only_the_copies_and_main_still_runs(conn):
     with pytest.raises(run.BooksFailed) as err:
         run.paper_pass(conn, now_after(DAY))
     assert set(err.value.failed) == COPIES
-    assert set(err.value.ran) == {books.MAIN}
-    assert conn.execute("SELECT book FROM system_books").fetchall() == [(books.MAIN,)]
+    assert set(err.value.ran) == MODELS
+    assert {b for b, in conn.execute("SELECT book FROM system_books").fetchall()} == MODELS
 
 
 DIGITS = re.compile(r"(?:fidelity_[a-z_]+|tastytrade)_\d{4}\b")
@@ -241,14 +242,14 @@ def test_all_copies_run_and_replay_with_one_forecast_preparation(conn, monkeypat
     ran = run.paper_pass(conn, NOW + sim.DAY)
     elapsed = time.monotonic() - started
     assert len(calls) == 2  # one calculation per pass, rather than once per account
-    assert set(ran) == {books.MAIN, *COPIES}
+    assert set(ran) == {*MODELS, *COPIES}
     for name in ran:
         equity = "SELECT day, equity FROM system_daily WHERE book = %s AND run = %s ORDER BY day"
         assert conn.execute(equity, (name, store.PAPER)).fetchall() == conn.execute(equity, (name, store.REPLAY)).fetchall()
     assert conn.execute("SELECT count(*) FROM system_positions WHERE book = 'alpaca_paper' AND target < 0 "
                          "AND target <> trunc(target::numeric)").fetchone()[0] == 0
     assert conn.execute("SELECT count(*) FROM system_daily WHERE book = 'kraken' AND funding <> 0").fetchone()[0] == 0
-    print(f"seven books, 700 history days, two paper passes: {elapsed:.2f}s; peak RSS {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024:.1f} MiB")
+    print(f"{len(ran)} books, 700 history days, two paper passes: {elapsed:.2f}s; peak RSS {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024:.1f} MiB")
 
 
 @pytest.mark.parametrize("replacement", ['capital = "bad"', 'class = 1', 'block = "bad"', 'balance = ""', 'short = "no"'])
