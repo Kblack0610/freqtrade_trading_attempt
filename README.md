@@ -195,6 +195,7 @@ Event rules (`lab/inputs/call_rules.py`, `lab/inputs/call_rules.toml`) make call
 - `069`: the bankroll's day stop (`day`, `day_open`, `day_stop`) and `blind`, its cap now `[bankroll] ceiling`; `paper_accounts.money`, a lane account the bankroll sums.
 - `086`: an index on `paper_orders (account, sent_at)`, so a read of one account's orders (the paper pass, `/markets`, the exporter's newest order per venue) does not scan the ledger (tr-667).
 - `093`: `system_daily.written_at`, when a row was written: the paper book's newest is its last good pass, which the watcher and `TraderSystemPassLate` read; and the book `replay` beside `paper` and `backtest`.
+- `099`: `market_archive`, which settle dates of each venue are copied to the object store, with their row count, written by `lab/events/archive.py`.
 - `097`: the `run` column on the four `system_*` tables (`paper`, `replay`, `backtest`, `survivorship`, `survivors`, the old `book` values) with `book` now `main`, and `system_books (book, opened, capital)`, written once when a book is first run (tr-712).
 - `094`: `pair_closes`, the daily close of every binanceus USDT pair `pair_windows` names, delisted ones included, copied from the lab volume for `lab/system/survivorship.py`; frozen since 2027-01-02, nothing writes it.
 - `091`: the engine's five tables: `instrument_prices` (written by `lab/system/prices.py`), and `system_forecasts`, `system_positions`, `system_fills` and `system_daily` for its paper book and backtest, each row keyed by `book`.

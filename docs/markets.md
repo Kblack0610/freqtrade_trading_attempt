@@ -62,6 +62,15 @@ What the venues serve:
 - Polymarket US: `/v1/price-history?symbol=<slug>` returns `longPrice` and `shortPrice`; the YES ask is `longPrice` and the bid is 1 - `shortPrice`. Its list carries no volume, so bars have none and the backtest gives each side a fixed depth (`[backtest.bars.polymarket_us]`, 1000 contracts as `[paper] unsized_depth`; tr-663).
 - Manifold: `/v0/markets` pages by the last id, 1,000 a page; history keeps resolved binary markets.
 
+### Archive
+
+`python -m lab.events.archive {archive,verify,restore} [venue ...] [--date D ...]` (same cwd as the recorder) copies settled markets to the object store and back, one venue and UTC settle date at a time. Knobs are `[archive]` in `lab/events/markets.toml`; `market_archive` (migration 099) records each archived date. No CronJob runs it yet, and it deletes nothing from Postgres.
+
+- `archive` takes each date older than `keep_days` (30) that was never archived or has gained a resolution since. It writes the date's `markets`, `outcomes` and `resolutions` rows to `archive/<table>/venue=<v>/date=<d>.parquet`, merged by key over what is there, and puts an object in place only after a copy has read back equal. `keep_venues` (the Odds API) are left out unless named.
+- `verify` fails when a live row is absent from the archive or differs there. A volume filled in after the archive run is such a difference: archive the date again with `--date`.
+- `restore` needs a venue and a `--date`. It inserts the archived rows into `DATABASE_URL` and keeps any row already there, so it also fills an empty, migrated database.
+- `archive` stops on "rows were archived, the objects and Postgres now hold" fewer, or on "no archive object": an object was lost after its rows left Postgres. Nothing was written; get the object back from a backup before running the date again.
+
 ## Backtest
 
 `lab/events/backtest.py` replays a venue's books through a strategy and scores the result with the crypto lab's statistics; fills and fees are the market contract, `lab/market.py` (take, payout, entry_fee, settlement_fee). Knobs are `[backtest]` and `[backtest.fees.<venue>]` in `lab/events/markets.toml`; results are `market_backtests` (migrations 022 and 049), one row per variant and test window. Its callers are the strategy families (Families, below).

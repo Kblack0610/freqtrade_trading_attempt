@@ -20,6 +20,14 @@ default_venues = ["kalshi"]
 # once the day ended this long ago; a sweep runs under 15 min (the CronJob's deadline), so 1 h leaves no writer behind.
 grace_h = 1
 
+[archive]
+# python -m lab.events.archive (lab/events/archive.py). Objects: <recorder bucket>/<prefix>/<table>/venue=<v>/date=<d>.parquet
+prefix = "archive"
+# A settle date is archived once it is this many days old: no reader of recent rows looks back further.
+keep_days = 30
+# Venues whose rows stay in Postgres: the head-to-head family reads every finished odds_api game.
+keep_venues = ["odds_api"]
+
 [history]
 # python -m lab.events.history (lab/events/history.py). Objects: <recorder bucket>/<prefix>/<job>/venue=<v>/date=<d>.parquet
 prefix = "history"
