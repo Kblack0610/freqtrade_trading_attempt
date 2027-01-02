@@ -11,12 +11,12 @@
 
 <h2 class="sec">Prices</h2>
 <p class="muted">The newest stored close of each instrument (<code>instrument_prices</code>, written by <code>lab/system/prices.py</code>). A coin closes every day at 00:00 UTC, an ETF at 16:00 New York on weekdays; a close is stale past its class's limit in <code>lab/core/gates.toml</code> [watcher].</p>
-{% if prices %}
+{% if prices | selectattr("day") | list %}
 <div class="scroll"><table>
   <thead><tr><th>Instrument</th><th>Newest close</th><th class="n">Close</th><th>Final</th><th class="n">Limit (h)</th></tr></thead>
   <tbody>
   {% for p in prices %}
-  <tr><td><a href="/instruments/{{ p.instrument | urlencode }}">{{ p.instrument }}</a></td><td>{{ p.day }}</td><td class="n">{{ p.close | num(2) }}</td>
+  <tr><td><a href="/instruments/{{ p.instrument | urlencode }}">{{ p.instrument }}</a></td><td>{{ p.day or "-" }}</td><td class="n">{{ p.close | num(2) }}</td>
     <td class="{{ 'down' if p.final_at is none or stale(p.final_at, p.max_h * 3600) }}">{{ p.final_at | local }}</td><td class="n">{{ p.max_h }}</td></tr>
   {% endfor %}
   </tbody>

@@ -5,7 +5,9 @@ import re
 
 from markupsafe import escape
 
+from lab.core.config import load_config
 from lab.system import books, gates, store
+from lab.system.instruments import load_registry
 from lab.tests.test_web import (  # noqa: F401 (fixtures)
     LEDGER_DAY,
     fresh_now,
@@ -14,7 +16,7 @@ from lab.tests.test_web import (  # noqa: F401 (fixtures)
     site,
 )
 from lab.tests.test_web_system import stored  # noqa: F401 (fixture)
-from web import nav, results
+from web import nav, results, system
 
 
 def test_the_nav_is_nine_tabs_in_three_groups():
@@ -99,10 +101,20 @@ def test_status_on_an_empty_database_says_no_data(conn, signed_in):  # noqa: F81
     assert "Systematic book" in page and "no paper pass yet" in page
 
 
+def test_status_counts_an_instrument_that_was_never_priced(stored, signed_in):  # noqa: F811
+    """It dropped out of both numbers, so the card read every instrument priced."""
+    conn, rows = stored
+    conn.execute("DELETE FROM instrument_prices WHERE instrument = 'SPY'")
+    registry = load_registry()
+    ages = {p["instrument"]: p for p in system.price_ages(rows, load_config()["watcher"], registry)}
+    assert set(ages) == set(registry.instruments) and ages["SPY"]["final_at"] is None
+    page = signed_in[1].get("/status").text
+    assert f"of {len(registry.instruments)} instruments priced" in page and "/instruments/SPY" in page
+    assert re.search(r'/instruments/SPY">SPY</a></td><td>-</td><td class="n">-</td>', page)
+
+
 def test_the_deleted_pages_are_gone(conn, signed_in):  # noqa: F811
     for path in ("/overview", "/live", "/bots/x", "/strategies", "/strategies/x", "/walkforward", "/confidence", "/book",
                  "/guide", "/data", "/runs", "/leagues", "/today", "/history", "/trades/paper/1", "/avenues", "/calendar",
                  "/desk", "/accounts/evidence"):
         assert signed_in[1].get(path).status_code == 404, path
-
-

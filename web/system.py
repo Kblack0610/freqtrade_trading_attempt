@@ -128,9 +128,10 @@ def rules_view(rows: Rows, rule_set: RuleSet | None = None) -> dict:
 
 
 def price_ages(rows: Rows, watcher: dict, registry: Registry | None = None) -> list[dict]:
-    """Each instrument's newest stored close with the hours its class may go without a new final one
-    (gates.toml [watcher] price_stale_hours), for the Status page."""
+    """Each registry instrument's newest stored close with the hours its class may go without a new final one
+    (gates.toml [watcher] price_stale_hours), for the Status page. One never priced has no day, close or final_at."""
     registry = registry or load_registry()
     limits = watcher["price_stale_hours"]
-    return [{**c, "max_h": limits[registry.instruments[c["instrument"]].asset_class]}
-            for c in rows(CLOSES) if c["instrument"] in registry.instruments]
+    closes = {c["instrument"]: c for c in rows(CLOSES)}
+    return [{"instrument": n, "day": None, "close": None, "final_at": None, **closes.get(n, {}),
+             "max_h": limits[i.asset_class]} for n, i in registry.instruments.items()]
