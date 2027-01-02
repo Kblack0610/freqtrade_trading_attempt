@@ -148,6 +148,25 @@ def test_pending_dates_are_newest_first_across_months(conn):
     assert got() == [days[0], days[2]]
 
 
+def test_a_late_row_on_a_pruned_date_does_not_fetch_it_again(conn, tmp_path):
+    """Its markets left Postgres, so a fetch would replace the date's whole object with the late market alone."""
+    fs, root = pafs.LocalFileSystem(), str(tmp_path / "bucket/history")
+    hcfg = {"bars_min_volume": 0, "bars_since_days": 30}
+    walk(conn, FakeHistory([[settled("A", D1), settled("B", D1)]]))
+    history.backfill(FakeHistory(), "bars", hcfg, conn, fs, root, FAR, TODAY)
+    conn.execute("DELETE FROM resolutions")
+    conn.execute("INSERT INTO market_archive (venue, date, rows, archived_at, pruned_rows, pruned_at) "
+                 "VALUES ('fake', %s, 4, now(), 4, now()), ('other', %s, 4, now(), 4, now()), "
+                 "('fake', %s, 4, now(), NULL, NULL)", (D1, D2, D2))
+
+    walk(conn, FakeHistory([[settled("LATE", D1), settled("C", D2)]]), restart=True)
+    v = FakeHistory()
+    assert history.backfill(v, "bars", hcfg, conn, fs, root, FAR, TODAY) == {"dates": 1, "left": 0, "rows": 1}
+    assert v.asked == ["C"], "archived but not pruned, or pruned for another venue, is still fetched"
+    rows = pq.read_table(f"{root}/bars/venue=fake/date={D1}.parquet").to_pylist()
+    assert [r["market_id"] for r in rows] == ["A", "B"]
+
+
 def test_a_venue_that_batches_bars_moves_the_cursor_by_the_markets_each_request_covered(conn, tmp_path):
     fs, root = pafs.LocalFileSystem(), str(tmp_path / "bucket/history")
     walk(conn, FakeHistory([[settled(m, D1) for m in "ABCDE"]]))

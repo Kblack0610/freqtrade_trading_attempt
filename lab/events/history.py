@@ -24,8 +24,9 @@ so one that finishes early hands its time to the next. A venue stops between mar
 part it has, and the next run resumes the date at the market after it. Once the last chunk is in, the parts stream into one object,
 <bucket>/<prefix>/<job>/venue=<v>/date=<YYYY-MM-DD>.parquet, which an object store publishes only when it is closed
 and a rerun overwrites, the parts are deleted, and the date is marked done with its market count. A date whose count
-has changed since its first chunk (a later walk or the recorder added markets) starts over, done or not. Exits 1 if
-any venue failed; the others still run. A run holds its connection for most of an hour, so it outlives a Postgres
+has changed since its first chunk (a later walk or the recorder added markets) starts over, done or not, unless
+market_archive says it was pruned: Postgres no longer holds its markets, so its object stays as it is. Exits 1 if any
+venue failed; the others still run. A run holds its connection for most of an hour, so it outlives a Postgres
 restart (lab/core/db.py, Reconnecting).
 """
 
@@ -101,7 +102,8 @@ def walk_settled(v, vcfg: dict, conn, deadline: float, restart: bool = False, fl
 
 
 def pending_dates(conn, venue: str, job: str, floor: float, since_days: int, today: dt.date) -> list[tuple[dt.date, int]]:
-    """Dates still to fetch, newest settle date first."""
+    """Dates still to fetch, newest settle date first. A pruned date's count is of the few rows left or added since, and
+    fetching those would overwrite its whole object."""
     start = today - dt.timedelta(days=since_days)
     counts = conn.execute(
         "SELECT (settled_at AT TIME ZONE 'UTC')::date AS d, count(*) FROM resolutions WHERE venue = %s "
@@ -109,7 +111,9 @@ def pending_dates(conn, venue: str, job: str, floor: float, since_days: int, tod
         (venue, floor, _midnight(start), _midnight(today))).fetchall()
     done = dict(conn.execute("SELECT unit, markets FROM market_backfill WHERE venue = %s AND job = %s AND done",
                              (venue, job)).fetchall())
-    return [(d, n) for d, n in counts if done.get(d.isoformat()) != n]
+    pruned = {d for d, in conn.execute("SELECT date FROM market_archive WHERE venue = %s AND pruned_at IS NOT NULL",
+                                       (venue,))}
+    return [(d, n) for d, n in counts if d not in pruned and done.get(d.isoformat()) != n]
 
 
 def _midnight(d: dt.date) -> dt.datetime:

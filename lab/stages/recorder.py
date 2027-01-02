@@ -59,18 +59,20 @@ def state(conn, venue: str, market_ids: list[str]) -> tuple[dict, dict]:
     return meta, book
 
 
-def new_resolutions(conn, venue: str, resolved) -> list:
-    """Each market once, its first (newest) read, unless its resolution is stored and its market settled. A venue can
-    re-stamp markets it settled long ago (Polymarket US's updatedAt, docs/markets.md), and writing each again row by
-    row can outlast the Job, so no good sweep is logged, the lookback never moves and every later sweep re-reads them.
-    One lookup of about 175k ids took 8 s on the live tables."""
+def new_resolutions(conn, venue: str, resolved, listed) -> list:
+    """Each market once, its first (newest) read, if its market is stored or in `listed` (this sweep's new markets),
+    unless its resolution is stored and its market settled. A venue can re-stamp markets it settled long ago
+    (Polymarket US's updatedAt, docs/markets.md): writing each again row by row can outlast the Job, so no good sweep
+    is logged, the lookback never moves and every later sweep re-reads them, and one pruned to the archive would come
+    back under its new date. One lookup of about 175k ids took 8 s on the live tables."""
     fresh = {}
     for r in resolved:
         fresh.setdefault(r.market_id, r)
-    done = {row[0] for row in conn.execute(
-        "SELECT r.market_id FROM resolutions r JOIN markets m USING (venue, market_id) "
-        "WHERE r.venue = %s AND r.market_id = ANY(%s) AND m.status = 'settled'", (venue, list(fresh)))}
-    return [r for m, r in fresh.items() if m not in done]
+    done = dict(conn.execute(
+        "SELECT m.market_id, m.status = 'settled' AND r.market_id IS NOT NULL FROM markets m "
+        "LEFT JOIN resolutions r USING (venue, market_id) WHERE m.venue = %s AND m.market_id = ANY(%s)",
+        (venue, list(fresh))).fetchall())
+    return [r for m, r in fresh.items() if not done.get(m, m not in listed)]
 
 
 def write_quotes(fs: pafs.FileSystem, root: str, venue: str, started: dt.datetime, quotes: list[Quote]) -> str:
@@ -84,7 +86,7 @@ def write_quotes(fs: pafs.FileSystem, root: str, venue: str, started: dt.datetim
     return key
 
 
-def walk_resolutions(conn, v: Venue, started: dt.datetime, lookback: dt.timedelta, budget_s: float):
+def walk_resolutions(conn, v: Venue, started: dt.datetime, lookback: dt.timedelta, budget_s: float, listed):
     """The resolutions this sweep reads and where its walk stopped: (resolved, since, cursor, walk_started). With no
     walk left unfinished it starts one at the start of the last finished walk, less `lookback`. With one, it first
     reads what settled since that walk began (the head of the list), then resumes it; a cursor the venue no longer
@@ -105,7 +107,7 @@ def walk_resolutions(conn, v: Venue, started: dt.datetime, lookback: dt.timedelt
     if not (last and last[2]):
         since = ((last[3] or last[0]) if last else started) - lookback
         read, nxt = walk(since, None)
-        return new_resolutions(conn, v.name, read), since, nxt, started
+        return new_resolutions(conn, v.name, read, listed), since, nxt, started
     since, cursor, top = last[1], last[2], last[3]
     head, _ = walk(top - lookback, None)
     try:
@@ -114,7 +116,7 @@ def walk_resolutions(conn, v: Venue, started: dt.datetime, lookback: dt.timedelt
         traceback.print_exc()
         print(f"markets: {v.name}: the resolution walk's cursor failed; walking it again from the newest", flush=True)
         tail, nxt = walk(since, None)
-    return new_resolutions(conn, v.name, head + tail), since, nxt, top
+    return new_resolutions(conn, v.name, head + tail, listed), since, nxt, top
 
 
 def sweep(v: Venue, vcfg: dict, conn, fs: pafs.FileSystem, root: str, lookback: dt.timedelta,
@@ -132,7 +134,7 @@ def sweep(v: Venue, vcfg: dict, conn, fs: pafs.FileSystem, root: str, lookback: 
             if book.get((q.market_id, q.outcome)) != tuple(getattr(q, f) for f in BOOK):
                 changed.append(q)
 
-    resolved, since, cursor, top = walk_resolutions(conn, v, started, lookback, budget_s)
+    resolved, since, cursor, top = walk_resolutions(conn, v, started, lookback, budget_s, new_meta)
 
     key = write_quotes(fs, root, v.name, started, changed) if changed else None
     with conn.transaction():

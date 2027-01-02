@@ -154,6 +154,18 @@ def test_a_settled_resolution_read_again_is_not_written_again(conn, tmp_path):
         ("A", "settled"), ("B", "settled"), ("C", "settled")]
 
 
+def test_a_resolution_is_stored_only_for_a_market_with_a_row_or_one_this_sweep_lists(conn, tmp_path):
+    """A market pruned to the archive and then re-stamped by the venue must not come back as newly settled."""
+    fs, root = pafs.LocalFileSystem(), str(tmp_path / "b")
+    recorder.sweep(FakeVenue([[q("STORED", 0.1, 0.2)]]), VCFG, conn, fs, root, LOOKBACK, T0)
+    t1 = T0 + dt.timedelta(minutes=5)
+    resolved = [Resolution(market_id=m, result="no", value=0.0, settled_at=t1) for m in ("STORED", "LISTED", "PRUNED")]
+    s = recorder.sweep(FakeVenue([[q("LISTED", 0.1, 0.2, t1)]], resolved=resolved), VCFG, conn, fs, root, LOOKBACK, t1)
+    assert s["resolved"] == 2
+    assert conn.execute("SELECT market_id, status FROM resolutions LEFT JOIN markets USING (venue, market_id) "
+                        "ORDER BY 1").fetchall() == [("LISTED", "settled"), ("STORED", "settled")]
+
+
 def test_a_walk_past_its_budget_stops_at_a_page_and_the_next_sweep_resumes_it(conn, tmp_path):
     fs, root = pafs.LocalFileSystem(), str(tmp_path / "b")
     recorder.sweep(FakeVenue([[q("A", 0.1, 0.2), q("B", 0.1, 0.2), q("C", 0.1, 0.2)]]), VCFG, conn, fs, root, LOOKBACK, T0)
@@ -178,7 +190,7 @@ def test_a_walk_past_its_budget_stops_at_a_page_and_the_next_sweep_resumes_it(co
 
 def test_a_resumed_walk_still_reads_what_settled_since_it_began_and_a_dead_cursor_walks_again(conn, tmp_path):
     fs, root = pafs.LocalFileSystem(), str(tmp_path / "b")
-    recorder.sweep(FakeVenue([[q("X", 0.1, 0.2)]]), VCFG, conn, fs, root, LOOKBACK, T0)
+    recorder.sweep(FakeVenue([[q(m, 0.1, 0.2) for m in "XABCD"]]), VCFG, conn, fs, root, LOOKBACK, T0)
     t1, t2, t3 = (T0 + dt.timedelta(hours=h) for h in (1, 2, 3))
     old = [Resolution(market_id=m, result="no", value=0.0, settled_at=t1) for m in "ABC"]
     v = FakeVenue([[q("X", 0.1, 0.2, t1)]], resolved=old, page_size=1)
