@@ -28,8 +28,10 @@ CHART_POINTS = 400  # an equity line is thinned to this many points for the SVG
 CAPITAL = "SELECT capital FROM system_books WHERE book = %s"
 LAST_DAY = """SELECT * FROM system_daily WHERE book = %s AND run = %s AND (%s::date IS NULL OR day = %s)
 ORDER BY day DESC LIMIT 1"""
-NEIGHBOURS = """SELECT (SELECT max(day) FROM system_daily WHERE book = %(book)s AND run = %(run)s AND day < %(day)s) AS prev,
-                       (SELECT min(day) FROM system_daily WHERE book = %(book)s AND run = %(run)s AND day > %(day)s) AS next"""
+NEIGHBOURS = """SELECT (SELECT max(day) FROM system_positions WHERE book = %(book)s AND run = %(run)s
+                                AND instrument = %(name)s AND day < %(day)s) AS prev,
+                       (SELECT min(day) FROM system_positions WHERE book = %(book)s AND run = %(run)s
+                                AND instrument = %(name)s AND day > %(day)s) AS next"""
 EQUITY = "SELECT day, equity FROM system_daily WHERE book = %s AND run = %s ORDER BY day"
 POSITIONS = "SELECT * FROM system_positions WHERE book = %s AND run = %s AND day = %s ORDER BY instrument"
 POSITION = "SELECT * FROM system_positions WHERE book = %s AND run = %s AND day = %s AND instrument = %s"
@@ -106,7 +108,7 @@ def steps(rows: Rows, name: str, run: str = store.PAPER, day: dt.date | None = N
                           "set_weight": rule.weight if rule else None})
     fill = (rows(FILL, (book_name, run, d, name)) or [None])[0]
     return {"p": p, "daily": daily, "inst": inst, "book": book, "run": run, "forecasts": forecasts,
-            "fill": fill, **rows(NEIGHBOURS, {"book": book_name, "run": run, "day": d})[0]}
+            "fill": fill, **rows(NEIGHBOURS, {"book": book_name, "run": run, "day": d, "name": name})[0]}
 
 
 def rules_view(rows: Rows, rule_set: RuleSet | None = None) -> dict:

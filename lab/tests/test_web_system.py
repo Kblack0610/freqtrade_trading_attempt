@@ -137,6 +137,17 @@ def test_an_unknown_instrument_book_or_day_is_404(conn, signed_in, path):  # noq
     assert signed_in[1].get(path).status_code == 404
 
 
+def test_the_day_links_skip_days_the_instrument_has_no_line(stored):
+    """An instrument added to the registry later: "Day before" on its first day led to a page with no stored day."""
+    conn, rows = stored
+    days = [r["day"] for r in rows("SELECT day FROM system_daily WHERE book = 'main' AND run = 'paper' ORDER BY day")]
+    for table in ("system_forecasts", "system_fills", "system_positions"):
+        conn.execute(f"DELETE FROM {table} WHERE book = 'main' AND run = 'paper' AND instrument = 'SPY' AND day < %s", (days[2],))
+    s = system.steps(rows, "SPY", store.PAPER, days[2], rule_set=RULES)
+    assert (s["prev"], s["next"]) == (None, days[3])
+    assert system.steps(rows, "BTC", store.PAPER, days[2], rule_set=RULES)["prev"] == days[1]
+
+
 def test_every_system_tab_answers_200_with_a_book(stored, signed_in):  # noqa: F811
     from web import nav
 
