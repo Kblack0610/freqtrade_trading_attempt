@@ -61,3 +61,43 @@ def test_063_folds_the_stock_ledger_into_the_paper_ledger(conn):
                              ).fetchall() == [("paper", "alpaca", "SPY", False, "sma"), ("paper", "alpaca", "TLT", True, None)]
     finally:
         conn.execute(f"DROP DATABASE {name} WITH (FORCE)")
+
+
+def test_097_keeps_every_run_of_a_day_apart(conn):
+    """A scratch database at migration 096 holding a backtest, a paper and a replay row of the same day: after 097 all
+    three are runs of book main, and the book opened on its first paper day."""
+    import os
+
+    import psycopg
+    from psycopg.conninfo import conninfo_to_dict, make_conninfo
+
+    name = f"mig097_{os.getpid()}"
+    base = conninfo_to_dict(os.environ["DATABASE_URL"])
+    try:
+        conn.execute(f"CREATE DATABASE {name}")
+    except psycopg.errors.InsufficientPrivilege:
+        pytest.skip("no CREATEDB")
+    try:
+        with psycopg.connect(make_conninfo(**{**base, "dbname": name}), autocommit=True) as s:
+            for f in sorted(migrate.MIGRATIONS.glob("[0-9][0-9][0-9]_*.sql")):
+                if f.stem < "097":
+                    s.execute(f.read_text())
+            tables = ["system_forecasts", "system_positions", "system_fills", "system_daily"]
+            runs = ["backtest", "paper", "replay"]
+            fill = {"text": "'SPY'", "date": "date '2026-12-31'", "double precision": "1", "boolean": "false",
+                    "timestamp with time zone": "now()"}
+            for table in tables:
+                cols = s.execute("SELECT column_name, data_type FROM information_schema.columns WHERE table_name = %s "
+                                 "AND is_nullable = 'NO' AND column_default IS NULL", (table,)).fetchall()
+                values = ", ".join("r" if c == "book" else fill[t] for c, t in cols)
+                s.execute(f"INSERT INTO {table} ({', '.join(c for c, _ in cols)}) SELECT {values} "
+                          "FROM unnest(%s::text[]) r", (runs,))
+            s.execute((migrate.MIGRATIONS / "097_system_books.sql").read_text())
+            for table in tables:
+                assert s.execute(f"SELECT book, run FROM {table} ORDER BY run").fetchall() == [("main", r) for r in runs]
+                assert s.execute("SELECT column_name FROM information_schema.columns WHERE table_name = %s AND column_name IN "
+                                 "('book', 'run') AND is_nullable = 'NO' AND column_default IS NULL ORDER BY 1",
+                                 (table,)).fetchall() == [("book",), ("run",)]  # a writer names both
+            assert s.execute("SELECT book, opened::text, capital FROM system_books").fetchall() == [("main", "2026-12-31", 0)]
+    finally:
+        conn.execute(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)")

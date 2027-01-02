@@ -1,24 +1,26 @@
 -- Books and runs (lab/system/books.py, epic tr-711). A `book` is now a paper copy of an account (books.toml); the old
 -- book names 'paper', 'replay', 'backtest', 'survivorship' and 'survivors' were runs of the one book, and move to the new
--- `run` column. Every stored row becomes book 'main'.
-ALTER TABLE system_forecasts ADD COLUMN run text;
-ALTER TABLE system_positions ADD COLUMN run text;
-ALTER TABLE system_fills ADD COLUMN run text;
-ALTER TABLE system_daily ADD COLUMN run text;
+-- `run` column. Every stored row becomes book 'main': the old column is renamed and the new one filled by its default, so
+-- no row is rewritten (2.7 million of them) and the old keys never see two runs of one day as the same row.
+ALTER TABLE system_forecasts RENAME COLUMN book TO run;
+ALTER TABLE system_positions RENAME COLUMN book TO run;
+ALTER TABLE system_fills RENAME COLUMN book TO run;
+ALTER TABLE system_daily RENAME COLUMN book TO run;
 
-UPDATE system_forecasts SET run = book, book = 'main';
-UPDATE system_positions SET run = book, book = 'main';
-UPDATE system_fills SET run = book, book = 'main';
-UPDATE system_daily SET run = book, book = 'main';
-
-ALTER TABLE system_forecasts ALTER COLUMN run SET NOT NULL, DROP CONSTRAINT system_forecasts_pkey,
+ALTER TABLE system_forecasts ADD COLUMN book text NOT NULL DEFAULT 'main', DROP CONSTRAINT system_forecasts_pkey,
     ADD PRIMARY KEY (book, run, day, instrument, rule);
-ALTER TABLE system_positions ALTER COLUMN run SET NOT NULL, DROP CONSTRAINT system_positions_pkey,
+ALTER TABLE system_positions ADD COLUMN book text NOT NULL DEFAULT 'main', DROP CONSTRAINT system_positions_pkey,
     ADD PRIMARY KEY (book, run, day, instrument);
-ALTER TABLE system_fills ALTER COLUMN run SET NOT NULL, DROP CONSTRAINT system_fills_pkey,
+ALTER TABLE system_fills ADD COLUMN book text NOT NULL DEFAULT 'main', DROP CONSTRAINT system_fills_pkey,
     ADD PRIMARY KEY (book, run, day, instrument);
-ALTER TABLE system_daily ALTER COLUMN run SET NOT NULL, DROP CONSTRAINT system_daily_pkey,
+ALTER TABLE system_daily ADD COLUMN book text NOT NULL DEFAULT 'main', DROP CONSTRAINT system_daily_pkey,
     ADD PRIMARY KEY (book, run, day);
+
+-- A writer must name its book.
+ALTER TABLE system_forecasts ALTER COLUMN book DROP DEFAULT;
+ALTER TABLE system_positions ALTER COLUMN book DROP DEFAULT;
+ALTER TABLE system_fills ALTER COLUMN book DROP DEFAULT;
+ALTER TABLE system_daily ALTER COLUMN book DROP DEFAULT;
 
 -- Each book's opening day and capital, written once by lab/system/run.py on the book's first pass and never changed:
 -- a later deposit does not move it. A book started over is a new book name.

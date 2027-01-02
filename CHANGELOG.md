@@ -34,6 +34,7 @@ Notable changes to the trader strategy repo, newest first. The image is built on
 
 ### Fixed
 
+- Deploy: migration `097` gives the stored runs to book `main` without two runs of one day meeting in the old key. It failed on the live tables, so no pod on the new image started and the loss watcher was down from 16:58 UTC on 2027-01-02 (ar-13187).
 - Markets: Polymarket global results are stored again. Gamma moved its resolved mark from `umaResolutionStatus` to `resolutionStatus` during December 2026, and the recorder read only the old one, so stored results fell from about 80,000 a day to under 3,000. The adapter reads both, the `settled` history walk marks a market the recorder left open as settled, and `trader_markets_results_1d` under `trader_markets_results_low_1d` now shows a venue whose stored results collapse (tr-766).
 - Deploy: every master merge's image reaches home-config in a run of merges. Forgejo cancelled each push run when the next merge landed, and the bump skipped any build that was no longer master's tip (tr-764).
 - System: an instrument taken out of an account's list while its book holds it is sold at the next close and dropped, at Alpaca too. Before, that book's pass failed every night.
