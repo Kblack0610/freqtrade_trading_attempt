@@ -63,7 +63,7 @@ def read_session(cfg: Config, cookie: str | None, now: float | None = None) -> s
     if not cookie or "." not in cookie or not cfg.session_key:
         return None
     payload, sig = cookie.rsplit(".", 1)
-    if not hmac.compare_digest(sig, _sign(cfg.session_key, payload.encode())):
+    if not hmac.compare_digest(sig.encode(), _sign(cfg.session_key, payload.encode()).encode()):
         return None
     try:
         data = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))

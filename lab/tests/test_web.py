@@ -119,6 +119,14 @@ def test_session_cookie_rejects_forged_expired_and_unlisted():
     assert auth.read_session(cfg, "garbage") is None
 
 
+def test_a_cookie_with_a_non_ascii_signature_is_signed_out(site):
+    """hmac.compare_digest refuses non-ASCII text, so the cookie was a 500 on every page, /login included."""
+    app_mod, client = site
+    cookie = f"{app_mod.auth.COOKIE}=a.\u00e9".encode("latin-1")
+    for path in ("/", "/login"):
+        assert client.get(path, headers={"cookie": cookie}).status_code == 303, path
+
+
 def test_callback_rejects_a_state_it_did_not_issue(site):
     app_mod, client = site
     client.cookies.set(app_mod.auth.STATE_COOKIE, "issued")
