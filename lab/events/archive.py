@@ -17,7 +17,8 @@ recorded, or a pruned date with an object missing, means archived rows were lost
 
 A date is due when it was never archived, or a resolution was stored since it was. verify fails on a live row that is
 absent from the objects or differs there. restore keeps a row Postgres already has, and clears the date's pruned_at,
-since Postgres holds it whole again. Exits 1 if any date failed; the others still run.
+since Postgres holds it whole again. Exits 1 if any date failed; the others still run. An archive of the due dates keeps
+each venue's progress in market_archive_runs, which web/exporter.py reads.
 """
 
 import argparse
@@ -32,6 +33,7 @@ from pyarrow import fs as pafs
 
 from lab.core.db import Reconnecting, atomically
 from lab.core.util import s3_from_env
+from lab.events import archive_venues
 from lab.events.history import _midnight, TS
 from lab.stages.recorder import BOOK, load_config
 
@@ -206,6 +208,11 @@ def archived_dates(conn, venue: str) -> list[dt.date]:
     return [r[0] for r in conn.execute("SELECT date FROM market_archive WHERE venue = %s ORDER BY 1", (venue,))]
 
 
+def start_run(conn, venue: str, due: int) -> None:
+    conn.execute("INSERT INTO market_archive_runs (venue, started_at, due) VALUES (%s, now(), %s) ON CONFLICT (venue) "
+                 "DO UPDATE SET started_at = EXCLUDED.started_at, due = EXCLUDED.due, archived = 0", (venue, due))
+
+
 def archive_cli(argv: list[str] | None = None, fs: pafs.FileSystem | None = None, today: dt.date | None = None) -> int:
     p = argparse.ArgumentParser(prog="markets.archive")
     p.add_argument("job", choices=("archive", "verify", "restore"))
@@ -218,22 +225,32 @@ def archive_cli(argv: list[str] | None = None, fs: pafs.FileSystem | None = None
     acfg = cfg["archive"]
     if unknown := set(a.venues) - set(cfg["venues"]):
         p.error(f"no such venue: {' '.join(sorted(unknown))}")
-    venues = a.venues or [v for v in cfg["venues"] if v not in acfg["keep_venues"]]
+    venues = a.venues or archive_venues()
     root = f"{cfg['recorder']['bucket']}/{acfg['prefix']}"
     before = (today or dt.datetime.now(dt.timezone.utc).date()) - dt.timedelta(days=acfg["keep_days"])
     fs = fs or s3_from_env()
     failed = []
     with Reconnecting() as conn:
         for v in venues:
-            for d in a.dates or (due_dates(conn, v, before) if a.job == "archive" else archived_dates(conn, v)):
+            run = a.job == "archive" and not a.dates  # the nightly walk of what is due, not a date asked for by hand
+            dates = a.dates or (due_dates(conn, v, before) if run else archived_dates(conn, v))
+            if run:
+                start_run(conn, v, len(dates))
+            done = 0
+            for d in dates:
                 try:
                     stats = (archive_date(conn, fs, root, v, d) if a.job == "archive"
                              else verify_date(conn, fs, root, v, d) if a.job == "verify"
                              else restore_date(conn, fs, root, v, d, cfg["venues"][v]))
                     print(f"markets: {a.job} {v} {d}: {stats}", flush=True)
+                    done += 1
+                    if run:
+                        conn.execute("UPDATE market_archive_runs SET archived = %s WHERE venue = %s", (done, v))
                 except Exception:  # one bad date must not stop the rest
                     traceback.print_exc()
                     failed.append(f"{v}/{d}")
+            if run:
+                conn.execute("UPDATE market_archive_runs SET finished_at = now() WHERE venue = %s", (v,))
     if failed:
         print(f"markets: {a.job} failed: {' '.join(failed)}", file=sys.stderr)
     return 1 if failed else 0

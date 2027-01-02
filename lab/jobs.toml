@@ -26,6 +26,8 @@ manifold-drill = ["lab.events.manifold_trade drill"]
 markets-links = ["lab.events.links"]
 markets-families = ["lab.events.families"]
 markets-compact = ["lab.events.compact"]
+# Copies settled markets to the object store; it deletes nothing from Postgres.
+markets-archive = ["lab.events.archive archive"]
 markets-history-settled = ["lab.events.history settled"]
 markets-history-bars = ["lab.events.history bars"]
 markets-history-trades = ["lab.events.history trades"]

@@ -197,6 +197,21 @@ def test_market_metrics(conn):
     assert 590 < m['trader_broker_read_age_seconds{broker="robinhood_crypto"}'] < 620
 
 
+def test_archive_metrics_cover_every_archived_venue(conn):
+    from lab.core import db
+    from web.exporter import TraderCollector
+
+    conn.execute("INSERT INTO market_archive_runs (venue, started_at, due, archived, finished_at) VALUES "
+                 "('kalshi', now() - interval '1 hour', 5, 3, now() - interval '1 day'), "
+                 "('manifold', now() - interval '1 hour', 9, 0, NULL)")
+    m = scrape(TraderCollector(db.connect))
+    age, due = 'trader_markets_archive_age_seconds{venue="%s"}', 'trader_markets_archive_due{venue="%s"}'
+    assert 86400 <= m[age % "kalshi"] < 86500 and m[due % "kalshi"] == 2
+    assert m[age % "manifold"] == float("inf") and m[due % "manifold"] == 9  # started, never finished
+    assert m[age % "polymarket"] == float("inf") and due % "polymarket" not in m  # no run has reached it
+    assert age % "odds_api" not in m  # kept in Postgres, never archived
+
+
 def test_a_broker_name_counts_its_failed_reads_only_while_it_has_no_good_one(conn):
     from lab.core import db
     from web.exporter import TraderCollector

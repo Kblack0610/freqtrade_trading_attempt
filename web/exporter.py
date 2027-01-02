@@ -14,7 +14,7 @@ from psycopg.rows import dict_row
 
 from lab import inputs
 from lab.core.db import connect
-from lab.events import paper_venues, quiet_limits, sweep_ages
+from lab.events import archive_venues, paper_venues, quiet_limits, sweep_ages
 from lab.core.config import load_config
 from lab.futures.funding import swap_venues
 from lab.money.watcher import BOOK, BOOK_NAME, BOOK_ROW, BOOK_RUN
@@ -43,6 +43,8 @@ LAST_SWEEP = """
 SELECT DISTINCT ON (venue) venue, seen, changes, extract(epoch FROM finished_at - started_at) AS took
 FROM market_sweeps WHERE ok AND started_at > now() - interval '7 days' ORDER BY venue, started_at DESC
 """
+# The newest archive run over each venue (lab/events/archive.py, migration 100).
+ARCHIVE_RUNS = "SELECT venue, finished_at, due - archived AS remaining FROM market_archive_runs"
 LINKS = "SELECT split_part(source, ':', 1) AS source, status, count(*) AS n FROM market_links GROUP BY 1, 2"
 # Each venue's newest paper order, filled or not: a venue in [paper] venues past its quiet_after_h while its recorder is
 # fresh is a league that stopped placing orders (0 from 2026-11-15 to 11-17 with every job green; tr-327).
@@ -127,6 +129,7 @@ class TraderCollector:
                 sweeps = cur.execute(SWEEPS).fetchall()
                 last_sweep = cur.execute(LAST_SWEEP).fetchall()
                 links = cur.execute(LINKS).fetchall()
+                archive_runs = cur.execute(ARCHIVE_RUNS).fetchall()
                 paper = cur.execute(PAPER, (paper_venues(),)).fetchall()
                 orders = {r["venue"]: r["newest"] for r in cur.execute(PAPER_ORDERS).fetchall()}
                 decisions = cur.execute(DECISIONS).fetchall()
@@ -153,6 +156,7 @@ class TraderCollector:
         yield family("trader_futures_age_seconds", "Seconds since the newest funding or open interest row of each exchange",
                      ["kind", "exchange"], (([f["kind"], f["exchange"]], age(now, f["newest"])) for f in futures))
         yield from market_metrics(now, sweeps, last_sweep, links)
+        yield from archive_metrics(now, archive_runs)
         yield from paper_metrics(now, paper, orders)
         yield from decision_metrics(decisions, funnel, untraced)
         yield from broker_metrics(now, brokers, broker_fails)
@@ -219,6 +223,17 @@ def market_metrics(now, sweeps, last_sweep, links):
                  ["venue"], (([s["venue"]], s["took"]) for s in last_sweep))
     yield family("trader_markets_links", "Cross-venue links by how they were made (rule, llm) and their status",
                  ["source", "status"], (([r["source"], r["status"]], r["n"]) for r in links))
+
+
+def archive_metrics(now, runs):
+    runs = {r["venue"]: r for r in runs}
+    ended = {v: runs[v]["finished_at"] if v in runs else None for v in archive_venues()}
+    yield family("trader_markets_archive_age_seconds", "Seconds since an archive run last got through the venue's due "
+                 "settle dates (+Inf when none has)", ["venue"],
+                 (([v], math.inf if t is None else age(now, t)) for v, t in ended.items()))
+    yield family("trader_markets_archive_due", "Settle dates due for the archive that the venue's newest run has not "
+                 "archived: still to come, or failed", ["venue"],
+                 (([v], runs[v]["remaining"]) for v in ended if v in runs))
 
 
 def input_metrics(now, newest):

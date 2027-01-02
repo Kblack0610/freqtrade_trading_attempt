@@ -21,6 +21,12 @@ def paper_venues(path: Path | None = None) -> list[str]:
     return tomllib.loads((path or CONFIG).read_text())["paper"]["venues"]
 
 
+def archive_venues(path: Path | None = None) -> list[str]:
+    """The venues whose settled markets are archived: all but `[archive] keep_venues` of lab/events/markets.toml."""
+    cfg = tomllib.loads((path or CONFIG).read_text())
+    return [v for v in cfg["venues"] if v not in cfg["archive"]["keep_venues"]]
+
+
 def sweep_ages(path: Path | None = None) -> tuple[int, dict[str, int]]:
     """Recorder freshness limits in minutes, shared by the site and exporter."""
     cfg = tomllib.loads((path or CONFIG).read_text())

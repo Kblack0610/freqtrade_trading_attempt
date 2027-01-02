@@ -26,6 +26,7 @@ All times UTC. Home-config `apps/freqtrade/` owns the current schedules and plac
 | 03:20 | `trader-postgres-backup` | Dumps the `trader` database | about 6 min |
 | 05:35 | `freqtrade-funding` | Funding rates and open interest of the registry's swaps | not measured |
 | 05:50 | `freqtrade-system` | Funding again, the day's closes, the paper step, the replay and the survivorship books; a failed step stops it | not measured |
+| 07:00 | `trader-markets-archive` | Copies each settle date over 30 days old to MinIO | not measured |
 | 12:30 | `trader-markets-families` | Walks each betting family's variants forward and gates them | seconds to 48 min, by backlog |
 | 14:40 on weekdays, 14:50 | `trader-broker-drill`, `trader-kalshi-demo-drill` | Places and cancels orders on the Alpaca paper and Kalshi demo accounts | not measured |
 

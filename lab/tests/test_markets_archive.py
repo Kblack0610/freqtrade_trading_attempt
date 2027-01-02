@@ -200,3 +200,37 @@ def test_the_command_takes_old_dates_of_every_venue_but_the_kept_ones(conn, fs, 
     assert conn.execute("SELECT count(*) FROM outcomes WHERE venue = 'kalshi'").fetchone() == (3,)
     with pytest.raises(SystemExit):
         archive.archive_cli(["restore", "kalshi"], fs, today)
+
+
+def test_the_nightly_run_records_its_progress_and_a_killed_one_does_not_finish(conn, fs, tmp_path, monkeypatch):
+    cfg = archive.load_config() | {"recorder": {"bucket": str(tmp_path)}}
+    monkeypatch.setattr(archive, "load_config", lambda: cfg)
+    today = DAY + dt.timedelta(days=40)
+    for n in range(3):
+        settle(conn, f"M{n}", NOON + dt.timedelta(days=n))
+    bad, whole, stop = DAY + dt.timedelta(days=1), archive.archive_date, []
+
+    def flaky(c, f, root, venue, d):
+        if d == bad:
+            raise KeyboardInterrupt if stop else ValueError("bad date")
+        return whole(c, f, root, venue, d)
+
+    def run():
+        return conn.execute("SELECT due, archived, finished_at FROM market_archive_runs WHERE venue = 'kalshi'").fetchone()
+
+    monkeypatch.setattr(archive, "archive_date", flaky)
+    assert archive.archive_cli(["archive", "kalshi", "--date", str(DAY)], fs, today) == 0
+    assert run() is None  # a date asked for by hand is not the nightly run
+    conn.execute("TRUNCATE market_archive")
+    assert archive.archive_cli(["archive"], fs, today) == 1
+    due, done, finished = run()
+    assert (due, done) == (3, 2) and finished is not None
+    conn.execute("TRUNCATE market_archive")
+    stop.append(True)
+    with pytest.raises(KeyboardInterrupt):
+        archive.archive_cli(["archive"], fs, today)
+    assert run() == (3, 1, finished)  # killed on the second date: the age keeps counting from the last finished run
+    monkeypatch.setattr(archive, "archive_date", whole)
+    assert archive.archive_cli(["archive"], fs, today) == 0
+    due, done, newer = run()
+    assert (due, done) == (2, 2) and newer > finished
