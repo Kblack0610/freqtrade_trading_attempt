@@ -17,6 +17,21 @@
 </tbody></table></div>
 {% else %}<p class="muted">No event-contract league accounts have been recorded yet.</p>{% endif %}
 
+<h2 class="sec" id="copies">Broker accounts beside their paper copies</h2>
+<p class="muted">Each account and the paper book that trades the current setup on its terms. Both start at the account's balance on the book's first day. A deposit or withdrawal since then moves the real return, not the paper one. Before tax.</p>
+<div class="scroll"><table id="account-copies">
+  <thead><tr><th>Book</th><th class="n">Account</th><th class="n">Paper copy</th><th class="n">Paper less account</th><th class="n">Opening capital</th></tr></thead>
+  <tbody>
+  {% for c in copies %}
+  <tr><td><a href="/?book={{ c.book }}">{{ c.book }}</a><br><span class="muted">{% if c.real %}{{ c.real.broker }}, {{ "paper money" if c.real.paper else "real money" }}{% elif c.matched %}{{ c.matched }} accounts match, one is needed{% else %}no good balance read{% endif %}</span></td>
+    <td class="n"><span class="{{ c.real_ret | tone }}">{{ c.real_ret | pct(2) }}</span>{% if c.real %}<br>{{ c.real.equity | num(2) }}<br><span class="{{ 'down' if stale(c.real.read_at) else 'muted' }}">{{ c.real.read_at | local }}</span>{% endif %}</td>
+    <td class="n"><span class="{{ c.paper_ret | tone }}">{{ c.paper_ret | pct(2) }}</span>{% if c.paper %}<br>{{ c.paper.equity | num(2) }}<br><span class="muted">{{ c.paper.day }}</span>{% endif %}</td>
+    <td class="n {{ c.gap | tone }}">{{ c.gap | pct(2) }}</td>
+    <td class="n">{% if c.start %}{{ c.start.capital | num(2) }}<br><span class="muted">{{ c.start.opened }}</span>{% else %}not yet{% endif %}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+
 <h2 class="sec">Broker accounts</h2>
 <p class="muted">The newest read of each broker account: Alpaca paper money, and read-only reads of real accounts (Robinhood Crypto, Fidelity through SnapTrade). Nothing here can place a real order.</p>
 {% if brokers %}

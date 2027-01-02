@@ -1,4 +1,4 @@
-"""The Results page: what the systematic book has earned, whether it passes the real-money gates, and how the
+"""The Results page: what every paper book has earned, whether `main` passes the real-money gates, and how the
 event-contract paper accounts did. Every number is a stored row (system_daily, readiness, paper_accounts, the fills
 ledger of web/history.py); the site calculates nothing.
 
@@ -17,9 +17,9 @@ from web import history, system
 Rows = Callable[..., list[dict]]
 
 BOOK_ROWS = """
-SELECT run, count(*) AS days, min(day) AS first, max(day) AS last, max(written_at) AS written_at,
+SELECT book, run, count(*) AS days, min(day) AS first, max(day) AS last, max(written_at) AS written_at,
        (array_agg(equity ORDER BY day DESC))[1] AS equity
-FROM system_daily WHERE book = %s GROUP BY run
+FROM system_daily GROUP BY book, run
 """
 VERDICT = "SELECT * FROM readiness WHERE market = %s AND venue = %s AND strategy = %s"
 
@@ -36,17 +36,22 @@ WHERE contracts > 0 AND settled_at IS NOT NULL GROUP BY account
 
 
 def system_view(rows: Rows, cfg: dict) -> dict:
-    """The systematic book `main`: the stored gate rows with the written verdict, and one line per run that holds days."""
+    """Every book's paper run and backtest side by side, and the book `main`: the stored gate rows with the written
+    verdict, and one line per run that holds days."""
     stored = rows(VERDICT, (readiness.SYSTEM, gates.VENUE, gates.BOOK_NAME))
     found = (stored[0]["gates"] or []) if stored else []
     state, sentence = gates.edge_verdict(found, cfg) if found else ("not tested", "No verdict is stored yet: the system job has not scored the books.")
-    spec = books.load_spec()
-    capital = (rows(system.CAPITAL, (spec.name,)) or [{"capital": spec.book.capital}])[0]["capital"]
-    by_run = {r["run"]: r for r in rows(BOOK_ROWS, (spec.name,))}
-    runs = [{**by_run[r], "name": r, "note": note, "ret": by_run[r]["equity"] / capital - 1}
-            for r, note in books.run_notes().items() if r in by_run]
+    specs = system.opened(rows)
+    held: dict[str, dict] = {n: {} for n in specs}
+    for r in rows(BOOK_ROWS):
+        if r["book"] in specs:  # a book taken out of books.toml keeps its rows, off the page
+            held[r["book"]][r["run"]] = {**r, "ret": system.ret(r["equity"], specs[r["book"]].book.capital)}
+    compared = [{"spec": s, "paper": held[n].get(store.PAPER), "backtest": held[n].get(store.BACKTEST)} for n, s in specs.items()]
+    spec = specs[books.MAIN]
+    capital = spec.book.capital
+    runs = [{**held[spec.name][r], "name": r, "note": note} for r, note in books.run_notes().items() if r in held[spec.name]]
     return {"state": state, "verdict": sentence, "gates": found, "scored_at": stored[0].get("computed_at") if stored else None,
-            "runs": runs, "lockbox": store.lockbox_start(),
+            "books": compared, "main": spec.name, "runs": runs, "lockbox": store.lockbox_start(),
             "paper": system._points(rows(system.EQUITY, (spec.name, store.PAPER)), capital),
             "backtest": system._points(rows(system.EQUITY, (spec.name, store.BACKTEST)), capital)}
 

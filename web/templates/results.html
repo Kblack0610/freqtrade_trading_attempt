@@ -4,7 +4,19 @@
 {% from "_head.html" import page_head %}
 {{ page_head("Results") }}
 
-<h2 class="sec">Systematic book</h2>
+<h2 class="sec" id="books">All books</h2>
+<p class="muted">Every paper book of <code>lab/system/books.toml</code>, on the same closes. Each return is on the book's opening capital and before tax, with its equity under it. Paper runs that opened on different days are not comparable until you allow for it; the backtests all stop at the lockbox.</p>
+<div class="scroll"><table id="all-books">
+  <thead><tr><th>Book</th><th class="n">Capital</th><th class="n">Paper</th><th>Paper days</th><th class="n">Backtest</th><th>Backtest days</th></tr></thead>
+  <tbody>
+  {% for b in books %}{% set p, t = b.paper, b.backtest %}
+  <tr><td><a href="/?book={{ b.spec.name }}">{{ b.spec.name }}</a><br><span class="muted">{{ b.spec.note }}</span></td><td class="n">{{ b.spec.book.capital | num(0) }}</td>
+    {% for r in (p, t) %}{% if r %}<td class="n"><span class="{{ r.ret | tone }}">{{ r.ret | pct(2) }}</span><br><span class="muted">{{ r.equity | num(0) }}</span></td><td>{{ r.days | num(0) }}<br><span class="muted">{{ r.first }} to {{ r.last }}</span></td>{% else %}<td class="n">-</td><td class="muted">none yet</td>{% endif %}{% endfor %}</tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+
+<h2 class="sec">The book {{ main }} and its verdict</h2>
 <p><strong class="{{ 'up' if state == 'ready' else 'down' if state == 'not ready' else '' }}">{{ state | capitalize }}.</strong> {{ verdict }}{% if scored_at %} <span class="muted">Scored {{ scored_at | ago }}.</span>{% endif %}</p>
 {% if runs %}
 <div class="scroll"><table>
@@ -17,7 +29,7 @@
 <p class="muted">The backtest and survivorship runs stop at the lockbox, {{ lockbox }}; what follows is held back for one final look. The paper run starts on its first real day.</p>
 {% if backtest %}{{ backtest_chart | safe }}{% endif %}
 {% if paper %}{{ paper_chart | safe }}{% endif %}
-{% else %}<p class="muted">No book holds a day yet: the <code>system</code> job has not run.</p>{% endif %}
+{% else %}<p class="muted">The book {{ main }} holds no day yet: the <code>system</code> job has not run.</p>{% endif %}
 
 <h2 class="sec">Real-money gates</h2>
 {% if gates %}{% include "_gates.html" %}

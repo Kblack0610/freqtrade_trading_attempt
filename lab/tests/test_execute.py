@@ -258,8 +258,8 @@ def test_the_drill_symbol_is_in_no_book_that_sends_orders():
 
 def test_two_books_cannot_send_to_one_account(tmp_path):
     path = tmp_path / "books.toml"
-    path.write_text(books.BOOKS.read_text() + '\n[book.twin]\naccount = "alpaca_paper"\n')
+    path.write_text(books.BOOKS.read_text() + '\n[book.twin]\nnote = "a twin"\naccount = "alpaca_paper"\n')
     with pytest.raises(ValueError, match="send orders to one account"):
         books.load_books(path=path)
-    path.write_text(books.BOOKS.read_text() + '\n[book.twin]\naccount = "kraken"\n')
+    path.write_text(books.BOOKS.read_text() + '\n[book.twin]\nnote = "a twin"\naccount = "kraken"\n')
     assert "twin" in books.load_books(path=path)   # control

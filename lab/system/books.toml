@@ -1,5 +1,6 @@
 # The paper books (lab/system/books.py): an account (accounts.toml) plus any changed settings, run through the one
-# engine over instruments.toml and rules.toml. The real-money gates read only `main`.
+# engine over instruments.toml and rules.toml. The real-money gates read only `main`. `note` is the line a page shows
+# beside the book's name.
 
 # The settings every book has. A book row may change any of them.
 [defaults]
@@ -21,44 +22,52 @@ backtest = "history up to the lockbox"
 survivorship = "every binance.us pair, delisted included"
 survivors = "the same pairs, the ones still listed"
 
-# The current setup, at its unchanged numbers.
 [book.main]
+note = "The current setup. The real-money gates read only this one"
 account = "model"
 
 [book.roth_ira]
+note = "The current setup on the Roth IRA's terms: ETFs, no shorts"
 account = "roth_ira"
 
 [book.sep_ira]
+note = "The current setup on the SEP IRA's terms: ETFs, no shorts"
 account = "sep_ira"
 
 [book.traditional_ira]
+note = "The current setup on the Traditional IRA's terms: ETFs, no shorts"
 account = "traditional_ira"
 
 [book.individual]
+note = "The current setup on the individual account's terms: ETFs, no shorts, before tax"
 account = "individual"
 
 [book.kraken]
+note = "The current setup on Kraken's terms: spot coins, no shorts, its fees"
 account = "kraken"
 
 [book.alpaca_paper]
+note = "The current setup on Alpaca's terms: ETFs in whole shares, shorts allowed"
 account = "alpaca_paper"
 
 # The variants (each one more trial). Three and no others for now: each extra one makes a lucky winner more likely.
 
-# Always long at constant risk, the book's "asset allocating investor". Do the trend rules add anything?
+# The textbook's "asset allocating investor".
 [book.hold]
+note = "Always long at constant risk. Do the trend rules add anything?"
 account = "model"
 trial = true
 weights = { constant = 1.0 }
 
-# What losing shorts costs.
 [book.long_only]
+note = "The current setup without shorts. What does losing them cost?"
 account = "model"
 trial = true
 short = false
 
-# Half trend, half carry. Only coins have carry; an ETF keeps the trend rules' weights renormalised.
+# An ETF has no carry, so its trend weights are renormalised.
 [book.carry]
+note = "Half trend, half carry. Only coins have carry; an ETF keeps the trend rules"
 account = "model"
 trial = true
 weights = { ewmac16_64 = 0.21, ewmac32_128 = 0.08, ewmac64_256 = 0.21, carry = 0.50 }

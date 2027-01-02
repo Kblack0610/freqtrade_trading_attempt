@@ -3,13 +3,14 @@
 {% block body %}
 {% from "_head.html" import page_head %}
 {{ page_head(instrument) }}
-<nav class="tabs" aria-label="Book">{% for r in runs %}<a href="/instruments/{{ instrument }}?run={{ r }}"{% if r == run %} aria-current="page"{% endif %}>{{ "Paper" if r == "paper" else "Backtest" }}</a>{% endfor %}</nav>
+<nav class="tabs" aria-label="Book">{% for n in names %}<a href="/instruments/{{ instrument }}?book={{ n }}&run={{ run }}"{% if n == book %} aria-current="page"{% endif %}>{{ n }}</a>{% endfor %}</nav>
+<nav class="tabs" aria-label="Run">{% for r in runs %}<a href="/instruments/{{ instrument }}?book={{ book }}&run={{ r }}"{% if r == run %} aria-current="page"{% endif %}>{{ "Paper" if r == "paper" else "Backtest" }}</a>{% endfor %}</nav>
 {% if not s %}
-<p>The {{ "paper book" if run == "paper" else "backtest" }} has no stored day for {{ instrument }}{% if run == "paper" %} yet: the <code>system</code> job's first pass writes one{% else %}: <code>python -m lab.system.backtest</code> writes it{% endif %}.</p>
+<p>The {{ run }} run of the book {{ book }} has no stored day for {{ instrument }}. {% if run == "paper" %}The <code>system</code> job's next pass writes one.{% else %}<code>python -m lab.system.backtest</code> writes it; a book that copies an account keeps only its backtest's daily equity, on <a href="/?book={{ book }}">System</a>.{% endif %}</p>
 {% else %}{% set p, d, inst, bk = s.p, s.daily, s.inst, s.book %}
-<p class="muted">{{ inst.group }}, {{ inst.venue }} {{ inst.symbol }}. Day {{ d.day }} of the {{ "paper book" if run == "paper" else "backtest" }}. Every number below is the stored row; each step's result is the next step's input.</p>
-{% if s.prev or s.next %}<p>{% if s.prev %}<a href="/instruments/{{ instrument }}?run={{ run }}&day={{ s.prev }}">Day before</a>{% endif %}
-{% if s.next %}<a href="/instruments/{{ instrument }}?run={{ run }}&day={{ s.next }}">Day after</a>{% endif %}</p>{% endif %}
+<p class="muted">{{ inst.group }}, {{ inst.venue }} {{ inst.symbol }}. Day {{ d.day }} of the {{ run }} run of the book {{ book }}. Every number below is the stored row; each step's result is the next step's input.</p>
+{% if s.prev or s.next %}<p>{% if s.prev %}<a href="/instruments/{{ instrument }}?book={{ book }}&run={{ run }}&day={{ s.prev }}">Day before</a>{% endif %}
+{% if s.next %}<a href="/instruments/{{ instrument }}?book={{ book }}&run={{ run }}&day={{ s.next }}">Day after</a>{% endif %}</p>{% endif %}
 {% if p.reason %}<p><span class="pill warn">{{ p.reason | capitalize }}</span></p>{% endif %}
 
 <h2 class="sec">1. Forecast</h2>
@@ -52,6 +53,7 @@
   <dt>Exposure scale</dt><dd>{{ d.scale | num(4) }}</dd>
   <dt>Price</dt><dd>{{ p.price | gv }} USD</dd>
   <dt>Block</dt><dd>{{ inst.block | gv }}</dd>
+  {% if inst.min_order %}<dt>Smallest order</dt><dd>{{ inst.min_order | num(2) }} USD</dd>{% endif %}
   <dt>Target</dt><dd>{{ p.target | gv }} units</dd>
   <dt>Held</dt><dd>{{ p.held | gv }} units</dd>
   <dt>Buffer</dt><dd>{{ bk.buffer | pct(0) }} of the target</dd>
@@ -63,14 +65,14 @@
 <dl class="kb-card" id="step-execute">
   {% if s.fill %}
   <dt>Filled</dt><dd>{{ s.fill.qty | gv }} units at {{ s.fill.price | gv }} USD</dd>
-  <dt>Cost</dt><dd>{{ s.fill.cost | num(4) }} USD, {{ inst.cost_bps | num(1) }} bp of the notional</dd>
+  <dt>Cost</dt><dd>{{ s.fill.cost | num(4) }} USD, {{ (inst.cost_bps + (inst.sell_bps if s.fill.qty < 0 else 0)) | num(1) }} bp of the notional</dd>
   <dt>At</dt><dd>{{ s.fill.filled_at | local("%Y-%m-%d %H:%M") }}, the next close after the decision</dd>
   {% elif p.trade %}
   <dt>Waiting</dt><dd>{{ p.trade | gv }} units fill at {{ instrument }}'s next close</dd>
   {% else %}
   <dt>No trade</dt><dd class="muted">nothing to fill</dd>
   {% endif %}
-  <dt>How</dt><dd class="muted">a trade decided on a day fills at the instrument's next stored close, never the close it read, and pays {{ inst.cost_bps | num(1) }} bp a side</dd>
+  <dt>How</dt><dd class="muted">a trade decided on a day fills at the instrument's next stored close, never the close it read, and pays {{ inst.cost_bps | num(1) }} bp a side{% if inst.sell_bps %}, {{ inst.sell_bps | num(1) }} bp more on a sale{% endif %}</dd>
 </dl>
 {% endif %}
 {% endblock %}

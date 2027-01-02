@@ -548,7 +548,7 @@ Terms checked on the brokers' own pages on 2027-01-02:
 | Kraken minimums | [AssetPairs](https://api.kraken.com/0/public/AssetPairs): pair quantity precision, order minimum and USD cost minimum | 8 decimals, pair-specific minimum quantities and $0.50 order minimum, recorded in `instruments.toml` |
 | Alpaca paper | [Commission disclosure](https://alpaca.markets/support/commission-clearing-fees), [fractional trading](https://docs.alpaca.markets/us/docs/fractional-trading), [regulatory fees](https://alpaca.markets/support/regulatory-fees): zero ETF commission, $1 fractional minimum, no fractional short sales; sell regulatory fees pass through | Assumed 2 bp half spread, conservative 0.3 bp sell allowance, $1 minimum and whole-share targets |
 
-The model uses estimated spread, borrow and regulatory allowances. The model does not reproduce per-order regulatory penny rounding or changing hard-to-borrow charges. Account copies do not add rule trials. Backtests store only the copies' daily results; `main` retains its instrument detail. Paper and replay retain detail for every book. The comparison is before tax; deposits and withdrawals distort a comparison with real balance changes.
+The model uses estimated spread, borrow and regulatory allowances. The model does not reproduce per-order regulatory penny rounding or changing hard-to-borrow charges. Account copies do not add rule trials. Backtests store only the copies' daily results; `main` retains its instrument detail. Paper and replay retain detail for every book. The site shows each copy beside its account on Accounts (`/accounts`). The comparison is before tax; deposits and withdrawals distort a comparison with real balance changes.
 
 ### Paper orders at Alpaca
 

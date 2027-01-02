@@ -30,7 +30,7 @@ MODEL = """
     short = true
     instruments = ["SPY", "BTC"]
 """
-MAIN = "[book.main]\naccount = \"model\"\n"
+MAIN = "[book.main]\nnote = \"the setup\"\naccount = \"model\"\n"
 
 
 def test_main_is_the_book_the_engine_always_ran():
@@ -54,7 +54,7 @@ def test_an_account_that_may_not_short_or_hold_a_class_narrows_the_registry(tmp_
         capital = 5000.0
         class = ["etf"]
         short = false
-    """, MAIN + '[book.longs]\naccount = "longs"\n')
+    """, MAIN + '[book.longs]\nnote = "n"\naccount = "longs"\n')
     spec = books.load_spec("longs", **paths)
     full = load_registry()
     assert spec.book.capital == 5000.0
@@ -69,10 +69,12 @@ def test_an_account_that_may_not_short_or_hold_a_class_narrows_the_registry(tmp_
     (MODEL.replace("short = true", 'short = "yes"'), MAIN, "account model"),
     (MODEL.replace("10000.0", "0"), MAIN, "account model"),
     (MODEL.replace("    capital = 10000.0\n", ""), MAIN, "account model"),
-    (MODEL, MAIN + '[book.x]\naccount = "nope"\n', "book x"),
-    (MODEL, MAIN + '[book.x]\naccount = "model"\nweights = 1\n', "book x"),
+    (MODEL, MAIN + '[book.x]\nnote = "n"\naccount = "nope"\n', "book x"),
+    (MODEL, MAIN + '[book.x]\nnote = "n"\naccount = "model"\nweights = 1\n', "book x"),
     (MODEL, MAIN + "[book.x]\n", "book x"),
-    (MODEL, '[book.other]\naccount = "model"\n', "main"),
+    (MODEL, MAIN + '[book.x]\naccount = "model"\n', "book x"),
+    (MODEL, MAIN + '[book.x]\nnote = " "\naccount = "model"\n', "book x"),
+    (MODEL, '[book.other]\nnote = "n"\naccount = "model"\n', "main"),
 ])
 def test_wrong_config_stops_the_load_with_the_rows_name(tmp_path, accounts, book, word):
     with pytest.raises(ValueError, match=word):
@@ -146,4 +148,4 @@ def test_the_variants_are_three_and_each_differs_from_main_in_config_alone():
 ])
 def test_a_wrong_variant_row_stops_the_load_with_its_name(tmp_path, row, word):
     with pytest.raises(ValueError, match=word):
-        books.load_books(**files(tmp_path, MODEL, MAIN + f'[book.x]\naccount = "model"\n{row}\n'))
+        books.load_books(**files(tmp_path, MODEL, MAIN + f'[book.x]\nnote = "n"\naccount = "model"\n{row}\n'))

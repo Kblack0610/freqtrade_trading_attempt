@@ -16,7 +16,7 @@ from lab.tests.test_web import (  # noqa: F401 (fixtures)
     signed_in,
     site,
 )
-from lab.tests.test_web_system import stored  # noqa: F401 (fixture)
+from lab.tests.test_web_system import every_book, stored  # noqa: F401 (fixtures)
 from web import nav, results, system
 
 
@@ -55,6 +55,21 @@ def test_results_shows_each_book_and_the_lockbox_note(stored, signed_in):  # noq
         assert str(escape(b["note"])) in page and f"{b['equity']:,.0f}".replace(",", "") in page.replace(",", "")
         assert b["ret"] == b["equity"] / books.load_spec().book.capital - 1
     assert str(store.lockbox_start()) in page and "lockbox" in page
+
+
+def test_results_compares_every_book_on_its_own_capital(every_book, signed_in):  # noqa: F811
+    conn, rows = every_book
+    view, page = results.system_view(rows, {}), signed_in[1].get("/results").text
+    assert [b["spec"].name for b in view["books"]] == list(books.load_books())
+    for b in view["books"]:
+        name = b["spec"].name
+        capital = rows("SELECT capital FROM system_books WHERE book = %s", (name,))[0]["capital"]
+        row = re.search(rf'<tr><td><a href="/\?book={name}">.*?</tr>', page, re.S).group()
+        for run in (store.PAPER, store.BACKTEST):
+            days = rows("SELECT day, equity FROM system_daily WHERE book = %s AND run = %s ORDER BY day", (name, run))
+            assert b[run]["ret"] == days[-1]["equity"] / capital - 1 and b[run]["days"] == len(days)
+            assert f"{days[-1]['equity']:,.0f}" in row and f"{days[0]['day']} to {days[-1]['day']}" in row
+    assert len({b["backtest"]["ret"] for b in view["books"]}) > 3  # control: not one book's rows under every name
 
 
 def test_results_verdict_is_the_gate_modules_own_sentence(stored, signed_in):  # noqa: F811

@@ -3,8 +3,10 @@
 {% block body %}
 {% from "_head.html" import page_head %}
 {{ page_head("System") }}
+<nav class="tabs" aria-label="Book">{% for n in names %}<a href="/?book={{ n }}"{% if n == spec.name %} aria-current="page"{% endif %}>{{ n }}</a>{% endfor %}</nav>
+<p class="muted">{{ spec.note }}.{% if spec.account.balance %} Beside the real balance on <a href="/accounts#copies">Accounts</a>.{% endif %} All books side by side on <a href="/results#books">Results</a>.</p>
 {% if not day %}
-<p>The paper book has no day yet. The <code>system</code> job's first pass (<code>python -m lab.system.run</code>, after <code>lab.system.prices</code>) starts it flat on the newest stored close.</p>
+<p>The book {{ spec.name }} has no day yet. The <code>system</code> job's first pass (<code>python -m lab.system.run</code>, after <code>lab.system.prices</code>) starts it flat on the newest stored close{% if spec.account.balance %}, with the account's newest balance as its capital{% endif %}.</p>
 {% else %}
 <section class="kb-tiles" aria-label="Headline numbers">
 <div class="kb-tile"><span class="tl">Equity</span><span class="tv {{ (day.equity - book.capital) | tone }}">{{ day.equity | num(0) }}</span><span class="ts1">USD, from {{ book.capital | num(0) }}</span></div>
@@ -20,7 +22,7 @@
   <tbody>
   {% for p in positions %}
   <tr{% if not p.held and not p.trade %} class="muted"{% endif %}>
-    <td><a href="/instruments/{{ p.instrument }}?day={{ day.day }}">{{ p.instrument }}</a><br><span class="muted">{{ p.group }}{% if p.reason %}, {{ p.reason }}{% endif %}</span></td>
+    <td><a href="/instruments/{{ p.instrument }}?book={{ spec.name }}&day={{ day.day }}">{{ p.instrument }}</a><br><span class="muted">{{ p.group }}{% if p.reason %}, {{ p.reason }}{% endif %}</span></td>
     <td class="n">{{ p.price | gv }}</td><td class="n {{ p.combined | tone }}">{{ p.combined | num(1) }}</td>
     <td class="n">{{ p.target | gv }}</td><td class="n">{{ p.held | gv }}</td><td class="n">{{ p.trade | gv }}</td>
     <td>{% if p.action == "hold" %}<span class="pill">Hold</span>{% else %}<span class="pill {{ 'ok' if p.action == 'buy' else 'warn' }}">{{ p.action | capitalize }}</span>{% endif %}</td>
@@ -33,7 +35,7 @@
 
 <h2 class="sec">Paper equity</h2>
 {{ paper_chart | safe }}
-<p class="muted">Return on {{ book.capital | num(0) }} USD of paper capital, from the book's first day{% if paper_first %} ({{ paper_first }}){% endif %}.</p>
+{% if paper_first %}<p class="muted">Return on {{ book.capital | num(0) }} USD of paper capital, from the book's first day ({{ paper_first }}).</p>{% endif %}
 
 <h2 class="sec">Backtest equity, before the lockbox</h2>
 {{ backtest_chart | safe }}

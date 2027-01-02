@@ -121,3 +121,6 @@ code { font-size: 0.9em; }
   .kb-main :is(td, li, nav) a, .lane-title { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
   .kb-main p a { display: inline-block; padding: 14px 5px; margin: -14px -5px; }
 }
+
+/* Book comparisons (/results, /accounts): the name cell wraps, so the returns show on a phone. */
+#all-books td:first-child, #account-copies td:first-child { white-space: normal; overflow-wrap: anywhere; min-width: 7.5rem; }

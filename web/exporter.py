@@ -20,7 +20,7 @@ from lab.futures.funding import swap_venues
 from lab.money.watcher import BOOK, BOOK_NAME, BOOK_ROW, BOOK_RUN
 from lab.system import store
 from lab.system.instruments import load_registry
-from web.queries import METRIC_FUTURES
+from web.queries import BROKER_EQUITY, METRIC_FUTURES
 
 # Every row one watcher pass writes, read or failed, gets that pass's checked_at. A row the newest pass did not write
 # is an account gone from its league: no pass reads it again, so it would age as blind forever. It stays in the table
@@ -104,7 +104,6 @@ SYSTEM_ORDERS = {
     "prices": "SELECT DISTINCT ON (book, instrument) book, instrument, cost_bps FROM system_price_gaps "
               "ORDER BY book, instrument, day DESC",
 }
-BROKERS = "SELECT DISTINCT ON (broker) broker, paper, equity, read_at FROM broker_balances WHERE error IS NULL ORDER BY broker, read_at DESC"
 # Hourly reads in the last 3h30m (three or four runs): a name with no good read among them counts its failed ones. A
 # failed login is stored under the source's name (tastytrade), a failed account under the account's (tastytrade_demo).
 BROKER_FAILS = """
@@ -143,7 +142,7 @@ class TraderCollector:
                 decisions = cur.execute(DECISIONS).fetchall()
                 funnel = cur.execute(FUNNEL).fetchall()
                 untraced = cur.execute(UNTRACED).fetchall()
-                brokers = cur.execute(BROKERS).fetchall()
+                brokers = cur.execute(BROKER_EQUITY).fetchall()
                 broker_fails = cur.execute(BROKER_FAILS).fetchall()
                 system_orders = {k: cur.execute(q).fetchall() for k, q in SYSTEM_ORDERS.items()}
                 newest = {r["input"]: r["newest"] for r in cur.execute(inputs.NEWEST).fetchall()}

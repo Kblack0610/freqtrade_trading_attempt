@@ -1,6 +1,7 @@
-"""The System pages: the paper book as the home page, the instruments with each one's five-step calculation, and the
-rule set. Every number is a row lab/system/run.py or backtest.py stored, or a setting of the file the engine read
-(instruments.toml, rules.toml, accounts.toml, books.toml, gates.toml); the site calculates nothing.
+"""The System pages: one paper book (any of books.toml) as the home page, the instruments with each one's five-step
+calculation, the rule set, and each account's paper copy beside its real balance. Every number is a row
+lab/system/run.py, backtest.py or a balance read stored, or a setting of the file the engine read (instruments.toml,
+rules.toml, accounts.toml, books.toml, gates.toml); the site only turns equity into a return on the opening capital.
 lab/tests/test_web_system.py recomputes each step from the stored inputs a page shows.
 
 The five steps of one instrument's day, in lab/system/engine.py's order:
@@ -20,12 +21,15 @@ from collections.abc import Callable
 from lab.system import books, store
 from lab.system.instruments import Registry, load_registry
 from lab.system.rules import RuleSet, load_rules
+from web import venues
+from web.queries import BROKER_EQUITY
 
 Rows = Callable[..., list[dict]]
 RUNS = (store.PAPER, store.BACKTEST)  # the runs an instrument page shows
 CHART_POINTS = 400  # an equity line is thinned to this many points for the SVG
 
-CAPITAL = "SELECT capital FROM system_books WHERE book = %s"
+OPENINGS = "SELECT book, opened, capital FROM system_books"
+NEWEST = "SELECT DISTINCT ON (book) book, day, equity FROM system_daily WHERE run = %s ORDER BY book, day DESC"
 LAST_DAY = """SELECT * FROM system_daily WHERE book = %s AND run = %s AND (%s::date IS NULL OR day = %s)
 ORDER BY day DESC LIMIT 1"""
 NEIGHBOURS = """SELECT (SELECT max(day) FROM system_positions WHERE book = %(book)s AND run = %(run)s
@@ -44,21 +48,52 @@ ORDER BY instrument, day DESC"""
 TRIAL = "SELECT first_seen FROM trials WHERE strategy = 'system' AND exchange = 'engine' AND variant = %s"
 
 
+def ret(equity: float, capital: float) -> float:
+    """A book's or an account's return on its opening capital."""
+    return equity / capital - 1
+
+
 def _points(daily: list[dict], capital: float) -> list[tuple[dt.datetime, float]]:
     """Equity as a percent return on capital, thinned to CHART_POINTS."""
     step = max(1, -(-len(daily) // CHART_POINTS))
-    return [(dt.datetime.combine(d["day"], dt.time(), dt.timezone.utc), 100 * (d["equity"] / capital - 1))
+    return [(dt.datetime.combine(d["day"], dt.time(), dt.timezone.utc), 100 * ret(d["equity"], capital))
             for i, d in enumerate(daily) if i % step == 0 or i == len(daily) - 1]
 
 
-def book_view(rows: Rows, registry: Registry | None = None) -> dict:
-    """The home page: the paper book's newest day, its positions, and the paper and backtest equity lines with the
-    held-back gap between them (the lockbox: the backtest stops at its date, the paper book starts on its first day)."""
-    spec = books.load_spec(registry=registry)
+def opened(rows: Rows) -> dict[str, books.Spec]:
+    """Every book of books.toml at the capital it opened with (system_books), which every stored row was sized on. One
+    not opened yet keeps its account's fixed capital, None for an account whose capital is a balance read."""
+    stored = {r["book"]: r["capital"] for r in rows(OPENINGS)}
+    return {n: dataclasses.replace(s, book=dataclasses.replace(s.book, capital=stored.get(n, s.book.capital)))
+            for n, s in books.load_books().items()}
+
+
+def copies_view(rows: Rows, specs: dict[str, books.Spec]) -> list[dict]:
+    """Each book that copies a broker account, beside that account: both start at the book's opening capital, the real
+    line ends at the account's newest good balance read, if in USD, and the paper line at the book's newest day. `real`
+    is None unless exactly one account has one: two matches pick neither."""
+    openings = {r["book"]: r for r in rows(OPENINGS)}
+    newest = {r["book"]: r for r in rows(NEWEST, (store.PAPER,))}
+    reads, out = rows(BROKER_EQUITY), []
+    for spec in specs.values():
+        if not spec.account.balance:
+            continue
+        found = [r for r in reads if r["currency"] == "USD" and venues.matches(r["broker"], spec.account.balance)]
+        real = found[0] if len(found) == 1 else None
+        start, paper = openings.get(spec.name), newest.get(spec.name)
+        real_ret = ret(real["equity"], start["capital"]) if real and start else None
+        paper_ret = ret(paper["equity"], start["capital"]) if paper and start else None
+        out.append({"book": spec.name, "matched": len(found), "real": real, "start": start,
+                    "paper": paper, "real_ret": real_ret, "paper_ret": paper_ret,
+                    "gap": paper_ret - real_ret if real_ret is not None and paper_ret is not None else None})
+    return out
+
+
+def book_view(rows: Rows, spec: books.Spec) -> dict:
+    """The home page: one paper book's newest day, its positions, and its paper and backtest equity lines with the
+    held-back gap between them (the lockbox: the backtest stops at its date, the paper book starts on its first day).
+    `spec` is one of `opened`."""
     registry, book = spec.registry, spec.book
-    opened = rows(CAPITAL, (spec.name,))
-    if opened:
-        book = dataclasses.replace(book, capital=opened[0]["capital"])
     day = (rows(LAST_DAY, (spec.name, store.PAPER, None, None)) or [None])[0]
     positions = rows(POSITIONS, (spec.name, store.PAPER, day["day"])) if day else []
     for p in positions:
@@ -67,14 +102,14 @@ def book_view(rows: Rows, registry: Registry | None = None) -> dict:
     positions.sort(key=lambda p: (p["held"] == 0 and p["trade"] == 0, p["group"], p["instrument"]))
     backtest = rows(EQUITY, (spec.name, store.BACKTEST))
     paper = rows(EQUITY, (spec.name, store.PAPER))
-    return {"day": day, "book": book, "positions": positions, "held": sum(1 for p in positions if p["held"]),
+    return {"day": day, "spec": spec, "book": book, "positions": positions, "held": sum(1 for p in positions if p["held"]),
             "trades": sum(1 for p in positions if p["trade"]), "paper": _points(paper, book.capital),
             "backtest": _points(backtest, book.capital), "backtest_last": backtest[-1] if backtest else None,
             "paper_first": paper[0]["day"] if paper else None, "lockbox": store.lockbox_start()}
 
 
 def instruments_view(rows: Rows, registry: Registry | None = None) -> dict:
-    """The registry, each instrument with its newest stored close and the paper book's newest line for it."""
+    """The registry, each instrument with its newest stored close and the main book's newest line for it."""
     registry = registry or load_registry()
     day = (rows(LAST_DAY, (books.MAIN, store.PAPER, None, None)) or [None])[0]
     lines = {p["instrument"]: p for p in rows(POSITIONS, (books.MAIN, store.PAPER, day["day"]))} if day else {}
@@ -85,13 +120,10 @@ def instruments_view(rows: Rows, registry: Registry | None = None) -> dict:
     return {"instruments": shown, "day": day, "groups": registry.groups}
 
 
-def steps(rows: Rows, name: str, run: str = store.PAPER, day: dt.date | None = None,
-          registry: Registry | None = None, rule_set: RuleSet | None = None, book_name: str = books.MAIN) -> dict | None:
+def steps(rows: Rows, spec: books.Spec, name: str, run: str = store.PAPER, day: dt.date | None = None) -> dict | None:
     """One instrument's five steps on one stored day of a book's run (its newest when `day` is None), every input and
-    output as stored; None when the run has no such day."""
-    rule_set = rule_set or load_rules()
-    spec = books.load_spec(book_name, registry=registry)
-    registry = spec.registry
+    output as stored; None when the run has no such day. `spec` is one of `opened`."""
+    rules, book_name = spec.rules.rules, spec.name
     daily = (rows(LAST_DAY, (book_name, run, day, day)) or [None])[0]
     if daily is None:
         return None
@@ -99,21 +131,20 @@ def steps(rows: Rows, name: str, run: str = store.PAPER, day: dt.date | None = N
     found = rows(POSITION, (book_name, run, d, name))
     if not found:
         return None
-    p, inst, book = found[0], registry.instruments[name], spec.book
+    p, inst, book = found[0], spec.registry.instruments[name], spec.book
     forecasts = []
-    for f in sorted(rows(FORECASTS, (book_name, run, d, name)), key=lambda f: list(rule_set.rules).index(f["rule"])
-                    if f["rule"] in rule_set.rules else len(rule_set.rules)):
-        rule = rule_set.rules.get(f["rule"])
-        forecasts.append({**f, "scalar": rule.scalar if rule else None, "function": rule.function if rule else "-",
-                          "set_weight": rule.weight if rule else None})
+    for f in sorted(rows(FORECASTS, (book_name, run, d, name)), key=lambda f: list(rules).index(f["rule"])
+                    if f["rule"] in rules else len(rules)):
+        rule = rules.get(f["rule"])
+        forecasts.append({**f, "scalar": rule.scalar if rule else None, "function": rule.function if rule else "-"})
     fill = (rows(FILL, (book_name, run, d, name)) or [None])[0]
     return {"p": p, "daily": daily, "inst": inst, "book": book, "run": run, "forecasts": forecasts,
             "fill": fill, **rows(NEIGHBOURS, {"book": book_name, "run": run, "day": d, "name": name})[0]}
 
 
 def rules_view(rows: Rows, rule_set: RuleSet | None = None) -> dict:
-    """The rule set as rules.toml has it, its registered trial, and each instrument's rule forecasts on the paper
-    book's newest day beside the combined forecast."""
+    """The rule set as rules.toml has it, its registered trial, and each instrument's rule forecasts on the main
+    book's newest paper day beside the combined forecast."""
     rule_set = rule_set or load_rules()
     variant = store.rule_set_variant()
     day = (rows(LAST_DAY, (books.MAIN, store.PAPER, None, None)) or [None])[0]

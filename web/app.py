@@ -317,11 +317,14 @@ def logout():
 
 
 @app.get("/", response_class=HTMLResponse)
-def system_page(request: Request):
-    """The paper book: its newest day, every instrument's line and the equity lines (web/system.py)."""
+def system_page(request: Request, book: str = system_books.MAIN):
+    """One paper book: its newest day, every instrument's line and the equity lines (web/system.py)."""
     user_of(request)
-    v = system.book_view(rows)
-    return page(request, "system.html", **v, paper_chart=charts.line(v["paper"], label="Paper equity", fmt="%Y-%m-%d"),
+    specs = system.opened(rows)
+    if book not in specs:
+        raise HTTPException(404, f"book is one of {', '.join(specs)}")
+    v = system.book_view(rows, specs[book])
+    return page(request, "system.html", **v, names=list(specs), paper_chart=charts.line(v["paper"], label="Paper equity", fmt="%Y-%m-%d"),
                 backtest_chart=charts.line(v["backtest"], label="Backtest equity", fmt="%Y-%m-%d"))
 
 
@@ -332,16 +335,19 @@ def instruments_page(request: Request):
 
 
 @app.get("/instruments/{name}", response_class=HTMLResponse)
-def instrument_page(request: Request, name: str, run: str = system_store.PAPER, day: str = ""):
-    """One instrument's five-step calculation on one stored day of the main book's run."""
+def instrument_page(request: Request, name: str, book: str = "", run: str = system_store.PAPER, day: str = ""):
+    """One instrument's five-step calculation on one stored day of a book's run: `book`, or the first that may hold it."""
     user_of(request)
-    registry = system.load_registry()
-    if name not in registry.instruments:
-        raise HTTPException(404, f"No instrument named {name}")
+    holders = {n: s for n, s in system.opened(rows).items() if name in s.registry.instruments}
+    if not holders:
+        raise HTTPException(404, f"No book holds an instrument named {name}")
+    book = book or next(iter(holders))
+    if book not in holders:
+        raise HTTPException(404, f"book is one of {', '.join(holders)} for {name}")
     if run not in system.RUNS:
         raise HTTPException(404, f"run is one of {', '.join(system.RUNS)}")
-    found = system.steps(rows, name, run, parse_day(day, "day") if day else None, registry)
-    return page(request, "instrument.html", instrument=name, runs=system.RUNS, run=run, s=found)
+    found = system.steps(rows, holders[book], name, run, parse_day(day, "day") if day else None)
+    return page(request, "instrument.html", instrument=name, names=list(holders), book=book, runs=system.RUNS, run=run, s=found)
 
 
 @app.get("/rules", response_class=HTMLResponse)
@@ -580,8 +586,10 @@ def calls(request: Request):
 
 @app.get("/accounts", response_class=HTMLResponse)
 def accounts(request: Request):
-    """Every account we hold or paper-trade, read only: the newest read of each, and the watcher's kill-switch state."""
+    """Every account we hold or paper-trade, read only: the newest read of each, each broker account beside its paper
+    copy, and the watcher's kill-switch state."""
     user_of(request)
-    return page(request, "accounts.html", guard_lifted=guard_lab.GUARD_LIFTED, brokers=rows(BROKERS), wallets=rows(WALLETS),
+    return page(request, "accounts.html", guard_lifted=guard_lab.GUARD_LIFTED,
+                copies=system.copies_view(rows, system_books.load_books()), brokers=rows(BROKERS), wallets=rows(WALLETS),
                 watch=rows(KILL_SWITCH), paper_accounts=paper_accounts(), venues=venue_roster.rows(rows),
                 stale_before=dt.datetime.now(dt.timezone.utc) - STALE)

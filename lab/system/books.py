@@ -2,7 +2,7 @@
 engine takes. The one place an account's terms meet the instruments; the engine and the simulator know no account.
 
     accounts.toml      what an account may hold and whether it may short
-    books.toml         one row per paper book: an account, and any of the settings it changes
+    books.toml         one row per paper book: an account, its note, and any of the settings it changes
 
 Config fails loudly: an unknown key, account or class, or a missing one, stops the load with the row's name. Pure apart
 from reading the files, as instruments.py is: no database, no network, no broker.
@@ -24,6 +24,7 @@ BOOKS = Path(__file__).resolve().parent / "books.toml"
 MAIN = "main"  # the book the real-money gates read
 SETTINGS = ("buffer", "exposure_cap", "max_std_cost", "min_blocks")
 KEYS = (*SETTINGS, "short", "trial", "weights")  # every key a book may change, and so every key [defaults] has
+ROW = {"account", "note"}  # what every book row must say for itself
 ACCOUNT_KEYS = {"class", "short"}
 TERMS = {"cost_bps", "block", "min_order", "sell_bps"}
 ACCOUNT_OPTIONS = {"capital", "balance", "instruments", "orders", *TERMS}
@@ -44,8 +45,10 @@ class Account:
 @dataclass(frozen=True)
 class Spec:
     """One book as the engine runs it: its account, the registry that account may trade, the rules at the book's weights
-    and the book's settings. `trial` is whether the book is a variant, one more try the deflated Sharpe counts."""
+    and the book's settings. `trial` is whether the book is a variant, one more try the deflated Sharpe counts;
+    `note` is the line a page shows for it."""
     name: str
+    note: str
     account: Account
     registry: Registry
     rules: RuleSet
@@ -136,9 +139,10 @@ def load_books(registry: Registry | None = None, path: Path = BOOKS, accounts: P
     vol_target = risk.book_vol_target(config.load_config(gates)["risk"])
     out = {}
     for name, row in _table(raw, "book", path).items():
-        extra = set(row) - {"account", *KEYS}
-        if extra or "account" not in row:
-            raise ValueError(f"{path.name} book {name}: an `account` and any of {sorted(KEYS)}, not {sorted(row)}")
+        if not ROW <= set(row) or set(row) - ROW - set(KEYS):
+            raise ValueError(f"{path.name} book {name}: {sorted(ROW)} and any of {sorted(KEYS)}, not {sorted(row)}")
+        if not isinstance(row["note"], str) or not row["note"].strip():
+            raise ValueError(f"{path.name} book {name}: note must be a line of text")
         if not isinstance(row["account"], str) or row["account"] not in known:
             raise ValueError(f"{path.name} book {name}: account {row['account']!r} is not in {accounts.name}")
         account = known[row["account"]]
@@ -155,7 +159,7 @@ def load_books(registry: Registry | None = None, path: Path = BOOKS, accounts: P
             book_rules = base.reweighted(weights) if weights else base
         except ValueError as e:
             raise ValueError(f"{path.name} book {name}: {e}") from e
-        out[name] = Spec(name, account, holdable(registry, account, short), book_rules,
+        out[name] = Spec(name, row["note"], account, holdable(registry, account, short), book_rules,
                          Book(account.capital, vol_target, s["buffer"], s["exposure_cap"], s["max_std_cost"], s["min_blocks"]),
                          trial)
     sending = [s.account.name for s in out.values() if s.account.orders == "paper_api"]

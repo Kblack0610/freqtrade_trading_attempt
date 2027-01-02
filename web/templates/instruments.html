@@ -3,7 +3,7 @@
 {% block body %}
 {% from "_head.html" import page_head %}
 {{ page_head("Instruments") }}
-<p class="muted">Every instrument of <code>lab/system/instruments.toml</code>. Each group has an equal share of the book, split equally between its members that pass the cost and size filters. The forecast and target are the paper book's{% if day %} on {{ day.day }}{% else %}, which has no day yet{% endif %}.</p>
+<p class="muted">Every instrument of <code>lab/system/instruments.toml</code>. Each group has an equal share of the book, split equally between its members that pass the cost and size filters. The forecast and target are the main book's{% if day %} on {{ day.day }}{% else %}, which has no day yet{% endif %}.</p>
 <div class="scroll"><table id="instruments">
   <thead><tr><th>Instrument</th><th>Venue</th><th class="n">Cost a side</th><th class="n">Block</th><th>Short</th><th>Newest close</th><th class="n">Forecast</th><th class="n">Target</th></tr></thead>
   <tbody>
