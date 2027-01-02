@@ -64,4 +64,4 @@ def ledger_drill(r: dict, by: str, first: dt.date, to: dt.date, filters: dict) -
         return ledger_link(r["day"], r["day"], "account", filters)
     if by in history.TIME:
         return ledger_link(max(r[by], first), min(history.next_start(r[by], by) - dt.timedelta(days=1), to), "day", filters)
-    return ledger_link(first, to, "day", {**filters, by: sorted({*filters.get(by, []), r[by]})})
+    return ledger_link(first, to, "day", {**filters, by: [r[by]]})

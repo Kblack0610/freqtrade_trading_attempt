@@ -86,6 +86,14 @@ def test_results_ledger_is_paper_only_and_a_day_drills_to_its_accounts(conn, sig
     assert drilled.status_code == 200 and "paper-longshot-aaaa1111" in drilled.text
 
 
+def test_a_category_row_leads_to_that_category_alone():
+    """Under a filter of two families, each family's row led back to both."""
+    day = LEDGER_DAY.date()
+    filters = {"family": ["longshot", "weather"], "venue": ["kalshi"]}
+    link = results.ledger_drill({"family": "weather"}, "family", day, day, filters)
+    assert link == results.ledger_link(day, day, "day", {"family": ["weather"], "venue": ["kalshi"]})
+
+
 def test_results_ledger_rejects_an_unknown_grouping_and_a_bad_day(conn, signed_in):  # noqa: F811
     assert signed_in[1].get("/results?by=nonsense").status_code == 404
     assert signed_in[1].get("/results?from=not-a-day").status_code == 404
