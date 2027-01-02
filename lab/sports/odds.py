@@ -13,8 +13,8 @@ sweep, and resolutions read `/scores` with daysFrom, 2 credits per sport. A fini
 from the final score (lab/events/links.py pays reads them): h2h to the winning team's name, or "Draw" on a tied
 score, which is the outcome word a market_links row carries; totals to the total points (`Total 216`); spreads to the
 home team's margin (`Phoenix Suns -8`).
-The key rides in the query string, so an HTTP error is re-raised without the URL, keeping it out of logs and
-market_sweeps.error.
+The key rides in the query string, so every request error is re-raised as its type or status and the path, without
+the URL, keeping the key out of logs and market_sweeps.error.
 """
 
 import datetime as dt
@@ -98,8 +98,9 @@ class OddsApi:
     def _get(self, path: str, params: dict):
         try:
             return self.api.get(path, {"apiKey": self.key, **params})
-        except requests.HTTPError as e:
-            raise RuntimeError(f"odds_api: HTTP {e.response.status_code} on {path}") from None
+        except requests.RequestException as e:
+            what = type(e).__name__ if e.response is None else f"HTTP {e.response.status_code}"
+            raise RuntimeError(f"odds_api: {what} on {path}") from None
 
     def open_markets(self) -> Iterator[list[Quote]]:
         for sport in self.sports:

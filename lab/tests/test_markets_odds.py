@@ -1,6 +1,7 @@
 """Contract tests for the Odds API adapter, on responses shaped from the API's v4 docs (no key to record live yet)."""
 
 import datetime as dt
+import traceback
 
 import pytest
 import requests
@@ -115,6 +116,20 @@ def test_an_http_error_never_carries_the_key():
         list(OddsApi(cfg(), s, sleep=lambda _: None, key="secret-key").open_markets())
     assert "HTTP 401" in str(e.value) and "secret-key" not in str(e.value)
     assert e.value.__cause__ is None and e.value.__suppress_context__
+
+
+@pytest.mark.parametrize("error", [requests.ConnectionError, requests.Timeout, requests.TooManyRedirects,
+                                   requests.exceptions.ChunkedEncodingError, requests.RequestException])
+def test_no_request_error_carries_the_key(error):
+    """What the recorder keeps of a failure is str(e) in market_sweeps.error and the printed traceback."""
+    def get(url, params, timeout):
+        raise error(f"Max retries exceeded with url: {url}?apiKey={params['apiKey']}")
+    s = Session()
+    s.get = get
+    with pytest.raises(RuntimeError) as e:
+        list(OddsApi(cfg(), s, sleep=lambda _: None, key="dummy").open_markets())
+    assert str(e.value) == f"odds_api: {error.__name__} on /v4/sports/basketball_nba/odds"
+    assert "apiKey=dummy" not in "".join(traceback.format_exception(e.value))
 
 
 def test_a_score_missing_a_side_is_not_a_result():
