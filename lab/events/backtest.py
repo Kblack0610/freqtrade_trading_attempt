@@ -32,17 +32,20 @@ trial on any markets venue (risk.trial_count). Pooling windows into a verdict is
 """
 
 import datetime as dt
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from typing import Iterable, Protocol
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from psycopg.types.json import Jsonb
 from pyarrow import fs as pafs
 
 from lab.core import config as core_config
 from lab import metrics
+from lab.events import archive
 from lab.core import risk
 from lab.core.grid import variant_of
 from lab.market import Order, Resolution, entry_fee, payout, settlement_fee, take
@@ -149,15 +152,39 @@ def load_bars(fs: pafs.FileSystem, root: str, venue: str, start: dt.date, end: d
     return _book(b.assign(bid=bid, ask=ask, depth_yes=depth, depth_no=depth))
 
 
-def load_markets(conn, venue: str, ids: Iterable[str]) -> tuple[dict, dict]:
-    """The markets behind a book and the resolutions of those that have one."""
+def _metadata_row(cls, row):
+    """Postgres and Arrow timestamps use one UTC timezone when a book mixes stores."""
+    return cls(*(v.astimezone(dt.timezone.utc) if isinstance(v, dt.datetime) else v for v in row))
+
+
+def load_markets(conn, venue: str, ids: Iterable[str], *, fs: pafs.FileSystem | None = None,
+                 root: str | None = None, span: tuple[dt.date, dt.date] | None = None) -> tuple[dict, dict]:
+    """The book's metadata, with live rows first. An archive span is UTC settle dates, end exclusive;
+    it needs fs and root and fills only requested ids missing from each live table."""
+    if span is not None and (fs is None or root is None):
+        raise ValueError("an archive span needs fs and root")
     ids = list(ids)
-    markets = {r[0]: Market(*r) for r in conn.execute(
+    markets = {r[0]: _metadata_row(Market, r) for r in conn.execute(
         "SELECT market_id, event_id, series_id, title, subtitle, market_type, open_time, close_time FROM markets "
         "WHERE venue = %s AND market_id = ANY(%s)", (venue, ids))}
-    res = {r[0]: Resolution(*r) for r in conn.execute(
+    res = {r[0]: _metadata_row(Resolution, r) for r in conn.execute(
         "SELECT market_id, result, value, settled_at, volume FROM resolutions WHERE venue = %s AND market_id = ANY(%s)",
         (venue, ids))}
+    if span is not None and (set(ids) - markets.keys() or set(ids) - res.keys()):
+        dates = conn.execute("SELECT date FROM market_archive WHERE venue = %s AND date >= %s AND date < %s "
+                             "ORDER BY date", (venue, *span)).fetchall()
+        for (d,) in dates:
+            for table, target, cls in (("markets", markets, Market), ("resolutions", res, Resolution)):
+                missing = set(ids) - target.keys()
+                if not missing:
+                    continue
+                held = archive.read_object(fs, root, table, venue, d)
+                if held is None:
+                    raise FileNotFoundError(archive.object_key(root, table, venue, d))
+                held = held.filter(pc.is_in(held["market_id"], value_set=pa.array(sorted(missing))))
+                names = [f.name for f in fields(cls)]
+                for row in held.select(names).to_pylist():
+                    target[row["market_id"]] = _metadata_row(cls, (row[n] for n in names))
     return markets, res
 
 

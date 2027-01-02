@@ -736,7 +736,9 @@ class Loader:
         """The window's book: a sportsbook's line book (line_book) of the totals markets that start in it, from the
         recorder's quotes up to LEAD before; any other venue's bars."""
         if not self.sportsbook:
-            return self.bars(start, end)
+            book = self.bars(start, end)
+            self.known = self.metadata(book, start, end)
+            return book
         c = self.cfg
         ids = [r[0] for r in self.conn.execute(
             "SELECT market_id FROM markets WHERE venue = %s AND market_type = 'totals' AND close_time >= %s "
@@ -760,14 +762,20 @@ class Loader:
                                   start, end, c["backtest"]["bar_volume_share"],
                                   c["backtest"].get("bars", {}).get(self.venue))
 
+    def metadata(self, book: pd.DataFrame, start: dt.date, end: dt.date) -> tuple[dict, dict]:
+        c = self.cfg
+        return backtest.load_markets(self.conn, self.venue, book["market_id"].unique(), fs=self.fs,
+                                     root=f"{c['recorder']['bucket']}/{c['archive']['prefix']}", span=(start, end))
+
     def window(self) -> None:
         self.cache, self.known, self.fairs = {}, None, {}
 
     def train(self, start: dt.date, days: int) -> tuple:
         key = ("train", days, start)
         if key not in self.cache:
-            tb = self.bars(start - dt.timedelta(days=days), start)
-            self.cache[key] = (tb, *backtest.load_markets(self.conn, self.venue, tb["market_id"].unique()))
+            first = start - dt.timedelta(days=days)
+            tb = self.bars(first, start)
+            self.cache[key] = (tb, *self.metadata(tb, first, start))
         return self.cache[key]
 
     def observations(self, start: dt.date, end: dt.date) -> Forecasts | None:

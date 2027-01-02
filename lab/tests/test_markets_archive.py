@@ -234,3 +234,90 @@ def test_the_nightly_run_records_its_progress_and_a_killed_one_does_not_finish(c
     assert archive.archive_cli(["archive"], fs, today) == 0
     due, done, newer = run()
     assert (due, done) == (2, 2) and newer > finished
+
+
+@pytest.fixture
+def window(conn, fs, tmp_path):
+    from lab.events import families, history
+
+    conn.execute("SET TIME ZONE 'Etc/UTC'")  # Postgres names UTC differently from Arrow.
+    cfg = archive.load_config() | {"recorder": {"bucket": str(tmp_path)}}
+    for mid in ("A", "B", "UNUSED"):
+        settle(conn, mid, volume=None if mid == "B" else 5.0)
+    root = f"{tmp_path}/{cfg['archive']['prefix']}"
+    archive.archive_date(conn, fs, root, "kalshi", DAY)
+    bars = pa.Table.from_pylist([
+        {"venue": "kalshi", "market_id": mid, "ts": NOON - dt.timedelta(hours=1), "period_s": 3600,
+         "bid": 0.08, "ask": 0.10, "volume": 1000.0} for mid in ("A", "B")], schema=history.SCHEMAS["bars"])
+    key = f"{tmp_path}/{cfg['history']['prefix']}/bars/venue=kalshi/date={DAY}.parquet"
+    fs.create_dir(key.rsplit("/", 1)[0], recursive=True)
+    pq.write_table(bars, key, filesystem=fs)
+    return families.Loader(conn, fs, "kalshi", cfg), root
+
+
+@pytest.mark.parametrize("removed", [("A",), ("A", "B")])
+def test_a_bar_window_replays_and_scores_the_same_from_either_store(conn, window, removed):
+    import pandas as pd
+
+    from lab.events import backtest, families
+
+    loader, _ = window
+    end = DAY + dt.timedelta(days=1)
+    params = {"stake": 10, "max_spread": 0.05, "hours": 24, "buy": "no", "lo": 0.01, "hi": 0.10}
+
+    def score():
+        loader.window()
+        book = loader.book(DAY, end)
+        markets, res = loader.known
+        strategy = families.Longshot(params)
+        fills, orders = backtest.replay(book, markets, res, strategy, loader.cfg["backtest"], None)
+        trades = backtest.settle(fills, res, None)
+        result = backtest.run(conn, families.Longshot(params), "kalshi", book,
+                              dt.datetime.combine(DAY, dt.time(), UTC), dt.datetime.combine(end, dt.time(), UTC),
+                              loader.cfg, known=loader.known)
+        stored = conn.execute("SELECT orders, fills, trades, metrics, returns, events, daily, expectancy, "
+                              "expectancy_lo, expectancy_hi, dsr, trials FROM market_backtests").fetchall()
+        return markets, res, fills, orders, trades, result, stored
+
+    before = score()
+    assert before[3] == 2 and before[5]["trades"] == 2
+    remove(conn, *removed)
+    after = score()
+    assert after[:2] == before[:2]
+    pd.testing.assert_frame_equal(after[2], before[2])
+    assert after[3] == before[3]
+    pd.testing.assert_frame_equal(after[4], before[4])
+    assert after[5:] == before[5:]
+    assert set(after[0]) == {"A", "B"}
+    assert after[1]["B"].volume is None
+    assert all(m.close_time.tzinfo is UTC for m in after[0].values())
+    assert all(r.settled_at.tzinfo is UTC for r in after[1].values())
+    _, train_markets, train_res = loader.train(end, 1)
+    assert (train_markets, train_res) == before[:2]
+
+
+def test_archive_reads_keep_live_rows_and_bound_the_venue_dates_and_ids(conn, window, fs):
+    from lab.events import backtest
+
+    loader, root = window
+    end = DAY + dt.timedelta(days=1)
+    settle(conn, "NEXT", NOON + dt.timedelta(days=1))
+    settle(conn, "OTHER", venue="polymarket")
+    archive.archive_date(conn, fs, root, "kalshi", end)
+    archive.archive_date(conn, fs, root, "polymarket", DAY)
+    remove(conn, "A", "NEXT", "OTHER")
+    conn.execute("DELETE FROM resolutions WHERE market_id = 'B'")
+    conn.execute("UPDATE markets SET title = 'live title' WHERE market_id = 'B'")
+    kwargs = {"fs": fs, "root": root, "span": (DAY, end)}
+    markets, res = backtest.load_markets(conn, "kalshi", iter(["A", "B", "NEXT", "OTHER"]), **kwargs)
+    assert set(markets) == set(res) == {"A", "B"}
+    assert markets["B"].title == "live title"
+    assert res["B"].volume is None
+    assert backtest.load_markets(conn, "kalshi", ["A"]) == ({}, {})
+    assert backtest.load_markets(conn, "kalshi", [], **kwargs) == ({}, {})
+    assert backtest.load_markets(conn, "kalshi", ["A"], fs=fs, root=root, span=(DAY - dt.timedelta(days=1), DAY)) == ({}, {})
+    with pytest.raises(ValueError, match="needs fs and root"):
+        backtest.load_markets(conn, "kalshi", ["A"], span=(DAY, end))
+    fs.delete_file(archive.object_key(root, "markets", "kalshi", DAY))
+    with pytest.raises(FileNotFoundError, match="markets/venue=kalshi"):
+        backtest.load_markets(conn, "kalshi", ["A"], **kwargs)
