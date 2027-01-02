@@ -1,5 +1,7 @@
 # trader.kblab.me UI audit, 2026-11-30
 
+Superseded 2027-01-02: the site now has nine tabs (`web/nav.py`), and most routes below no longer exist. Kept as the record of that audit.
+
 Item tr-499, under tr-281. Method: the `ui-audit` skill, against ui.md (`~/.local/src/docs/ui.md`). Screenshots are not committed; they live in `~/.agent/evals/trader/ui-audit-2026-11-30/` (call it `$EV`), with `results.json` holding the per-page console errors, failed requests and measurements.
 
 ## What was audited, and how it differs from the live site

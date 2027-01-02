@@ -2,7 +2,6 @@
 
 The repo README is the reference for layout, the system and the site. These pages go deeper on one subject each.
 
-- Glossary: one vocabulary for the site (paper, league, account, cohort, lane, decision) and the trading terms from lot size to closing line value, in `web/glossary.toml` and rendered on `/guide#glossary`.
 - [Overview](overview.md): features and implementation status.
 - [Architecture](architecture.md): components, data flow and storage boundaries.
 - [Standards](standards.md): contributor checks and their scope.
@@ -18,16 +17,16 @@ The repo README is the reference for layout, the system and the site. These page
 
 ## Plans
 
-- [plans/](plans/2026-11-30_trader_ui_audit.md): the trader.kblab.me UI audit of 2026-11-30, per route.
+- [plans/](plans/2026-11-30_trader_ui_audit.md): the trader.kblab.me UI audit of 2026-11-30, per route, of a site since replaced.
 
 ## Scope and legal
 
-- [scope/trader/](scope/trader/prd.md): the PRD and TSD, with the acceptance criteria each test checks.
-- [legal/](legal/PRIVACY.md): privacy and terms for a one-operator tool.
+- [PRD](scope/trader/prd.md) and [TSD](scope/trader/tsd.md): scope and design, with the acceptance criteria each test checks.
+- [Privacy](legal/PRIVACY.md) and [terms](legal/TERMS.md) for a one-operator tool.
 
 ## Knowledge
 
-- [knowledge/](knowledge/README.md): trading terms, a ranked reading list, free resources and the evidence on edge in event contracts.
+- [knowledge/](knowledge/README.md), indexed by its own README: a ranked reading list, free resources and the evidence on edge in event contracts.
 
 ## Live
 
@@ -45,10 +44,9 @@ The repo README is the reference for layout, the system and the site. These page
 
 - [Avenues register](avenues.md): considered research and trading paths, verdicts, evidence and revisit triggers.
 - [Other engines](engines.md): vectorbt as a backtest pre-screen and barter-rs as a live executor, measured and rejected, with what would change that.
-- [systematic-trading.md](systematic-trading.md): every rule of Carver's *Systematic Trading* (chapters 1 to 15, Epilogue, Glossary, appendices A to D) with our status, file:line and the phase that closes it.
+- [systematic-trading.md](systematic-trading.md): every rule of Carver's *Systematic Trading* (chapters 1 to 15, Epilogue, Glossary, appendices A to D) with our status, the code that does it and the phase that closes it.
 - [carver-afts.md](carver-afts.md): the 30 strategies and four tactics of Carver's *Advanced Futures Trading Strategies*, each mapped to spot crypto, our version, when we can use it and its avenue.
-
-- [strategy-coverage.md](strategy-coverage.md): what a dry-run bot costs, why every strategy runs on binanceus only, the strategy family catalogue (scanned, staged, blocked), what diversity means (the archive axes, the strategy card) and the control-set proposal.
+- [strategy-coverage.md](strategy-coverage.md): historical: what a dry-run bot cost, the catalogue of strategy families tried and what diversity meant.
 
 ## Long term against short term
 

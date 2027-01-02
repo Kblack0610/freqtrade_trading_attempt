@@ -12,7 +12,7 @@ One image, `git.kblab.me/kblack0610/trader`, runs every part: nightly and hourly
 
 ## Data model
 
-Postgres database `trader`, schema from numbered files in `lab/migrations/` applied by `lab/migrate.py`. Tables hold trials, chunks, folds, derived metrics, paper accounts and decisions, market metadata and job runs.
+Postgres database `trader`, schema from numbered files in `lab/migrations/` applied by `lab/migrate.py`. Tables hold trials, daily closes, the system's books, paper accounts and decisions, readiness verdicts and market metadata.
 
 ## Acceptance criteria and verification
 

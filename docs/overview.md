@@ -1,13 +1,13 @@
 # Trader overview
 
-Trader is a research and paper-trading application built around Freqtrade. This reference describes its features and implementation status; the [architecture](architecture.md) maps the components.
+Trader is a research and paper-trading application; its image is built on Freqtrade's, and no Freqtrade strategy runs. This reference describes its features and implementation status; the [architecture](architecture.md) maps the components.
 
 ## Features
 
 - Runs one systematic paper book across ETFs and crypto, and stores its backtest and gate verdict (`lab/system/`).
 - Records event-contract markets and evaluates paper accounts across venues (`lab/events/`, [venue reference](markets.md)).
 - Reads wallet and broker balances through the paths in `lab/money/wallet.py` and `lab/money/broker.py`; the Alpaca client in `lab/money/broker.py` restricts orders to the paper endpoint.
-- Shows research results, the leagues and markets through the Forgejo-authenticated site (`web/app.py`), with Prometheus exporters and a loss watcher.
+- Shows the system's results, the paper accounts and markets through the Forgejo-authenticated site (`web/app.py`), with Prometheus exporters and a loss watcher.
 
 ## Status
 

@@ -14,7 +14,7 @@ So the carry avenue stays blocked, and for two reasons now. The first is the mis
 
 ## The test
 
-Funding is kucoin's recorded series (`funding_rates`, collected by `lab/futures/funding.py`), summed by UTC day, for the 18 coins on the kucoin whitelist; it starts 2024-01-01 (KCS 2025-01-26). okx's series starts 2026-08-03, inside the lockbox, so it is not used. Spot prices are kucoin's daily closes. The window ends at the lockbox start in `lab/core/gates.toml` (2026-05-01), so those months stay unseen.
+Funding is kucoin's recorded series (`funding_rates`, collected by `lab/futures/funding.py` until the registry kept only okx swaps, 2026-12-31), summed by UTC day, for the 18 coins on the kucoin whitelist; it starts 2024-01-01 (KCS 2025-01-26). okx's series starts 2026-08-03, inside the lockbox, so it is not used. Spot prices are kucoin's daily closes. The window ends at the lockbox start in `lab/core/gates.toml` (2026-05-01), so those months stay unseen.
 
 Each coin gets one equal slot of the sleeve, filled when the rule holds it and in cash when it does not, so one coin joining or leaving does not resize the others. Every position held on a day is decided from funding and closes through the day before. A harvest is long spot and short perpetual at equal notional and receives the rate when it is positive. Its capital is twice the notional, the spot plus the same again as 1x perpetual margin, so returns are on that. Fees are 0.1% per leg per side, kucoin's spot taker, which leaves room for slippage on the cheaper perpetual leg.
 

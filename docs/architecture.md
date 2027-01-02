@@ -16,7 +16,7 @@ This reference maps the code and data boundaries. The [README layout](../README.
 | `lab/events/`, `lab/sports/`, `lab/futures/` | One adapter package per market |
 | `lab/` root | Job runner and registry (`jobs.toml`), migrations, healthcheck, and the shared maths (`metrics`, `forecasts`) |
 | `lab/tests/` | pytest, the package `lab.tests` |
-| `web/` | The read-only site: app, templates, glossary and venue data |
+| `web/` | The read-only site: app, templates and venue data |
 | `ci/` | Scripts the workflow runs: lock and lint helpers and the digest bump |
 | `config/` | `ci/ci-budgets.json`: the p90 minutes of `cut.yml`, which the release-cut lane reads to bound its wait on a cut run |
 | `docs/` | These references; the index is [README](README.md) |
@@ -30,26 +30,26 @@ This reference maps the code and data boundaries. The [README layout](../README.
 | `.github/workflows/` | Only `reject-pull-requests.yml`, which closes PRs opened on the GitHub mirror |
 | `.gitignore`, `.dockerignore`, `.gitleaks.toml` | Keep runtime data and secrets out of the tree and the image |
 | `CHANGELOG.md` | Notable changes, newest first |
-| `README.md` | Layout, the analysis, the site and run-locally commands |
+| `README.md` | Layout, the site and run-locally commands |
 | `CLAUDE.md` | The traps a session keeps hitting; rules live in [standards](standards.md) |
 
 ## Runtime and data flow
 
-The [Dockerfile](../Dockerfile) layers this repo and `lab/requirements.lock` (hash-pinned, from `lab/requirements.txt` by `ci/lock_requirements.sh`) onto a digest-pinned Freqtrade image at `/repo`. It retains Freqtrade's entry point; callers override it for Python jobs or the web server. CI also builds a FreqAI variant for ML research.
+The [Dockerfile](../Dockerfile) layers this repo and `lab/requirements.lock` (hash-pinned, from `lab/requirements.txt` by `ci/lock_requirements.sh`) onto a digest-pinned Freqtrade image at `/repo`. It retains Freqtrade's entry point; callers override it for Python jobs or the web server.
 
 1. `lab/system/` is the one book across ETFs and crypto: the `system` job stores the day's closes, forecasts, positions, fills and result, and replays the same step as the backtest.
 2. `lab/system/gates.py` reads the stored books and writes the verdict to `readiness`. Nothing promotes on its own: real money is a human's PR.
-3. `lab/stages/recorder.py` records venue data through each market's adapter (`lab/events/`, `lab/sports/`); `lab/events/` backfills history, links contracts and scores paper trades in separate market tables. Wallet and broker modules maintain their own balance and paper-execution records. Event-contract and stock paper trading share one pass and one ledger: `lab/stages/paper.py` runs the pass, `lab/events/paper.py` and `lab/stocks/paper.py` are its adapters, and `paper_accounts` with `paper_orders` hold both.
+3. `lab/stages/recorder.py` records venue data through each market's adapter (`lab/events/`, `lab/sports/`); `lab/events/` backfills history, links contracts and scores paper trades in separate market tables. Wallet and broker modules maintain their own balance and paper-execution records. Paper trading of event contracts runs through `lab/stages/paper.py`, with `lab/events/paper.py` as its adapter and `paper_accounts` with `paper_orders` as its ledger.
 4. `web/app.py` reads Postgres using a SELECT-only deployment role. FastAPI renders Jinja templates, HTMX refreshes fragments, and `web/auth.py` handles Forgejo OAuth and signed cookies. The site exposes no trade controls. Accounts keeps editable research preferences in browser storage; [the site guide](../README.md#the-site) describes their scope and usage.
 
 ## Storage and boundaries
 
 `DATABASE_URL` is the connection source for [lab/core/db.py](../lab/core/db.py). Numbered SQL files in [lab/migrations](../lab/migrations/) are applied once by [lab/migrate.py](../lab/migrate.py), which records applied migrations. Database tests use a disposable migrated database and truncate tables through `lab/tests/conftest.py`.
 
-Postgres holds research, books and market records; candles are files on the lab volume and in MinIO. Those stores have different recovery needs; [deployment](operations/deploy.md) links their operational home. Credentials are supplied at runtime, outside tracked exchange configuration.
+Postgres holds closes, books and market records; recorded venue quotes are parquet in MinIO. Those stores have different recovery needs; [deployment](operations/deploy.md) links their operational home. Credentials are supplied at runtime, outside the repo.
 
 `lab/money/watcher.py` can stop an account's entries; the read-only site cannot. Paper and live boundaries are enforced at their entry points, with the operating policy in [operating rules](operating-rules.md). `lab/healthcheck.py` reads the site's health endpoint for Docker; cluster probes are defined in home-config.
 
 ## Delivery
 
-[image.yml](../.forgejo/workflows/image.yml) runs secret scanning, static checks, database tests, strategy loading and ML tests. Master builds publish image digests and invoke `ci/bump_home_config.py`. Home-config owns workload commands, schedules, volumes, ingress, roles and secrets. See [deployment](operations/deploy.md) for that handoff and [standards](standards.md) for the check scope.
+[image.yml](../.forgejo/workflows/image.yml) runs secret scanning, static checks and database tests. Master builds publish image digests and invoke `ci/bump_home_config.py`. Home-config owns workload commands, schedules, volumes, ingress, roles and secrets. See [deployment](operations/deploy.md) for that handoff and [standards](standards.md) for the check scope.

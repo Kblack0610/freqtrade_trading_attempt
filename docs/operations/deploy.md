@@ -4,7 +4,7 @@ This runbook describes the repo's delivery path to home-k3s. The cluster's manif
 
 ## Build and promotion
 
-[image.yml](../../.forgejo/workflows/image.yml) runs on Forgejo runners on PRs and master pushes. Its checks cover secrets, typecheck, lint, migrations, unit/database tests, and strategy loading. Only master pushes publish to `git.kblab.me/kblack0610/trader`, with commit and latest tags. Its published digest is the deployment input.
+[image.yml](../../.forgejo/workflows/image.yml) runs on Forgejo runners on PRs and master pushes. Its checks cover secrets, typecheck, lint, migrations and unit/database tests. Only master pushes publish to `git.kblab.me/kblack0610/trader`, with commit and latest tags. Its published digest is the deployment input.
 
 After publish, [ci/bump_home_config.py](../../ci/bump_home_config.py) updates the `trader` image entry (name and digest) in home-config's `apps/freqtrade/kustomization.yaml`. It opens a Forgejo PR, closes superseded bump PRs and squash-merges its own bump once home-config's required PR checks pass (retried up to 15 min, then left to Forgejo auto-merge; see the README CI section). Flux reconciles that merge to home-k3s. The bump skips a superseded master commit; a missing `DEPLOY_TOKEN` warns and skips promotion, and a failed merge leaves a PR for review. [README CI](../../README.md#ci) owns the token setup and exact workflow commands.
 
@@ -32,4 +32,4 @@ An image rollback does not undo SQL migrations or restore Postgres. Review migra
 | Database tests skip or fail | Use disposable Postgres and set `DATABASE_URL`; apply migrations before running tests. Never point the suite at the deployed database. |
 | Pod ready, results stale | Inspect the `system` and recorder jobs' completion and the data freshness views; HTTP health alone does not cover the research pipeline. |
 
-The [README troubleshooting table](../../README.md#troubleshooting) owns exchange and analysis failures.
+The [README troubleshooting table](../../README.md#troubleshooting) owns the failures of single jobs and pages.

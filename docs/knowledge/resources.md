@@ -7,10 +7,10 @@ Free material worth the time, by subject, each with what it covers and why it ma
 | Resource | What it gives | Why it matters |
 | --- | --- | --- |
 | [Backtesting](https://www.freqtrade.io/en/stable/backtesting/), section "Assumptions made by backtesting" | Fills at the candle open with no slippage; a stoploss exits at the stop price plus 2x fees; order of checks is exit signal, stoploss, ROI, trailing stop | Says why a Freqtrade backtest runs better than live. `--timeframe-detail` reduces the intra-candle error |
-| [Lookahead analysis](https://www.freqtrade.io/en/stable/lookahead-analysis/) | Reruns with shifted indicators to find a strategy reading the future | The first check on any new strategy |
+| [Lookahead analysis](https://www.freqtrade.io/en/stable/lookahead-analysis/) | Reruns with shifted indicators to find a strategy reading the future | How lookahead is found by shifting data; the engine has its own test (`lab/tests/test_sim.py`) |
 | [Recursive analysis](https://www.freqtrade.io/en/stable/recursive-analysis/) | Finds indicators that change with how many candles they start from | Only compares the last row; it does not show whether entries move |
-| [Hyperopt](https://www.freqtrade.io/en/stable/hyperopt/) | The optimiser and its loss functions | Its overfitting advice is one line; walk-forward is ours ([pipeline.md](../pipeline.md)) |
-| [Configuration](https://www.freqtrade.io/en/stable/configuration/) | Stake, minimum stake and `amount_reserve_percent` | Lot-size handling, [the glossary](../../web/glossary.toml), "Lot size" |
+| [Hyperopt](https://www.freqtrade.io/en/stable/hyperopt/) | The optimiser and its loss functions | Its overfitting advice is one line; no rule here is fitted by it ([pipeline.md](../pipeline.md)) |
+| [Configuration](https://www.freqtrade.io/en/stable/configuration/) | Stake, minimum stake and `amount_reserve_percent` | How a venue's smallest order is handled; the engine's own is `block` in `lab/system/instruments.toml` |
 
 ## Overfitting and research method
 

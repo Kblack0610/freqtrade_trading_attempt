@@ -65,7 +65,6 @@ Status is `scanned` (in `user_data/strategies/`, backtested nightly, a counted t
 | Time based | retired | HourBasedStrategy; `user_data/strategies/clock/` a set UTC hour (20:00, held 8 h) and the weekend (Saturday 00:00, held 48 h), each on the timeframes whose candles close then |
 | Volume flow | retired | `user_data/strategies/flow/` a volume surge on an up close and on-balance volume at a new high before the close, on 4 timeframes |
 | FreqAI ML | retired | `user_data/strategies/ml/` LightGBM, over the last `ML_DAYS` on the trader-ml image (a load failure on the plain one); a bounded lookahead check, no recursive check or walk-forward yet (README, Generated families and Bias) |
-
 | Pairs, market neutral | blocked | the short leg needs margin or futures; the crypto data and venues here are spot only |
 | Funding carry and basis | measured only | the futures league that shorted a perpetual on high funding was removed by tr-687; funding is still recorded (`lab/futures/funding.py`). Measured offline in [carry.md](carry.md): it paid in 2024 and not since |
 | Shorts on a trend or a bust | researched, no code | the futures gate and paper league were removed by tr-687; the results are in docs/short-bust.md |

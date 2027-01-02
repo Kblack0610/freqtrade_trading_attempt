@@ -14,7 +14,7 @@ In:
 
 - One systematic paper book across ETFs and crypto (`lab/system/`), and a paper league of event-contract accounts (`lab/events/paper.py`).
 - A daily systematic paper pass and lockboxed backtest judged by the stored engine gates.
-- Event-contract and stock paper accounts on the same evidence standard.
+- Event-contract paper accounts on the same evidence standard.
 - A read-only site showing results, coverage and accounts.
 
 Out: real-money trading (guarded off, `docs/live.md`), a public product, user accounts beyond the operator's Forgejo sign-in.
