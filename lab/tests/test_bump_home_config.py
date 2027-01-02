@@ -1,3 +1,4 @@
+import base64
 import http.client
 import importlib.util
 import io
@@ -71,16 +72,115 @@ def test_bump_refuses_a_bad_digest_image_or_a_missing_entry():
         bump(KUSTOMIZATION.replace("name: trader\n", "name: trader-x\n"), NEW, "sha-2222222", IMAGE)
 
 
+# Master, oldest first: the pinned build, this build, and one that merged while this one was building.
+PINNED, MINE, LATER = ("1111111" + "0" * 33, "2222222" + "0" * 33, "3333333" + "0" * 33)
+MASTER = [LATER, MINE, PINNED]
+HOME = "/repos/kblack0610/home-config"
+
+
+def bump_pr(number, commit, body="Pins it."):
+    return {"number": number, "head": {"ref": f"trader-sha-{commit[:7]}"}, "body": body}
+
+
+def run_main(monkeypatch, pinned, open_prs=(), opens_meanwhile=(), sha=MINE, text=KUSTOMIZATION):
+    """Run main for the build of sha: (the calls that changed something, the PR numbers it went on to merge).
+
+    home-config pins pinned and has open_prs open; opens_meanwhile open while this job opens its own.
+    """
+    writes, merged, pulls = [], [], list(open_prs)
+
+    def fake(method, path, body=None, **ok):
+        if method != "GET":
+            writes.append((method, path, body))
+        if path.startswith(f"{HOME}/contents/") and method == "GET":
+            content = text.replace("sha-1111111", f"sha-{pinned[:7]}")
+            return {"sha": "blob", "content": base64.b64encode(content.encode()).decode()}
+        if path.startswith(f"{HOME}/branches/"):
+            return None
+        if path.startswith(f"{HOME}/pulls?"):
+            return list(pulls)
+        if method == "POST":
+            pulls.extend([bump_pr(700, sha), *opens_meanwhile])
+            return bump_pr(700, sha)
+        return {}
+
+    monkeypatch.setattr(bump_home_config, "call", fake)
+    monkeypatch.setattr(bump_home_config, "merge", merged.append)
+    monkeypatch.setattr(bump_home_config, "commits_on",
+                        lambda ref: MASTER if ref == "origin/master" else MASTER[MASTER.index(ref):])
+    for key, value in {"DIGEST": NEW, "IMAGE": IMAGE, "GITHUB_SHA": sha, "SUBJECT": "feat: x"}.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.delenv("DRY_RUN", raising=False)
+    bump_home_config.main()
+    return writes, merged
+
+
+def closed(writes):
+    return [path.rsplit("/", 1)[1] for method, path, _ in writes if method == "PATCH"]
+
+
+def test_a_build_newer_than_the_pin_bumps_though_master_moved_on(monkeypatch):
+    writes, merged = run_main(monkeypatch, pinned=PINNED)
+    assert [m for m, _, _ in writes] == ["PUT", "POST"]
+    assert f"digest: {NEW}  # sha-2222222" in base64.b64decode(writes[0][2]["content"]).decode()
+    assert merged == [700]
+
+
+def test_a_build_older_than_the_pin_does_not_bump(monkeypatch):
+    assert run_main(monkeypatch, pinned=LATER) == ([], [])
+
+
+def test_a_build_older_than_an_open_bump_leaves_it_the_deploy(monkeypatch):
+    assert run_main(monkeypatch, pinned=PINNED, open_prs=[bump_pr(645, LATER)]) == ([], [])
+
+
+def test_a_newer_build_closes_the_older_open_bump_before_it_opens_its_own(monkeypatch):
+    writes, merged = run_main(monkeypatch, pinned=PINNED, open_prs=[bump_pr(644, MINE)], sha=LATER)
+    assert [(m, p) for m, p, _ in writes][:2] == [("PATCH", f"{HOME}/pulls/644"),
+                                                  ("DELETE", f"{HOME}/branches/trader-sha-2222222")]
+    assert merged == [700]
+
+
+def test_a_build_withdraws_its_bump_when_a_newer_one_opened_meanwhile(monkeypatch):
+    writes, merged = run_main(monkeypatch, pinned=PINNED, opens_meanwhile=[bump_pr(701, LATER)])
+    assert closed(writes) == ["700"]
+    assert merged == []
+
+
+def test_a_pin_that_names_no_master_commit_fails_instead_of_guessing(monkeypatch):
+    with pytest.raises(SystemExit, match="cannot be ordered"):
+        run_main(monkeypatch, pinned="9" * 40)
+    with pytest.raises(SystemExit, match="age is unknown"):
+        run_main(monkeypatch, pinned=PINNED, text=KUSTOMIZATION.replace("  # sha-1111111", ""))
+
+
+def test_master_push_runs_are_not_cancelled_by_the_next_merge():
+    # Forgejo cancels an older push run unless the workflow says otherwise, and queues runs that share a group.
+    text = (pathlib.Path(__file__).resolve().parents[2] / ".forgejo" / "workflows" / "image.yml").read_text()
+    assert text.count("concurrency:\n") == 1
+    assert "\nconcurrency:\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n\n" in text
+
+
 def test_superseded_prs_close_with_a_note_and_no_issue_comment(monkeypatch):
     calls = []
-    monkeypatch.setattr(bump_home_config, "call", lambda method, path, body=None, ok_404=False: calls.append((method, path, body)))
-    open_prs = [{"number": 644, "head": {"ref": "trader-sha-1111111"}, "body": "Pins it."},
-                {"number": 645, "head": {"ref": "trader-sha-2222222"}, "body": "Pins it."},
-                {"number": 9, "head": {"ref": "someone-else"}, "body": None}]
-    bump_home_config.close_superseded(open_prs, "trader-sha-2222222", 645, "sha-2222222")
-    assert calls == [("PATCH", "/repos/kblack0610/home-config/pulls/644",
-                      {"state": "closed", "body": "Pins it.\n\nSuperseded by #645 (sha-2222222)."}),
-                     ("DELETE", "/repos/kblack0610/home-config/branches/trader-sha-1111111", None)]
+    monkeypatch.setattr(bump_home_config, "call", lambda method, path, body=None, **ok: calls.append((method, path, body)))
+    open_prs = [bump_pr(644, PINNED), bump_pr(645, MINE), {"number": 9, "head": {"ref": "someone-else"}, "body": None}]
+    assert bump_home_config.close_superseded(open_prs, "trader-sha-2222222", "sha-2222222", [MINE, PINNED], MASTER) is None
+    assert calls == [("PATCH", f"{HOME}/pulls/644",
+                      {"state": "closed", "body": "Pins it.\n\nSuperseded by trader sha-2222222."}),
+                     ("DELETE", f"{HOME}/branches/trader-sha-1111111", None)]
+
+
+def test_a_superseded_pr_that_merged_first_is_left_alone(monkeypatch):
+    calls = []
+
+    def fake(method, path, body=None, **ok):
+        calls.append(method)
+        assert ok == {"ok_412": True}
+        return {"refused": "already merged", "status": 412}
+    monkeypatch.setattr(bump_home_config, "call", fake)
+    bump_home_config.close_bump(bump_pr(644, PINNED), "2222222")
+    assert calls == ["PATCH"]
 
 
 PULL = "/repos/kblack0610/home-config/pulls/645"
@@ -322,6 +422,16 @@ def test_merge_fails_at_once_on_a_closed_pr(monkeypatch):
     monkeypatch.setattr(bump_home_config.time, "sleep", lambda s: pytest.fail("slept"))
     with pytest.raises(SystemExit, match="closed"):
         bump_home_config.merge(645)
+
+
+def test_merge_ends_green_when_a_newer_build_closed_the_pr(monkeypatch):
+    # The close lands between the read and the merge POST, which Forgejo then answers 404.
+    reads = iter([{"mergeable": True, "state": "open"},
+                  {"state": "closed", "body": "Pins it.\n\nSuperseded by trader sha-3333333."}])
+    monkeypatch.setattr(bump_home_config, "call", lambda method, *a, **k: next(reads) if method == "GET" else None)
+    monkeypatch.setattr(bump_home_config.time, "sleep", lambda s: None)
+    bump_home_config.merge(645)
+    assert next(reads, None) is None
 
 
 def test_merge_skips_the_post_when_already_merged(monkeypatch):

@@ -4,13 +4,18 @@
 CI runs this after `publish` on each master push. It rewrites the `trader`
 entry under `images:` in apps/freqtrade/kustomization.yaml (its newName and
 digest) through the Forgejo API (no clone), pushes it as branch
-trader-sha-<7>, opens the PR, and closes any older open trader-sha-* PR it
-supersedes, then squash-merges it once Forgejo lets it. That merge is the deploy: Flux rolls the site, the watcher and the jobs onto the new digest.
+trader-sha-<7>, opens the PR, and closes any open trader-sha-* PR of an older
+build, then squash-merges it once Forgejo lets it. That merge is the deploy: Flux rolls the site, the watcher and the jobs onto the new digest.
 home-config's master branch protection requires its PR checks, and Forgejo
 answers the merge call 405 until they pass, so a 405 is read as "not yet" and
 the merge is tried again until MERGE_TIMEOUT_S; Forgejo stays the one judge of
 which checks are required (ar-5150). The PR is also handed to Forgejo
 auto-merge, so checks that outlast MERGE_TIMEOUT_S still merge it (tr-659).
+
+Push runs overlap and can finish out of order, so a build is placed by master's
+history, never by being its tip: it deploys when it holds the pinned commit, and
+gives way to a later commit that is already pinned or has its bump PR open (tr-764).
+It runs in a checkout of the built commit with full history (fetch-depth: 0).
 
 Env: DIGEST (sha256:...), IMAGE (the registry name it was pushed to),
 GITHUB_SHA, SUBJECT (commit message),
@@ -21,6 +26,7 @@ import http.client
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 import urllib.error
@@ -52,6 +58,9 @@ ON_BASE_POLL_S = 2
 BASE_COMMITS_CHECKED = 50
 ON_BASE_TRIES = 3
 DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+TAG_RE = re.compile(r"#\s*sha-([0-9a-f]{7,40})\s*$")
+# In the body of a bump PR that a newer build closed; its own job reads it and ends green.
+SUPERSEDED = "Superseded by trader sha-"
 IMAGE_RE = re.compile(r"[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+")
 
 
@@ -66,6 +75,19 @@ def bump(text, digest, tag, image, name="trader"):
     if not IMAGE_RE.fullmatch(image):
         raise ValueError(f"not an image name: {image!r}")
     lines = text.split("\n")
+    new_name_at, digest_at = entry(lines, name)
+    line = lines[digest_at]
+    indent = line[: len(line) - len(line.lstrip())]
+    lines[digest_at] = f"{indent}digest: {digest}  # {tag}"
+    if new_name_at is None:
+        lines.insert(digest_at, f"{indent}newName: {image}")
+    else:
+        lines[new_name_at] = f"{indent}newName: {image}"
+    return "\n".join(lines)
+
+
+def entry(lines, name="trader"):
+    """The indexes of image name's newName line (None without one) and digest line."""
     in_entry = False
     new_name_at = None
     for i, line in enumerate(lines):
@@ -75,22 +97,43 @@ def bump(text, digest, tag, image, name="trader"):
         elif in_entry and stripped.startswith("newName:"):
             new_name_at = i
         elif in_entry and stripped.startswith("digest:"):
-            indent = line[: len(line) - len(line.lstrip())]
-            lines[i] = f"{indent}digest: {digest}  # {tag}"
-            if new_name_at is None:
-                lines.insert(i, f"{indent}newName: {image}")
-            else:
-                lines[new_name_at] = f"{indent}newName: {image}"
-            return "\n".join(lines)
+            return new_name_at, i
     raise ValueError(f"no digest line under '- name: {name}' in {FILE}")
+
+
+def pinned_commit(text):
+    """The short commit in the trader digest line's "# sha-<7>" comment."""
+    lines = text.split("\n")
+    line = lines[entry(lines)[1]]
+    found = TAG_RE.search(line)
+    if not found:
+        raise SystemExit(f"{FILE} pins trader with no '# sha-<7>' comment, so its age is unknown: {line.strip()!r}")
+    return found[1]
+
+
+def commits_on(ref):
+    """Every commit ref holds, from the local checkout."""
+    return subprocess.run(["git", "rev-list", ref], check=True, capture_output=True, text=True).stdout.split()
+
+
+def supersedes(commit, built, master):
+    """True when this build (built: the commits it holds) is commit or later, False when commit is a later one on master.
+
+    A commit on neither is no master build, so its order is unknown: exit instead of guessing.
+    """
+    if any(sha.startswith(commit) for sha in built):
+        return True
+    if any(sha.startswith(commit) for sha in master):
+        return False
+    raise SystemExit(f"sha-{commit} is not a commit on trader master, so this build cannot be ordered against it")
 
 
 class Unanswered(Exception):
     """Forgejo gave no answer that says what happened: a timeout, a dropped connection or a 5xx."""
 
 
-def call(method, path, body=None, ok_404=False, ok_405=False, ok_409=False):
-    """One API call; a 404 (ok_404) returns None, a 405 (ok_405) or 409 (ok_409) returns {"refused": <its message>, "status": <code>}.
+def call(method, path, body=None, ok_404=False, ok_405=False, ok_409=False, ok_412=False):
+    """One API call; a 404 (ok_404) returns None, a 405 (ok_405), 409 (ok_409) or 412 (ok_412) returns {"refused": <its message>, "status": <code>}.
 
     A timeout, a dropped connection or a 5xx raises Unanswered; any other HTTP error exits.
     """
@@ -111,7 +154,7 @@ def call(method, path, body=None, ok_404=False, ok_405=False, ok_409=False):
     except urllib.error.HTTPError as e:
         if ok_404 and e.code == 404:
             return None
-        if (ok_405 and e.code == 405) or (ok_409 and e.code == 409):
+        if (ok_405 and e.code == 405) or (ok_409 and e.code == 409) or (ok_412 and e.code == 412):
             return {"refused": e.read().decode(errors="replace")[:300], "status": e.code}
         if e.code >= 500:
             raise Unanswered(f"{method} {path}: HTTP {e.code}") from e
@@ -128,14 +171,27 @@ def main():
     subject = (os.environ.get("SUBJECT", "").strip().splitlines() or [tag])[0]
     branch = PREFIX + tag.removeprefix("sha-")
     title = f"freqtrade: trader {tag} ({subject})"
+    dry_run = os.environ.get("DRY_RUN") == "1"
+    built, master = commits_on(os.environ["GITHUB_SHA"]), commits_on("origin/master")
+
+    # Older bump PRs close before the file is read: one that merged after the read would leave this PR in conflict.
+    if not dry_run:
+        newer = close_superseded(open_pulls(), branch, tag, built, master)
+        if newer:
+            print(f"PR #{newer['number']} ({newer['head']['ref']}) deploys a newer build; nothing to do")
+            return
 
     current = call("GET", f"/repos/{REPO}/contents/{FILE}?ref={BASE}")
     old = base64.b64decode(current["content"]).decode()
+    pinned = pinned_commit(old)
+    if not supersedes(pinned, built, master):
+        print(f"{FILE} pins sha-{pinned}, a newer build than {tag}; nothing to do")
+        return
     new = bump(old, digest, tag, image)
     if new == old:
         print(f"{FILE} already pins {image}@{digest}; nothing to do")
         return
-    if os.environ.get("DRY_RUN") == "1":
+    if dry_run:
         print(f"would open {branch}: {title}")
         for a, b in zip(old.split("\n"), new.split("\n")):
             if a != b:
@@ -151,8 +207,7 @@ def main():
             "message": title,
         })
 
-    open_prs = call("GET", f"/repos/{REPO}/pulls?state=open&limit=50")
-    mine = next((p for p in open_prs if p["head"]["ref"] == branch), None)
+    mine = next((p for p in open_pulls() if p["head"]["ref"] == branch), None)
     if mine is None:
         mine = call("POST", f"/repos/{REPO}/pulls", {
             "base": BASE,
@@ -166,8 +221,16 @@ def main():
         })
     print(f"PR #{mine['number']}: {mine.get('html_url', '')}")
 
-    close_superseded(open_prs, branch, mine["number"], tag)
+    # Another build's job may have opened its PR since the first look; whichever lists second sees both.
+    newer = close_superseded(open_pulls(), branch, tag, built, master)
+    if newer:
+        close_bump(mine, newer["head"]["ref"].removeprefix(PREFIX))
+        return
     merge(mine["number"])
+
+
+def open_pulls():
+    return call("GET", f"/repos/{REPO}/pulls?state=open&limit=50")
 
 
 def merge(number):
@@ -197,6 +260,9 @@ def merge(number):
     yet; any other 409 (a conflict) exits at once: home-config
     #2615, #2616 and #2618 merged while their image jobs exited red on that 409
     (2026-12-19, tr-664).
+
+    A PR that a newer build's job closed returns: that build deploys this
+    commit too. Any other closed PR exits non-zero.
     """
     deadline = time.monotonic() + MERGE_TIMEOUT_S
     refused = "not tried"
@@ -207,14 +273,18 @@ def merge(number):
             pr = call("GET", f"/repos/{REPO}/pulls/{number}")
             if pr.get("merged"):
                 break
+            if superseded(pr):
+                return
             if pr.get("state") == "closed":
                 raise SystemExit(f"PR #{number} is closed, not merged")
             if pr.get("mergeable"):
                 answer = call("POST", f"/repos/{REPO}/pulls/{number}/merge",
-                              {"Do": "squash", "delete_branch_after_merge": True}, ok_405=True, ok_409=True) or {}
-                if answer.get("status") == 409 and HAS_MERGED not in answer["refused"]:
+                              {"Do": "squash", "delete_branch_after_merge": True}, ok_404=True, ok_405=True, ok_409=True)
+                if answer is None:
+                    refused = "answered 404: the PR closed after it was read"
+                elif answer.get("status") == 409 and HAS_MERGED not in answer["refused"]:
                     raise SystemExit(f"POST /repos/{REPO}/pulls/{number}/merge: HTTP 409 {answer['refused']}")
-                if "refused" in answer and answer.get("status") != 409:
+                elif "refused" in answer and answer.get("status") != 409:
                     refused = answer["refused"]
                     if not scheduled and PENDING_CHECKS in refused:
                         scheduled = schedule_auto_merge(number)
@@ -233,6 +303,8 @@ def merge(number):
                 pr, state = left_to_auto_merge(number, pr)
                 if pr.get("merged"):
                     break
+                if superseded(pr):
+                    return
                 if state == "pending":
                     print(f"PR #{number} not merged after {MERGE_TIMEOUT_S}s (last: {refused}); "
                           "Forgejo auto-merge merges it when home-config's checks pass")
@@ -250,8 +322,8 @@ def merge(number):
 
 def schedule_auto_merge(number):
     """True once Forgejo holds an auto-merge for the PR: 201 scheduled it, 409 says one already exists."""
-    answer = call("POST", f"/repos/{REPO}/pulls/{number}/merge", AUTO_MERGE, ok_405=True, ok_409=True) or {}
-    if answer.get("status") == 405:
+    answer = call("POST", f"/repos/{REPO}/pulls/{number}/merge", AUTO_MERGE, ok_404=True, ok_405=True, ok_409=True)
+    if answer is None or answer.get("status") == 405:
         return False
     print(f"PR #{number}: auto-merge {'already scheduled' if answer.get('status') == 409 else 'scheduled'}")
     return True
@@ -284,19 +356,41 @@ def on_base(sha):
     return False
 
 
-def close_superseded(open_prs, branch, number, tag):
-    """Close every other open trader-sha-* PR, noting its successor in the body.
+def superseded(pr):
+    """True, with a line in the log, when a newer build's job closed the PR."""
+    if pr.get("state") != "closed" or pr.get("merged") or SUPERSEDED not in (pr.get("body") or ""):
+        return False
+    print(f"PR #{pr.get('number')} was closed for a newer build, which deploys this commit too")
+    return True
+
+
+def close_superseded(open_prs, branch, tag, built, master):
+    """Close every open trader-sha-* PR of an older build; return the open PR of a newer build, or None."""
+    newer = None
+    for p in open_prs:
+        ref = p["head"]["ref"]
+        if not ref.startswith(PREFIX) or ref == branch:
+            continue
+        if supersedes(ref.removeprefix(PREFIX), built, master):
+            close_bump(p, tag.removeprefix("sha-"))
+        else:
+            newer = p
+    return newer
+
+
+def close_bump(pr, by):
+    """Close a bump PR for the build of commit by, and delete its branch; one that merged meanwhile is left alone.
 
     The note goes in the closing PATCH, not a comment: comments need the
     write:issue scope and DEPLOY_TOKEN carries write:repository only.
     """
-    for p in open_prs:
-        ref = p["head"]["ref"]
-        if ref.startswith(PREFIX) and ref != branch:
-            body = ((p.get("body") or "").rstrip() + f"\n\nSuperseded by #{number} ({tag}).").lstrip()
-            call("PATCH", f"/repos/{REPO}/pulls/{p['number']}", {"state": "closed", "body": body})
-            call("DELETE", f"/repos/{REPO}/branches/{ref}", ok_404=True)
-            print(f"closed #{p['number']} ({ref})")
+    number, ref = pr["number"], pr["head"]["ref"]
+    body = ((pr.get("body") or "").rstrip() + f"\n\n{SUPERSEDED}{by}.").lstrip()
+    if (call("PATCH", f"/repos/{REPO}/pulls/{number}", {"state": "closed", "body": body}, ok_412=True) or {}).get("refused"):
+        print(f"#{number} ({ref}) merged before it could be closed")
+        return
+    call("DELETE", f"/repos/{REPO}/branches/{ref}", ok_404=True)
+    print(f"closed #{number} ({ref}), superseded by sha-{by}")
 
 
 if __name__ == "__main__":

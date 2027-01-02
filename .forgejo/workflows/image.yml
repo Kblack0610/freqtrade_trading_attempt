@@ -12,6 +12,13 @@ on:
     branches: [master]
   pull_request:
 
+# Every master push runs to its end: Forgejo's default cancels a push run when the next merge lands,
+# and five merges in a row on 2027-01-02 left the live image five behind (tr-764). No group is named,
+# because with one Forgejo queues the runs one behind another instead of side by side.
+# ci/bump_home_config.py orders builds that finish out of turn. A PR's new push still cancels its old run.
+concurrency:
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   IMAGE: git.kblab.me/kblack0610/trader
   # ms-a2's pull-through cache (home-config apps/ci-registry). Only the test shards read it, so one
@@ -200,16 +207,14 @@ jobs:
           REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
         run: printf '%s' "$REGISTRY_TOKEN" | docker login "${IMAGE%%/*}" -u "$REGISTRY_USER" --password-stdin
       - id: build
-        name: Push the tested ci-<sha> image as sha-<7> and latest
+        name: Push the tested ci-<sha> image as sha-<7>
         shell: bash
         run: |
           set -euo pipefail
           tag="sha-${GITHUB_SHA:0:7}"
           docker pull "$IMAGE:ci-$GITHUB_SHA"
           docker tag "$IMAGE:ci-$GITHUB_SHA" "$IMAGE:$tag"
-          docker tag "$IMAGE:ci-$GITHUB_SHA" "$IMAGE:latest"
           docker push "$IMAGE:$tag"
-          docker push "$IMAGE:latest"
           digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$tag")
           digest=${digest#*@}
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no pushed digest for $IMAGE:$tag"; exit 1; }
@@ -217,35 +222,27 @@ jobs:
           echo "Pushed $IMAGE:$tag at $digest"
 
   # Opens the home-config PR that pins this build's trader image and digest
-  # (apps/freqtrade/kustomization.yaml, images: trader) and closes the one it
-  # supersedes. Merging that PR on Forgejo is the deploy.
+  # (apps/freqtrade/kustomization.yaml, images: trader) and closes those of
+  # older builds; a build older than the pinned one opens none. Merging that PR on Forgejo is the deploy.
   bump-home-config:
     needs: publish
     if: github.event_name == 'push'
     runs-on: docker
     container:
       image: node:22
-    concurrency: home-config-bump
     timeout-minutes: 20  # the bump's merge waits at most MERGE_TIMEOUT_S (15 min) for home-config's checks
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the script orders builds by master's history
       - name: Open the image-bump PR on home-config
         env:
           FORGEJO_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
           DIGEST: ${{ needs.publish.outputs.digest }}
           SUBJECT: ${{ github.event.head_commit.message }}
-          # The tip check sends the job token, so it works on a private repo too.
-          GIT_CONFIG_COUNT: '1'
-          GIT_CONFIG_KEY_0: http.extraHeader
-          GIT_CONFIG_VALUE_0: 'Authorization: token ${{ github.token }}'
         run: |
           if [ -z "$FORGEJO_TOKEN" ]; then
             echo "::warning::DEPLOY_TOKEN is not set, so no home-config bump PR was opened (README, CI)"
-            exit 0
-          fi
-          tip=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/master | cut -f1)
-          if [ "$tip" != "$GITHUB_SHA" ]; then
-            echo "master moved on to $(printf %.7s "$tip"); that build opens the bump"
             exit 0
           fi
           python3 ci/bump_home_config.py

@@ -5,7 +5,7 @@ Repo rules live in [docs/standards.md](docs/standards.md); the layout and comman
 ## Landing and deploy
 
 - Land with `agent-land <N>`: it waits for the Forgejo checks, then merges. `gh` does not reach git.kblab.me, and merging by hand landed PRs unchecked before (#17, #35).
-- A master merge goes live on its own: the `bump-home-config` CI job opens the home-config digest PR after the image build and merges it once that PR's checks pass, about 2 min later. Do not bump by hand, queue a bump item, or write "not live until the bump" as Next. Check the live digest first: `kubectl --context home-k3s get deploy trader-web -n freqtrade`. No bump PR after a green build means `DEPLOY_TOKEN` is unset or master moved on.
+- A master merge goes live on its own: the `bump-home-config` CI job opens the home-config digest PR after the image build and merges it once that PR's checks pass, about 2 min later. Do not bump by hand, queue a bump item, or write "not live until the bump" as Next. Check the live digest first: `kubectl --context home-k3s get deploy trader-web -n freqtrade`. Each merge's run finishes and bumps if it is newer than the pin, also in a run of merges. No bump PR after a green build means `DEPLOY_TOKEN` is unset, or a newer build is pinned or has its PR open.
 - There is no hold on the bump (`ci/bump_home_config.py` has no skip switch).
 - This repo and its deploy (home-config `apps/freqtrade/`) land on Forgejo (git.kblab.me, `origin`); `github` is a downstream copy: never push or open PRs there.
 
