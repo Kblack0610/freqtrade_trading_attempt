@@ -208,20 +208,20 @@ def test_a_money_lane_account_unmarked_or_stale_fails_closed(conn, marked_at):
 # The systematic book (lab/system)
 
 def book_day(conn, day: dt.date, equity: float, pnl: float, written_at: dt.datetime):
-    conn.execute("INSERT INTO system_daily (book, day, equity, pnl, cost, funding, gross, idm, scale, written_at) "
-                 "VALUES ('paper', %s, %s, %s, 0, 0, 0, 1, 1, %s)", (day, equity, pnl, written_at))
+    conn.execute("INSERT INTO system_daily (book, run, day, equity, pnl, cost, funding, gross, idm, scale, written_at) "
+                 "VALUES ('main', 'paper', %s, %s, %s, 0, 0, 0, 1, 1, %s)", (day, equity, pnl, written_at))
 
 
 def test_the_paper_book_is_watched_from_its_newest_day(conn):
-    from lab.system import store
-    assert watcher.BOOK_NAME == store.PAPER
+    from lab.system import books, store
+    assert (watcher.BOOK_NAME, watcher.BOOK_RUN) == (books.MAIN, store.PAPER)
     tick(conn)
     assert row(conn, watcher.BOOK_ROW) is None   # no paper day yet: no row
     written = NOW - dt.timedelta(hours=6)
     book_day(conn, NOW.date() - dt.timedelta(days=2), 10_050.0, 50.0, written - dt.timedelta(days=1))
     book_day(conn, NOW.date() - dt.timedelta(days=1), 10_100.0, 50.0, written)
-    conn.execute("INSERT INTO system_daily (book, day, equity, pnl, cost, funding, gross, idm, scale) VALUES "
-                 "('replay', %s, 1, 0, 0, 0, 0, 1, 1)", (NOW.date(),))   # another book is not the paper's
+    conn.execute("INSERT INTO system_daily (book, run, day, equity, pnl, cost, funding, gross, idm, scale) VALUES "
+                 "('main', 'replay', %s, 1, 0, 0, 0, 0, 1, 1)", (NOW.date(),))   # another run is not the paper's
     tick(conn)
     b = row(conn, watcher.BOOK_ROW)
     assert (b["capital"], b["equity"], b["seen_at"], b["checked_at"]) == (10_000.0, 10_100.0, written, NOW)

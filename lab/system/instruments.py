@@ -86,7 +86,7 @@ def std_cost(inst: Instrument, annual_vol: float | None) -> float | None:
 
 
 def cheap_enough(inst: Instrument, annual_vol: float | None, limit: float) -> bool:
-    """Ch6 and Ch12: tradable only while a round trip costs at most `limit` Sharpe units (book.toml max_std_cost)."""
+    """Ch6 and Ch12: tradable only while a round trip costs at most `limit` Sharpe units (books.toml max_std_cost)."""
     cost = std_cost(inst, annual_vol)
     return cost is not None and cost <= limit
 

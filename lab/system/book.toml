@@ -1,8 +1,0 @@
-# The paper book lab/system/engine.py sizes. The volatility target is not here: it is the one in lab/core/gates.toml
-# [risk] (lab/core/risk.py book_vol_target, Ch9 Table 25), which every sized position already reads.
-
-capital = 10000.0     # USD of paper capital
-buffer = 0.10         # Ch11 position inertia: trade only when the position is more than 10% of the target away
-exposure_cap = 1.0    # gross position value over capital at most: no borrowing, so low-volatility books sit under target
-max_std_cost = 0.01   # Ch6, Ch12: an instrument whose round trip costs more Sharpe units than this is not traded
-min_blocks = 4        # Ch12: an instrument whose forecast-20 position is under this many venue blocks is not traded

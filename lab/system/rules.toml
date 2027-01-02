@@ -53,7 +53,7 @@ scalar = 7.7
 weight = 0.0
 
 # The event rules' calls as one rule (tr-708). hold is the longest horizon a call is scored at (call_rules.toml) and keeps
-# the rule under Ch12's speed limit on any ETF the book admits: 252 / 20 = 12.6 round trips a year at book.toml's
+# the rule under Ch12's speed limit on any ETF the book admits: 252 / 20 = 12.6 round trips a year at books.toml's
 # max_std_cost of 0.01 is 0.126 Sharpe units, under gates.toml's max_cost_sr of 0.13. scalar is 10 because the raw
 # forecast is always +1 or -1. Empty on an instrument no call names.
 [rule.calls20]

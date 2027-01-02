@@ -37,7 +37,7 @@ from lab import metrics
 from lab.core import config as core_config
 from lab.core import readiness, risk
 from lab.core.config import gate
-from lab.system import store
+from lab.system import books, store
 from lab.system.instruments import Registry, load_registry
 
 YEAR = risk.YEAR
@@ -278,7 +278,7 @@ def store_verdict(conn, now: dt.datetime | None = None) -> dict:
     registry = load_registry()
     now = now or dt.datetime.now(dt.timezone.utc)
     market = store.load_market(conn, registry, now)
-    replay, paper = (rows_of(store.read_book(conn, b)) for b in (store.BACKTEST, "paper"))
+    replay, paper = (rows_of(store.read_book(conn, books.MAIN, run)) for run in (store.BACKTEST, store.PAPER))
     trials = max(risk.trial_count(conn, [VENUE]), 1)
     gates = evaluate_books(replay, paper, market.closes, registry, trials, cfg)
     state, sentence = edge_verdict(gates, cfg)

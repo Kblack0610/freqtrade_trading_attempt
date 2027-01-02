@@ -240,7 +240,7 @@ day_loss = 0.03
 # the `system` CronJob writes once a day at 05:50 UTC. Unwritten this long is a late pass (TraderSystemPassLate): a
 # day's cadence plus 6 hours.
 book_late_seconds = 108000
-# The paper book's equity this share of its capital away from the replay of its own days (book 'replay') is drift
+# The paper run's equity this share of its capital away from the replay of its own days (run 'replay') is drift
 # (TraderSystemPaperDrift): a pass read a close that later changed, or ran before a close was final. A dividend's
 # adjustment of past ETF closes moves it by far less.
 book_drift = 0.005

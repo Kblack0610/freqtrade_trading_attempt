@@ -3,13 +3,13 @@
 {% block body %}
 {% from "_head.html" import page_head %}
 {{ page_head(instrument) }}
-<nav class="tabs" aria-label="Book">{% for b in books %}<a href="/instruments/{{ instrument }}?book={{ b }}"{% if b == book_name %} aria-current="page"{% endif %}>{{ "Paper" if b == "paper" else "Backtest" }}</a>{% endfor %}</nav>
+<nav class="tabs" aria-label="Book">{% for r in runs %}<a href="/instruments/{{ instrument }}?run={{ r }}"{% if r == run %} aria-current="page"{% endif %}>{{ "Paper" if r == "paper" else "Backtest" }}</a>{% endfor %}</nav>
 {% if not s %}
-<p>The {{ "paper book" if book_name == "paper" else "backtest" }} has no stored day for {{ instrument }}{% if book_name == "paper" %} yet: the <code>system</code> job's first pass writes one{% else %}: <code>python -m lab.system.backtest</code> writes it{% endif %}.</p>
+<p>The {{ "paper book" if run == "paper" else "backtest" }} has no stored day for {{ instrument }}{% if run == "paper" %} yet: the <code>system</code> job's first pass writes one{% else %}: <code>python -m lab.system.backtest</code> writes it{% endif %}.</p>
 {% else %}{% set p, d, inst, bk = s.p, s.daily, s.inst, s.book %}
-<p class="muted">{{ inst.group }}, {{ inst.venue }} {{ inst.symbol }}. Day {{ d.day }} of the {{ "paper book" if book_name == "paper" else "backtest" }}. Every number below is the stored row; each step's result is the next step's input.</p>
-{% if s.prev or s.next %}<p>{% if s.prev %}<a href="/instruments/{{ instrument }}?book={{ book_name }}&day={{ s.prev }}">Day before</a>{% endif %}
-{% if s.next %}<a href="/instruments/{{ instrument }}?book={{ book_name }}&day={{ s.next }}">Day after</a>{% endif %}</p>{% endif %}
+<p class="muted">{{ inst.group }}, {{ inst.venue }} {{ inst.symbol }}. Day {{ d.day }} of the {{ "paper book" if run == "paper" else "backtest" }}. Every number below is the stored row; each step's result is the next step's input.</p>
+{% if s.prev or s.next %}<p>{% if s.prev %}<a href="/instruments/{{ instrument }}?run={{ run }}&day={{ s.prev }}">Day before</a>{% endif %}
+{% if s.next %}<a href="/instruments/{{ instrument }}?run={{ run }}&day={{ s.next }}">Day after</a>{% endif %}</p>{% endif %}
 {% if p.reason %}<p><span class="pill warn">{{ p.reason | capitalize }}</span></p>{% endif %}
 
 <h2 class="sec">1. Forecast</h2>

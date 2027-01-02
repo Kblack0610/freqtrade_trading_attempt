@@ -1,0 +1,23 @@
+# The paper books (lab/system/books.py): an account (accounts.toml) plus any changed settings, run through the one
+# engine over instruments.toml and rules.toml. The real-money gates read only `main`.
+
+# The settings every book has. A book row may change any of them.
+[defaults]
+buffer = 0.10         # Ch11 position inertia: trade only when the position is more than 10% of the target away
+exposure_cap = 1.0    # gross position value over capital at most: no borrowing, so low-volatility books sit under target
+max_std_cost = 0.01   # Ch6, Ch12: an instrument whose round trip costs more Sharpe units than this is not traded
+min_blocks = 4        # Ch12: an instrument whose forecast-20 position is under this many venue blocks is not traded
+# The volatility target is not here: it is the one in lab/core/gates.toml [risk] (lab/core/risk.py book_vol_target,
+# Ch9 Table 25), which every sized position already reads.
+
+# The runs of a book in the result tables (their `run` column), in the order a page lists them.
+[run]
+paper = "the daily pass, from its first day"
+replay = "the paper days re-run on today's closes"
+backtest = "history up to the lockbox"
+survivorship = "every binance.us pair, delisted included"
+survivors = "the same pairs, the ones still listed"
+
+# The current setup, at its unchanged numbers.
+[book.main]
+account = "model"

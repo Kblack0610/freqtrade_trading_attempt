@@ -41,9 +41,9 @@ def market(n=500, okx=None, kucoin=None, end=END) -> sim.Market:
     return sim.Market(closes, final, okx or {}, kucoin or {})
 
 
-def run(mkt, days, state=None, book="t"):
+def run(mkt, days, state=None):
     prep = sim.prepare(REG, RULES, mkt)
-    return sim.simulate(book, BOOK, REG, RULES, prep, state or sim.State(BOOK.capital), days, mkt.final)
+    return sim.simulate(BOOK, REG, RULES, prep, state or sim.State(BOOK.capital), days, mkt.final)
 
 
 def span(mkt, back, last=None):
@@ -85,16 +85,16 @@ def test_a_rule_at_weight_0_is_calculated_and_moves_no_position():
     assert RULES.weights["meanrev16"] == 0.0
     a = run(m, days)
     prep = sim.prepare(REG, without, m)
-    b = sim.simulate("t", BOOK, REG, without, prep, sim.State(BOOK.capital), days, m.final)
+    b = sim.simulate(BOOK, REG, without, prep, sim.State(BOOK.capital), days, m.final)
     assert (a.positions, a.fills, a.daily) == (b.positions, b.fills, b.daily)
-    stored = [f for f in a.forecasts if f[3] == "meanrev16"]
-    assert stored and all(f[5] == 0.0 for f in stored) and any(math.isfinite(f[4]) for f in stored)
+    stored = [f for f in a.forecasts if f[2] == "meanrev16"]
+    assert stored and all(f[4] == 0.0 for f in stored) and any(math.isfinite(f[3]) for f in stored)
 
 
 # No look-ahead
 
 def decisions(result):
-    return [(r[1], r[2], r[10], r[12]) for r in result.positions]
+    return [(r[0], r[1], r[9], r[11]) for r in result.positions]
 
 
 def test_a_decision_reads_no_price_after_its_day():
@@ -129,11 +129,11 @@ def test_calls_at_weight_0_are_stored_and_move_no_position():
     days = span(m, 60)
     a, b = run(with_calls(m, (pd.Timestamp("2026-03-20"), -1.0)), days), run(m, days)
     assert (a.positions, a.fills, a.daily, a.state) == (b.positions, b.fills, b.daily, b.state)
-    stored = [f for f in a.forecasts if f[3] == "calls20"]
-    assert stored and {(f[2], f[4], f[5]) for f in stored} == {("SPY", -10.0, 0.0)}
+    stored = [f for f in a.forecasts if f[2] == "calls20"]
+    assert stored and {(f[1], f[3], f[4]) for f in stored} == {("SPY", -10.0, 0.0)}
     # and a book whose rules.toml never had the rule is the same book
     without = RuleSet({n: r for n, r in RULES.rules.items() if n != "calls20"}, RULES.corr)
-    c = sim.simulate("t", BOOK, REG, without, sim.prepare(REG, without, m), sim.State(BOOK.capital), days, m.final)
+    c = sim.simulate(BOOK, REG, without, sim.prepare(REG, without, m), sim.State(BOOK.capital), days, m.final)
     assert (a.positions, a.fills, a.daily) == (c.positions, c.fills, c.daily)
 
 
@@ -142,8 +142,8 @@ def test_calls_given_the_weight_do_move_the_book():
     only = RuleSet({"c": dataclasses.replace(RULES.rules["calls20"], weight=1.0)}, {})
     m = with_calls(market(), (pd.Timestamp("2026-03-20"), -1.0))
     days = span(m, 60)
-    res = sim.simulate("t", BOOK, REG, only, sim.prepare(REG, only, m), sim.State(BOOK.capital), days, m.final)
-    assert min(r[11] for r in res.positions if r[2] == "SPY") < 0
+    res = sim.simulate(BOOK, REG, only, sim.prepare(REG, only, m), sim.State(BOOK.capital), days, m.final)
+    assert min(r[10] for r in res.positions if r[1] == "SPY") < 0
 
 
 def test_a_held_call_covers_a_weekend_and_an_expired_one_is_not_carried():
@@ -156,8 +156,8 @@ def test_a_held_call_covers_a_weekend_and_an_expired_one_is_not_carried():
 def test_a_call_entering_after_the_day_is_not_read():
     m = with_calls(market(), (pd.Timestamp(END), -1.0))
     day = END - dt.timedelta(days=1)
-    assert not [f for f in run(m, [day]).forecasts if f[3] == "calls20"]
-    assert [f for f in run(m, [END]).forecasts if f[3] == "calls20"]
+    assert not [f for f in run(m, [day]).forecasts if f[2] == "calls20"]
+    assert [f for f in run(m, [END]).forecasts if f[2] == "calls20"]
     assert m.before(END).calls["SPY"].empty
 
 
@@ -167,7 +167,7 @@ def test_an_order_fills_at_the_next_close_and_never_the_one_it_read():
     m = market()
     res = run(m, span(m, 200))
     assert res.fills
-    for _, decided, name, qty, price, cost, at in res.fills:
+    for decided, name, qty, price, cost, at in res.fills:
         later = m.closes[name][m.closes[name].index > pd.Timestamp(decided)]
         read = m.closes[name][pd.Timestamp(decided)]
         assert price == later.iloc[0]
@@ -179,15 +179,15 @@ def test_an_order_fills_at_the_next_close_and_never_the_one_it_read():
 def test_an_etf_order_decided_on_friday_waits_for_monday_and_a_weekend_trades_nothing():
     m = market()
     res = run(m, span(m, 200))
-    saturdays = {r[1] for r in res.positions if r[1].weekday() == 5}
+    saturdays = {r[0] for r in res.positions if r[0].weekday() == 5}
     assert saturdays
     for r in res.positions:
-        if r[2] == "SPY" and r[1].weekday() >= 5:
-            assert r[3] is None and r[12] == 0.0  # no price: the day's trade is none
-    fridays = [f for f in res.fills if f[2] == "SPY" and f[1].weekday() == 4]
+        if r[1] == "SPY" and r[0].weekday() >= 5:
+            assert r[2] is None and r[11] == 0.0  # no price: the day's trade is none
+    fridays = [f for f in res.fills if f[1] == "SPY" and f[0].weekday() == 4]
     assert fridays
-    monday = pd.Timestamp(fridays[0][1]) + pd.Timedelta(days=3)
-    assert fridays[0][4] == m.closes["SPY"][monday]
+    monday = pd.Timestamp(fridays[0][0]) + pd.Timedelta(days=3)
+    assert fridays[0][3] == m.closes["SPY"][monday]
 
 
 def test_a_coin_whose_closes_stop_trades_nothing_and_its_order_waits():
@@ -198,21 +198,21 @@ def test_a_coin_whose_closes_stop_trades_nothing_and_its_order_waits():
     cut = {n: s[s.index <= stop] if n == "ETH" else s for n, s in m.closes.items()}
     m = sim.Market(cut, {n: m.final[n][m.final[n].index <= stop] if n == "ETH" else m.final[n] for n in m.final})
     res = run(m, span(m, 200))
-    late = [r for r in res.positions if r[2] == "ETH" and pd.Timestamp(r[1]) > stop]
+    late = [r for r in res.positions if r[1] == "ETH" and pd.Timestamp(r[0]) > stop]
     assert len(late) == 5
     for r in late:
-        assert r[3] is None and r[12] == 0.0 and r[13] == "hold" and r[14] == "no price"
-    assert not [f for f in res.fills if f[2] == "ETH" and f[6] > m.final["ETH"].iloc[-1]]
-    assert all(r[3] is not None for r in res.positions if r[2] == "BTC" and pd.Timestamp(r[1]) > stop)
+        assert r[2] is None and r[11] == 0.0 and r[12] == "hold" and r[13] == "no price"
+    assert not [f for f in res.fills if f[1] == "ETH" and f[5] > m.final["ETH"].iloc[-1]]
+    assert all(r[2] is not None for r in res.positions if r[1] == "BTC" and pd.Timestamp(r[0]) > stop)
 
 
 def test_the_day_after_a_fill_holds_what_filled():
     m = market()
     res = run(m, span(m, 200))
     held = {}
-    for (_, day, n, _, _, _, _, _, _, _, _, h, _, _, _) in res.positions:
+    for (day, n, _, _, _, _, _, _, _, _, h, _, _, _) in res.positions:
         held.setdefault(n, {})[day] = h
-    for _, decided, n, qty, *_ in res.fills[:20]:
+    for decided, n, qty, *_ in res.fills[:20]:
         after = decided + dt.timedelta(days=1)
         if n != "SPY":
             assert held[n][after] == pytest.approx(held[n][decided] + qty)
@@ -236,7 +236,7 @@ def test_funding_borrow_and_price_moves_are_charged_on_the_day_before_value():
     m = sim.Market(m.closes, m.final, okx)
     state = sim.State(10_000.0, {"BTC": 2.0, "SPY": -5.0})
     res = run(m, [cal[1].date()], state)
-    (_, _, equity, pnl, cost, funding, _, _, _, borrow) = res.daily[0]
+    (_, equity, pnl, cost, funding, _, _, _, borrow) = res.daily[0]
     # funding: a long of 2 at the day before's 100 pays 0.001: -0.2. Borrow: 5 x 100 x 0.0365 / 365 = 0.05 (SPY 100 -> 90).
     assert funding == pytest.approx(-0.2)
     assert borrow == pytest.approx(-0.05)
@@ -250,7 +250,7 @@ def test_a_short_etf_pays_borrow_on_a_weekend_that_has_no_close():
     m = flat_market(5)
     m = sim.Market({**m.closes, "SPY": closes}, {**m.final, "SPY": m.final["SPY"].reindex(closes.index)})
     res = run(m, [dt.date(2026, 4, 25), dt.date(2026, 4, 26)], sim.State(10_000.0, {"SPY": -5.0}))
-    assert [round(d[9], 6) for d in res.daily] == [round(-5 * 100 * 0.0365 / 365, 6)] * 2
+    assert [round(d[8], 6) for d in res.daily] == [round(-5 * 100 * 0.0365 / 365, 6)] * 2
 
 
 def test_funding_is_okx_then_kucoin_then_the_assumed_rate_and_the_share_says_so():
@@ -274,9 +274,9 @@ def test_a_held_swap_day_with_no_rate_fails():
     prep.rate[2, prep.names.index("BTC")] = math.nan
     day = prep.calendar[2].date()
     with pytest.raises(sim.MissingFunding):
-        sim.simulate("t", BOOK, REG, RULES, prep, sim.State(10_000.0, {"BTC": 1.0}), [day], m.final)
+        sim.simulate(BOOK, REG, RULES, prep, sim.State(10_000.0, {"BTC": 1.0}), [day], m.final)
     # The same day with nothing held is not a failure.
-    sim.simulate("t", BOOK, REG, RULES, prep, sim.State(10_000.0), [day], m.final)
+    sim.simulate(BOOK, REG, RULES, prep, sim.State(10_000.0), [day], m.final)
 
 
 def test_a_coin_with_no_history_yet_is_not_a_funding_day():

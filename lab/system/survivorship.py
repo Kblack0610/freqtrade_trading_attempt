@@ -33,13 +33,13 @@ import pandas as pd
 from lab import metrics
 from lab.core import config
 from lab.core.consts import UTC
-from lab.system import engine, sim, store
+from lab.system import books, sim, store
 from lab.system.instruments import Instrument, Registry, load_registry
 from lab.system.rules import load_rules
 
 LISTINGS_VENUE = "binanceus"  # the venue of pair_windows and pair_closes (frozen, nothing writes them)
 BLOCK = 1e-8  # the finest step a binanceus symbol has: its own lot sizes are not stored, so the size filter does not bind
-BOOKS = (store.SURVIVORSHIP, store.SURVIVORS)
+RUNS = (store.SURVIVORSHIP, store.SURVIVORS)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -107,8 +107,9 @@ def market(conn, listed: Listed) -> sim.Market:
 
 
 def replay_books(conn) -> dict[str, sim.Result]:
-    """Both books over every day from the first stored close to the day before the lockbox, written whole."""
-    rules, book = load_rules(), engine.load_book()
+    """Both runs of `main` over every day from the first stored close to the day before the lockbox, written whole."""
+    rules, spec = load_rules(), store.frozen(conn, books.load_spec())
+    book = spec.book
     template = coin(load_registry())
     listed = load_listed(conn, store.lockbox_start())
     mkt = market(conn, listed)
@@ -119,12 +120,12 @@ def replay_books(conn) -> dict[str, sim.Result]:
     pairs = {store.SURVIVORSHIP: sorted(listed.closes),
              store.SURVIVORS: sorted(p for p in listed.closes if listed.windows[p][0] == "TRADING")}
     out = {}
-    for name in BOOKS:
-        registry = universe(pairs[name], template)
-        result = sim.simulate(name, book, registry, rules, sim.prepare(registry, rules, mkt), sim.State(book.capital),
+    for run in RUNS:
+        registry = universe(pairs[run], template)
+        result = sim.simulate(book, registry, rules, sim.prepare(registry, rules, mkt), sim.State(book.capital),
                               days, mkt.final)
-        store.write_result(conn, name, result, replace=True)
-        out[name] = result
+        store.write_result(conn, spec.name, run, result, replace=True)
+        out[run] = result
     return out
 
 
@@ -160,9 +161,9 @@ def survivorship_verdict(pit: pd.Series, survivors: pd.Series, cov: dict, c: dic
 
 def stored_gate(conn) -> dict:
     """The gate from the stored survivorship and survivors books."""
-    def returns(book):
-        return book_returns(conn.execute("SELECT day, equity, pnl, gross FROM system_daily WHERE book = %s ORDER BY day",
-                                          (book,)).fetchall())
+    def returns(run):
+        return book_returns(conn.execute("SELECT day, equity, pnl, gross FROM system_daily WHERE book = %s AND run = %s "
+                                          "ORDER BY day", (books.MAIN, run)).fetchall())
     pit, surv = returns(store.SURVIVORSHIP), returns(store.SURVIVORS)
     cut = store.lockbox_start()
     listed = load_listed(conn, cut)
@@ -179,7 +180,7 @@ def run_survivorship() -> int:
         g = stored_gate(conn)
     for name, r in results.items():
         share = ", ".join(f"{s} {v:.1%}" for s, v in r.funding_share().items())
-        print(f"system: {name} {r.daily[0][1]} to {r.daily[-1][1]}, equity {r.daily[-1][2]:.2f}; "
+        print(f"system: {name} {r.daily[0][0]} to {r.daily[-1][0]}, equity {r.daily[-1][1]:.2f}; "
               f"coin-days of funding from {share}", flush=True)
     print(f"system: {json.dumps(g)}", flush=True)
     return 0

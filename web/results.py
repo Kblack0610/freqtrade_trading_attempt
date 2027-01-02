@@ -11,21 +11,17 @@ from collections.abc import Callable
 from urllib.parse import urlencode
 
 from lab.core import readiness
-from lab.system import engine, gates, store
+from lab.system import books, gates, store
 from web import history, system
 
 Rows = Callable[..., list[dict]]
 
 BOOK_ROWS = """
-SELECT book, count(*) AS days, min(day) AS first, max(day) AS last, max(written_at) AS written_at,
+SELECT run, count(*) AS days, min(day) AS first, max(day) AS last, max(written_at) AS written_at,
        (array_agg(equity ORDER BY day DESC))[1] AS equity
-FROM system_daily GROUP BY book
+FROM system_daily WHERE book = %s GROUP BY run
 """
 VERDICT = "SELECT * FROM readiness WHERE market = %s AND venue = %s AND strategy = %s"
-BOOK_ORDER = (store.PAPER, store.REPLAY, store.BACKTEST, store.SURVIVORSHIP, store.SURVIVORS)
-BOOK_NOTE = {store.PAPER: "the daily pass, from its first day", store.REPLAY: "the paper days re-run on today's closes",
-             store.BACKTEST: "history up to the lockbox", store.SURVIVORSHIP: "every binance.us pair, delisted included",
-             store.SURVIVORS: "the same pairs, the ones still listed"}
 
 LEDGER_DAYS = 30  # the default range, ending today
 LEDGER_PRESETS = (("7 days", 7), ("30 days", 30), ("90 days", 90))
@@ -39,17 +35,19 @@ WHERE contracts > 0 AND settled_at IS NOT NULL GROUP BY account
 
 
 def system_view(rows: Rows, cfg: dict) -> dict:
-    """The systematic book: the stored gate rows with the written verdict, and one line per book that holds days."""
+    """The systematic book `main`: the stored gate rows with the written verdict, and one line per run that holds days."""
     stored = rows(VERDICT, (readiness.SYSTEM, gates.VENUE, gates.BOOK_NAME))
     found = (stored[0]["gates"] or []) if stored else []
     state, sentence = gates.edge_verdict(found, cfg) if found else ("not tested", "No verdict is stored yet: the system job has not scored the books.")
-    capital = engine.load_book().capital
-    by_book = {r["book"]: r for r in rows(BOOK_ROWS)}
-    books = [{**by_book[b], "name": b, "note": BOOK_NOTE[b], "ret": by_book[b]["equity"] / capital - 1} for b in BOOK_ORDER if b in by_book]
+    spec = books.load_spec()
+    capital = (rows(system.CAPITAL, (spec.name,)) or [{"capital": spec.book.capital}])[0]["capital"]
+    by_run = {r["run"]: r for r in rows(BOOK_ROWS, (spec.name,))}
+    runs = [{**by_run[r], "name": r, "note": note, "ret": by_run[r]["equity"] / capital - 1}
+            for r, note in books.run_notes().items() if r in by_run]
     return {"state": state, "verdict": sentence, "gates": found, "scored_at": stored[0].get("computed_at") if stored else None,
-            "books": books, "lockbox": store.lockbox_start(),
-            "paper": system._points(rows(system.EQUITY, (store.PAPER,)), capital),
-            "backtest": system._points(rows(system.EQUITY, (store.BACKTEST,)), capital)}
+            "runs": runs, "lockbox": store.lockbox_start(),
+            "paper": system._points(rows(system.EQUITY, (spec.name, store.PAPER)), capital),
+            "backtest": system._points(rows(system.EQUITY, (spec.name, store.BACKTEST)), capital)}
 
 
 def ledger_link(start: dt.date, end: dt.date, by: str, filters: dict) -> str:

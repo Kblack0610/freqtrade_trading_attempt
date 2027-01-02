@@ -14,7 +14,7 @@ import pytest
 
 from lab.core import config, risk
 from lab.inputs import call_rules
-from lab.system import engine, instruments, rules
+from lab.system import books, engine, instruments, rules
 from lab.system.engine import Book, Inputs
 from lab.system.instruments import Instrument, Registry
 from lab.system.rules import Rule, RuleSet
@@ -144,7 +144,7 @@ def yearly_cost(hold: int, std_cost: float) -> float:
 
 
 def test_the_calls_rule_stays_under_the_speed_limit_on_the_dearest_instrument_the_book_admits():
-    rule, book = rules.load_rules().rules["calls20"], engine.load_book()
+    rule, book = rules.load_rules().rules["calls20"], books.load_spec().book
     limit = config.load_config()["risk"]["max_cost_sr"]
     # 252 / 20 = 12.6 round trips a year at 0.01 a trip: 0.126
     cost = yearly_cost(rule.params["hold"], book.max_std_cost)
@@ -287,7 +287,7 @@ def test_meanrev_is_long_under_its_equilibrium_short_over_it_and_reads_no_later_
 
 
 def test_the_book_reads_the_one_volatility_target():
-    book = engine.load_book()
+    book = books.load_spec().book
     assert (book.capital, book.vol_target, book.buffer, book.exposure_cap) == (10_000.0, 0.20, 0.10, 1.0)
 
 

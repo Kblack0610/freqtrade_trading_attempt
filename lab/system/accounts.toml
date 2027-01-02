@@ -1,0 +1,12 @@
+# The accounts a book can run in (lab/system/books.py): what an account may hold and whether it may short. A book names
+# one. Every account has every key; an unknown key or a missing one stops the load with the account's name.
+#
+# capital  USD the book opens with on its first day; stored once in system_books and never read from here again
+# class    the instrument classes (instruments.toml) the account may hold: etf, crypto
+# short    whether the account may hold anything short; false overrides every instrument's own `short`
+
+# The engine's own paper account: no broker's terms, so it holds every class and may short.
+[account.model]
+capital = 10000.0
+class = ["etf", "crypto"]
+short = true

@@ -176,11 +176,12 @@ def _funding(assumed: float | None, okx: pd.Series | None, alt: pd.Series | None
     return rate.mask(gone), np.where(gone, "", src).astype(object)
 
 
-def simulate(book_name: str, book: Book, registry: Registry, rules: RuleSet, prep: Prepared, state: State,
+def simulate(book: Book, registry: Registry, rules: RuleSet, prep: Prepared, state: State,
              days: list[dt.date], final: Mapping[str, pd.Series]) -> Result:
     """Run `days` in order from `state` through engine.rebalance, one call per day. The days are consecutive calendar
-    days of `prep`. Returns the rows of system_forecasts, system_positions, system_fills and system_daily, the funding
-    sources of the coin-days and the state after the last day."""
+    days of `prep`. Returns the rows of system_forecasts, system_positions, system_fills and system_daily, each without
+    its book and run (store.write_result adds them), the funding sources of the coin-days and the state after the last
+    day."""
     out = Result()
     st = State(state.equity, dict(state.held), dict(state.pending))
     names = prep.names
@@ -216,7 +217,7 @@ def simulate(book_name: str, book: Book, registry: Registry, rules: RuleSet, pre
             st.held[n] = st.held.get(n, 0.0) + qty
             cost += fee
             at = final[n].get(pd.Timestamp(day))
-            out.fills.append((book_name, decided, n, qty, float(px), fee, at.to_pydatetime()))
+            out.fills.append((decided, n, qty, float(px), fee, at.to_pydatetime()))
             del st.pending[n]
 
         inputs = {}
@@ -226,17 +227,17 @@ def simulate(book_name: str, book: Book, registry: Registry, rules: RuleSet, pre
         corr = prep.ret.iloc[max(0, i + 1 - CORR_DAYS):i + 1].corr(min_periods=CORR_MIN)
         reb = engine.rebalance(book, registry, rules, inputs, st.held, corr)
         for line in reb.lines:
-            out.positions.append((book_name, day, line.name, line.price, line.combined, line.fdm, line.vol,
+            out.positions.append((day, line.name, line.price, line.combined, line.fdm, line.vol,
                                   line.cash_at_ten, line.weight, line.target_value, line.target, line.held, line.trade,
                                   line.action, line.reason))
             for r, f in line.forecasts.items():
                 if math.isfinite(f):
-                    out.forecasts.append((book_name, day, line.name, r, f, line.rule_weights.get(r, 0.0)))
+                    out.forecasts.append((day, line.name, r, f, line.rule_weights.get(r, 0.0)))
             if line.trade:
                 st.pending[line.name] = (day, line.trade)
         gross = sum(abs(h * prep.mark[i, names.index(n)]) for n, h in st.held.items() if h)
         pnl = move + funding + borrow - cost
         st.equity += pnl
-        out.daily.append((book_name, day, st.equity, pnl, cost, funding, gross, reb.idm, reb.scale, borrow))
+        out.daily.append((day, st.equity, pnl, cost, funding, gross, reb.idm, reb.scale, borrow))
     out.state = st
     return out

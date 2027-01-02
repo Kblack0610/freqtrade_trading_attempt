@@ -5,7 +5,7 @@ import re
 
 from markupsafe import escape
 
-from lab.system import engine, gates, store
+from lab.system import books, gates, store
 from lab.tests.test_web import (  # noqa: F401 (fixtures)
     LEDGER_DAY,
     fresh_now,
@@ -46,11 +46,11 @@ def test_results_shows_each_book_and_the_lockbox_note(stored, signed_in):  # noq
     conn, rows = stored
     page = signed_in[1].get("/results").text
     view = results.system_view(rows, {})
-    names = [b["name"] for b in view["books"]]
+    names = [b["name"] for b in view["runs"]]
     assert store.PAPER in names and store.REPLAY in names and store.BACKTEST in names
-    for b in view["books"]:
+    for b in view["runs"]:
         assert str(escape(b["note"])) in page and f"{b['equity']:,.0f}".replace(",", "") in page.replace(",", "")
-        assert b["ret"] == b["equity"] / engine.load_book().capital - 1
+        assert b["ret"] == b["equity"] / books.load_spec().book.capital - 1
     assert str(store.lockbox_start()) in page and "lockbox" in page
 
 

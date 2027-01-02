@@ -3,6 +3,7 @@ sim.Result into the four result tables. The only place lab/system reads or write
 see a connection.
 """
 
+import dataclasses
 import datetime as dt
 import hashlib
 import json
@@ -16,17 +17,19 @@ from lab.system.instruments import Registry
 from lab.system.sim import Market, Result, State
 
 TABLES = {
-    "system_forecasts": "book, day, instrument, rule, forecast, weight",
-    "system_positions": "book, day, instrument, price, combined, fdm, vol, cash_at_ten, weight, target_value, target, "
+    "system_forecasts": "book, run, day, instrument, rule, forecast, weight",
+    "system_positions": "book, run, day, instrument, price, combined, fdm, vol, cash_at_ten, weight, target_value, target, "
                         "held, trade, action, reason",
-    "system_fills": "book, day, instrument, qty, price, cost, filled_at",
-    "system_daily": "book, day, equity, pnl, cost, funding, gross, idm, scale, borrow",
+    "system_fills": "book, run, day, instrument, qty, price, cost, filled_at",
+    "system_daily": "book, run, day, equity, pnl, cost, funding, gross, idm, scale, borrow",
 }
-# The books: the daily pass, the paper days replayed on the closes stored now (run.py), and the replay to the lockbox.
+# The runs of a book (the `run` column; books.toml [run] notes each): the daily pass, the paper days replayed on the
+# closes stored now (run.py), and the replay to the lockbox.
 PAPER, REPLAY, BACKTEST = "paper", "replay", "backtest"
 # lab/system/survivorship.py's two replays: every binanceus pair listed at the time, and only the pairs still listed
 SURVIVORSHIP, SURVIVORS = "survivorship", "survivors"
-LOCKBOXED = {BACKTEST, SURVIVORSHIP, SURVIVORS}  # books that read history up to the lockbox, never a day past it
+RUNS = (PAPER, REPLAY, BACKTEST, SURVIVORSHIP, SURVIVORS)
+LOCKBOXED = {BACKTEST, SURVIVORSHIP, SURVIVORS}  # runs that read history up to the lockbox, never a day past it
 
 
 class LockboxError(Exception):
@@ -37,12 +40,12 @@ def lockbox_start() -> dt.date:
     return config.load_config()["lockbox"]["start"]
 
 
-def check_lockbox(book: str, days) -> None:
-    """A lockboxed book never holds a day from lockbox.start on: that look is held back for one final read."""
+def check_lockbox(run: str, days) -> None:
+    """A lockboxed run never holds a day from lockbox.start on: that look is held back for one final read."""
     start = lockbox_start()
     late = [d for d in days if d >= start]
-    if book in LOCKBOXED and late:
-        raise LockboxError(f"{book} rows from {min(late)} are past the lockbox date {start}")
+    if run in LOCKBOXED and late:
+        raise LockboxError(f"{run} rows from {min(late)} are past the lockbox date {start}")
 
 
 def _series(rows, value: int, index: int = 1) -> dict[str, pd.Series]:
@@ -88,47 +91,64 @@ def kucoin_funding(conn, by_symbol: dict[str, str]) -> dict[str, pd.Series]:
     return _series([(by_symbol[p], d, r) for p, d, r in kucoin], 2)
 
 
-def load_state(conn, book: str, capital: float) -> tuple[State, dt.date | None]:
-    """The book after its last stored day: equity, positions and the orders decided and not yet filled. None for the
-    day of a book with no rows, whose state is flat at `capital`."""
-    last = conn.execute("SELECT day, equity FROM system_daily WHERE book = %s ORDER BY day DESC LIMIT 1",
-                        (book,)).fetchone()
+def load_opening(conn, book: str, day: dt.date, capital: float) -> tuple[dt.date, float]:
+    """The book's opening day and capital from system_books, written on first sight of the book (`day` and `capital`
+    then) and never changed: a later change to the account's capital does not move a running book."""
+    conn.execute("INSERT INTO system_books (book, opened, capital) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
+                 (book, day, capital))
+    return conn.execute("SELECT opened, capital FROM system_books WHERE book = %s", (book,)).fetchone()
+
+
+def frozen(conn, spec):
+    """`spec` with the capital its book opened on, as `load_opening` stored it, so every run of a book (backtest, survivorship,
+    the gates) starts from the capital the paper run did. A book not yet opened keeps the account's capital."""
+    row = conn.execute("SELECT capital FROM system_books WHERE book = %s", (spec.name,)).fetchone()
+    return spec if row is None else dataclasses.replace(spec, book=dataclasses.replace(spec.book, capital=row[0]))
+
+
+def load_state(conn, book: str, run: str, capital: float) -> tuple[State, dt.date | None]:
+    """The run after its last stored day: equity, positions and the orders decided and not yet filled. None for the
+    day of a run with no rows, whose state is flat at `capital`."""
+    last = conn.execute("SELECT day, equity FROM system_daily WHERE book = %s AND run = %s ORDER BY day DESC LIMIT 1",
+                        (book, run)).fetchone()
     if last is None:
         return State(capital), None
-    held = dict(conn.execute("SELECT instrument, held FROM system_positions WHERE book = %s AND day = %s",
-                             (book, last[0])).fetchall())
+    held = dict(conn.execute("SELECT instrument, held FROM system_positions WHERE book = %s AND run = %s AND day = %s",
+                             (book, run, last[0])).fetchall())
     pending = {n: (d, q) for n, d, q in conn.execute(
         "SELECT p.instrument, p.day, p.trade FROM (SELECT DISTINCT ON (instrument) instrument, day, trade "
-        "FROM system_positions WHERE book = %s AND trade <> 0 ORDER BY instrument, day DESC) p "
-        "LEFT JOIN system_fills f ON f.book = %s AND f.day = p.day AND f.instrument = p.instrument "
-        "WHERE f.day IS NULL", (book, book)).fetchall()}
+        "FROM system_positions WHERE book = %s AND run = %s AND trade <> 0 ORDER BY instrument, day DESC) p "
+        "LEFT JOIN system_fills f ON f.book = %s AND f.run = %s AND f.day = p.day AND f.instrument = p.instrument "
+        "WHERE f.day IS NULL", (book, run, book, run)).fetchall()}
     return State(last[1], held, pending), last[0]
 
 
-def write_result(conn, book: str, result: Result, replace: bool = False) -> None:
-    """The result's rows into their tables, in one transaction; `replace` first deletes the book's rows (a replay
-    rewrites its book whole). A backtest row on or after the lockbox date raises before anything is written."""
-    check_lockbox(book, [r[1] for r in result.daily])
+def write_result(conn, book: str, run: str, result: Result, replace: bool = False) -> None:
+    """The result's rows into their tables under `book` and `run`, in one transaction; `replace` first deletes the
+    run's rows (a replay rewrites its run whole). A lockboxed run's row on or after the lockbox date raises before
+    anything is written."""
+    check_lockbox(run, [r[0] for r in result.daily])
     with conn.transaction():
         for table, cols in TABLES.items():
             if replace:
-                conn.execute(f"DELETE FROM {table} WHERE book = %s", (book,))
+                conn.execute(f"DELETE FROM {table} WHERE book = %s AND run = %s", (book, run))
             rows = getattr(result, table.removeprefix("system_"))
             with conn.cursor().copy(f"COPY {table} ({cols}) FROM STDIN") as cp:
                 for row in rows:
-                    cp.write_row(row)
+                    cp.write_row((book, run, *row))
 
 
-def read_book(conn, book: str) -> dict[str, pd.DataFrame]:
-    """A book's stored rows as frames, for lab/system/gates.py: daily (a row per day), held (units at the end of each
+def read_book(conn, book: str, run: str) -> dict[str, pd.DataFrame]:
+    """A run's stored rows as frames, for lab/system/gates.py: daily (a row per day), held (units at the end of each
     day, one column per instrument) and fills."""
     daily = pd.DataFrame(conn.execute("SELECT day, equity, pnl, cost, funding, gross, borrow FROM system_daily "
-                                      "WHERE book = %s ORDER BY day", (book,)).fetchall(),
+                                      "WHERE book = %s AND run = %s ORDER BY day", (book, run)).fetchall(),
                          columns=["day", "equity", "pnl", "cost", "funding", "gross", "borrow"])
-    held = pd.DataFrame(conn.execute("SELECT day, instrument, held FROM system_positions WHERE book = %s", (book,)).fetchall(),
-                        columns=["day", "instrument", "held"])
-    fills = pd.DataFrame(conn.execute("SELECT day, instrument, qty, price FROM system_fills WHERE book = %s ORDER BY day, "
-                                      "instrument", (book,)).fetchall(), columns=["day", "instrument", "qty", "price"])
+    held = pd.DataFrame(conn.execute("SELECT day, instrument, held FROM system_positions WHERE book = %s AND run = %s",
+                                     (book, run)).fetchall(), columns=["day", "instrument", "held"])
+    fills = pd.DataFrame(conn.execute("SELECT day, instrument, qty, price FROM system_fills WHERE book = %s AND run = %s "
+                                      "ORDER BY day, instrument", (book, run)).fetchall(),
+                         columns=["day", "instrument", "qty", "price"])
     for f in (daily, held, fills):
         f["day"] = pd.to_datetime(f["day"])
     return {"daily": daily.set_index("day").astype(float), "held": held.pivot(index="day", columns="instrument",

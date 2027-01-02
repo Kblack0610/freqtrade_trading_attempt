@@ -61,13 +61,14 @@ ON CONFLICT (id) DO UPDATE SET
 """
 # The paper book's newest day, when its pass wrote it, and its capital: the first day's equity before that day's pnl.
 # web/exporter.py reads the capital here too.
-# Not lab/system/store.py's PAPER by import: that pulls in the engine and scipy, 50 MB the watcher pod does not need
+# Not lab/system/books.py's MAIN and store.py's PAPER by import: that pulls in the engine and scipy, 50 MB the watcher pod does not need
 # (test_watcher checks the name).
 BOOK = """
-SELECT equity, written_at, (SELECT equity - pnl FROM system_daily WHERE book = %(book)s ORDER BY day LIMIT 1) AS capital
-FROM system_daily WHERE book = %(book)s ORDER BY day DESC LIMIT 1
+SELECT equity, written_at, (SELECT equity - pnl FROM system_daily WHERE book = %(book)s AND run = %(run)s ORDER BY day LIMIT 1)
+       AS capital
+FROM system_daily WHERE book = %(book)s AND run = %(run)s ORDER BY day DESC LIMIT 1
 """
-BOOK_NAME, BOOK_ROW = "paper", "system"
+BOOK_NAME, BOOK_RUN, BOOK_ROW = "main", "paper", "system"
 
 
 def step(prev: dict | None, seen: dict, now: dt.datetime, day_loss: float, held: bool = False) -> dict:
@@ -151,7 +152,7 @@ def tick(conn, day_loss: float, now: dt.datetime, lim: dict) -> None:
             row["stopped_at"] = row["stopped_at"] or now
         conn.execute(UPSERT, {"bot": name, **row, "seen_at": marked_at,
                               "state": "paused" if row["stopped_at"] else "running"})
-    book = conn.execute(BOOK, {"book": BOOK_NAME}).fetchone()
+    book = conn.execute(BOOK, {"book": BOOK_NAME, "run": BOOK_RUN}).fetchone()
     if book is not None:  # no paper day yet: the book has no row to step
         equity, written_at, capital = book
         row = step(prev.get(BOOK_ROW), {"dry_run": True, "state": "running", "capital": capital, "equity": equity},

@@ -109,11 +109,11 @@ def fill(conn, end=LOCKBOX + dt.timedelta(days=30)):
 def test_the_books_stop_at_the_lockbox_and_differ_by_the_delisted_pair(conn):
     fill(conn)
     results = sv.replay_books(conn)
-    for book in sv.BOOKS:
-        last = conn.execute("SELECT max(day) FROM system_daily WHERE book = %s", (book,)).fetchone()[0]
+    for book in sv.RUNS:
+        last = conn.execute("SELECT max(day) FROM system_daily WHERE book = 'main' AND run = %s", (book,)).fetchone()[0]
         assert last == LOCKBOX - dt.timedelta(days=1)
-    held = {b: {r[0] for r in conn.execute("SELECT DISTINCT instrument FROM system_positions WHERE book = %s", (b,))}
-            for b in sv.BOOKS}
+    held = {b: {r[0] for r in conn.execute("SELECT DISTINCT instrument FROM system_positions WHERE book = 'main' AND run = %s", (b,))}
+            for b in sv.RUNS}
     assert "DIE/USDT" in held[store.SURVIVORSHIP] and "DIE/USDT" not in held[store.SURVIVORS]
     assert results[store.SURVIVORSHIP].funding_days["assumed"] > 0, "no kucoin rate stored: the assumed rate, not zero"
 
@@ -121,7 +121,7 @@ def test_the_books_stop_at_the_lockbox_and_differ_by_the_delisted_pair(conn):
     assert g["gate"] == "survivorship" and "closes cover 100.0% of listed days" in g["value"]
 
     sv.replay_books(conn)  # a rerun rewrites both books whole
-    assert conn.execute("SELECT count(*) FROM system_daily WHERE book = %s", (store.SURVIVORS,)).fetchone()[0] == \
+    assert conn.execute("SELECT count(*) FROM system_daily WHERE book = 'main' AND run = %s", (store.SURVIVORS,)).fetchone()[0] == \
         len(results[store.SURVIVORS].daily)
 
 

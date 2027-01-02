@@ -6,15 +6,15 @@
 
 <h2 class="sec">Systematic book</h2>
 <p><strong class="{{ 'up' if state == 'ready' else 'down' if state == 'not ready' else '' }}">{{ state | capitalize }}.</strong> {{ verdict }}{% if scored_at %} <span class="muted">Scored {{ scored_at | ago }}.</span>{% endif %}</p>
-{% if books %}
+{% if runs %}
 <div class="scroll"><table>
-  <thead><tr><th>Book</th><th>What it is</th><th>From</th><th>To</th><th class="n">Days</th><th class="n">Equity</th><th class="n">Return</th></tr></thead>
+  <thead><tr><th>Run</th><th>What it is</th><th>From</th><th>To</th><th class="n">Days</th><th class="n">Equity</th><th class="n">Return</th></tr></thead>
   <tbody>
-  {% for b in books %}<tr><td>{{ b.name }}</td><td class="muted">{{ b.note }}</td><td>{{ b.first }}</td><td>{{ b.last }}</td><td class="n">{{ b.days | num(0) }}</td><td class="n">{{ b.equity | num(0) }}</td><td class="n {{ b.ret | tone }}">{{ b.ret | pct(1) }}</td></tr>
+  {% for b in runs %}<tr><td>{{ b.name }}</td><td class="muted">{{ b.note }}</td><td>{{ b.first }}</td><td>{{ b.last }}</td><td class="n">{{ b.days | num(0) }}</td><td class="n">{{ b.equity | num(0) }}</td><td class="n {{ b.ret | tone }}">{{ b.ret | pct(1) }}</td></tr>
   {% endfor %}
   </tbody>
 </table></div>
-<p class="muted">The backtest and survivorship books stop at the lockbox, {{ lockbox }}; what follows is held back for one final look. The paper book starts on its first real day.</p>
+<p class="muted">The backtest and survivorship runs stop at the lockbox, {{ lockbox }}; what follows is held back for one final look. The paper run starts on its first real day.</p>
 {% if backtest %}{{ backtest_chart | safe }}{% endif %}
 {% if paper %}{{ paper_chart | safe }}{% endif %}
 {% else %}<p class="muted">No book holds a day yet: the <code>system</code> job has not run.</p>{% endif %}

@@ -424,8 +424,8 @@ def test_system_metrics(conn):
 
     now = dt.datetime.now(dt.timezone.utc)
     day = now.date() - dt.timedelta(days=1)
-    daily = ("INSERT INTO system_daily (book, day, equity, pnl, cost, funding, gross, idm, scale) VALUES "
-             "(%s, %s, %s, %s, 0, 0, 0, 1, 1)")
+    daily = ("INSERT INTO system_daily (book, run, day, equity, pnl, cost, funding, gross, idm, scale) VALUES "
+             "('main', %s, %s, %s, %s, 0, 0, 0, 1, 1)")
     for book, first, newest in (("paper", 10_000.0, 10_200.0), ("replay", 10_000.0, 10_100.0)):
         conn.execute(daily, (book, day - dt.timedelta(days=1), first, 0.0))
         conn.execute(daily, (book, day, newest, newest - first))
@@ -438,7 +438,8 @@ def test_system_metrics(conn):
                  "(%s, %s, %s, 10000, 10200, 10200)", (BOOK_ROW, now, now - dt.timedelta(hours=20)))
     m = scrape(TraderCollector(db.connect))
     cfg = load_config()["watcher"]
-    assert m['trader_system_equity{book="paper"}'] == 10_200 and m['trader_system_equity{book="backtest"}'] == 15_000
+    assert m['trader_system_equity{book="main",run="paper"}'] == 10_200
+    assert m['trader_system_equity{book="main",run="backtest"}'] == 15_000
     assert m["trader_system_drift_ratio"] == pytest.approx(100 / 10_000)
     assert m["trader_system_drift_limit_ratio"] == cfg["book_drift"]
     assert m["trader_system_capital"] == 10_000
@@ -454,8 +455,8 @@ def test_a_book_with_no_replay_day_reports_no_drift(conn):
     from lab.core import db
     from web.exporter import TraderCollector
 
-    conn.execute("INSERT INTO system_daily (book, day, equity, pnl, cost, funding, gross, idm, scale) VALUES "
-                 "('paper', '2027-01-02', 10000, 0, 0, 0, 0, 1, 1)")
+    conn.execute("INSERT INTO system_daily (book, run, day, equity, pnl, cost, funding, gross, idm, scale) VALUES "
+                 "('main', 'paper', '2027-01-02', 10000, 0, 0, 0, 0, 1, 1)")
     m = scrape(TraderCollector(db.connect))
-    assert "trader_system_drift_ratio" not in m and m['trader_system_equity{book="paper"}'] == 10_000
+    assert "trader_system_drift_ratio" not in m and m['trader_system_equity{book="main",run="paper"}'] == 10_000
     assert m["trader_system_capital"] == 10_000  # the drawdown alert reads it before any replay

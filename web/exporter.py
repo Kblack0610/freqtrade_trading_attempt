@@ -17,7 +17,7 @@ from lab.core.db import connect
 from lab.events import paper_venues, quiet_limits, sweep_ages
 from lab.core.config import load_config
 from lab.futures.funding import swap_venues
-from lab.money.watcher import BOOK, BOOK_ROW
+from lab.money.watcher import BOOK, BOOK_NAME, BOOK_ROW, BOOK_RUN
 from lab.system import store
 from lab.system.instruments import load_registry
 from web.queries import METRIC_FUTURES
@@ -84,11 +84,11 @@ WHERE o.contracts > 0 AND a.venue <> 'alpaca'  -- the retired stock league's ord
 """
 # The systematic book (lab/system): each book's newest day, the paper's newest day beside the replay of the same day
 # (lab/system/run.py, none before its first replay), the paper's capital as the watcher reads it, and each instrument's newest close, read per instrument from the (instrument, day) key.
-SYSTEM_BOOKS = "SELECT DISTINCT ON (book) book, equity FROM system_daily ORDER BY book, day DESC"
+SYSTEM_BOOKS = "SELECT DISTINCT ON (book, run) book, run, equity FROM system_daily ORDER BY book, run, day DESC"
 SYSTEM_DRIFT = """
 SELECT p.equity AS paper, r.equity AS replay
-FROM system_daily p LEFT JOIN system_daily r ON r.book = %(replay)s AND r.day = p.day
-WHERE p.book = %(paper)s ORDER BY p.day DESC LIMIT 1
+FROM system_daily p LEFT JOIN system_daily r ON r.book = p.book AND r.run = %(replay)s AND r.day = p.day
+WHERE p.book = %(book)s AND p.run = %(paper)s ORDER BY p.day DESC LIMIT 1
 """
 SYSTEM_PRICES = """
 SELECT i AS instrument, (SELECT final_at FROM instrument_prices WHERE instrument = i ORDER BY day DESC LIMIT 1) AS newest
@@ -137,8 +137,8 @@ class TraderCollector:
                 newest = {r["input"]: r["newest"] for r in cur.execute(inputs.NEWEST).fetchall()}
                 registry = load_registry()
                 books = cur.execute(SYSTEM_BOOKS).fetchall()
-                drift = cur.execute(SYSTEM_DRIFT, {"paper": store.PAPER, "replay": store.REPLAY}).fetchone()
-                paper_book = cur.execute(BOOK, {"book": store.PAPER}).fetchone()
+                drift = cur.execute(SYSTEM_DRIFT, {"book": BOOK_NAME, "paper": store.PAPER, "replay": store.REPLAY}).fetchone()
+                paper_book = cur.execute(BOOK, {"book": BOOK_NAME, "run": BOOK_RUN}).fetchone()
                 prices = cur.execute(SYSTEM_PRICES, (list(registry.instruments),)).fetchall()
         except Exception:  # noqa: BLE001 - any failure is reported as the db being unreadable
             up.add_metric([], 0)
@@ -235,8 +235,9 @@ def system_metrics(now, registry, books, drift, paper_book, prices):
     """The systematic book: each book's equity, the paper's drift from the replay of its own days, and each
     instrument's price age beside its class's stale limit ([watcher] in lab/core/gates.toml)."""
     cfg = load_config()["watcher"]
-    yield family("trader_system_equity", "The book's equity on its newest day: paper, replay (the paper days replayed "
-                 "on the closes stored now) or backtest", ["book"], (([b["book"]], b["equity"]) for b in books))
+    yield family("trader_system_equity", "A book's equity on its newest day, by run: paper, replay (the paper days "
+                 "replayed on the closes stored now), backtest, survivorship or survivors", ["book", "run"],
+                 (([b["book"], b["run"]], b["equity"]) for b in books))
     capital = None if paper_book is None else paper_book["capital"]
     gap = None if drift is None or drift["replay"] is None else abs(drift["paper"] - drift["replay"]) / capital
     yield family("trader_system_capital", "The paper book's capital, its first day's opening equity", [], [([], capital)])

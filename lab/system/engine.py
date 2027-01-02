@@ -12,19 +12,15 @@ the forecast's size, signed.
 """
 
 import math
-import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from pathlib import Path
 
 import pandas as pd
 
-from lab.core import config, risk
+from lab.core import risk
 from lab.forecasts import CAP
 from lab.system.instruments import Registry, big_enough, cheap_enough
 from lab.system.rules import RuleSet
-
-BOOK = Path(__file__).resolve().parent / "book.toml"
 
 
 @dataclass(frozen=True)
@@ -35,14 +31,6 @@ class Book:
     exposure_cap: float
     max_std_cost: float
     min_blocks: float
-
-
-def load_book(path: Path = BOOK, gates: Path = config.CONFIG) -> Book:
-    """book.toml, with the volatility target of lab/core/gates.toml [risk]."""
-    raw = tomllib.loads(path.read_text())
-    target = risk.book_vol_target(config.load_config(gates)["risk"])
-    return Book(float(raw["capital"]), target, float(raw["buffer"]), float(raw["exposure_cap"]),
-                float(raw["max_std_cost"]), float(raw["min_blocks"]))
 
 
 def _ok(x: float | None) -> bool:
@@ -99,7 +87,7 @@ def idm(weights: Mapping[str, float], price_corr: pd.DataFrame | None) -> float:
 
 
 def exposure_scale(values: Mapping[str, float], capital: float, cap: float) -> float:
-    """The factor, at most 1, that brings the gross position value to `cap` times capital (book.toml exposure_cap)."""
+    """The factor, at most 1, that brings the gross position value to `cap` times capital (books.toml exposure_cap)."""
     gross = sum(abs(v) for v in values.values())
     return 1.0 if gross <= cap * capital else cap * capital / gross
 

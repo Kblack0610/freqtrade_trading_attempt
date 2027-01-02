@@ -35,6 +35,7 @@ from lab.core import taxonomy
 from lab.money import leagues as league_rows
 from lab.events import paper as paper_lab, paper_venues, sweep_ages as market_sweep_ages
 from lab.system import store as system_store
+from lab.system import books as system_books
 from web import auth, charts, exporter, history, lanes, nav, results, system
 from web import venues as venue_roster
 from web.queries import FUTURES_COVERAGE
@@ -330,16 +331,16 @@ def instruments_page(request: Request):
 
 
 @app.get("/instruments/{name}", response_class=HTMLResponse)
-def instrument_page(request: Request, name: str, book: str = system_store.PAPER, day: str = ""):
-    """One instrument's five-step calculation on one stored day of a book."""
+def instrument_page(request: Request, name: str, run: str = system_store.PAPER, day: str = ""):
+    """One instrument's five-step calculation on one stored day of the main book's run."""
     user_of(request)
     registry = system.load_registry()
     if name not in registry.instruments:
         raise HTTPException(404, f"No instrument named {name}")
-    if book not in system.BOOKS:
-        raise HTTPException(404, f"book is one of {', '.join(system.BOOKS)}")
-    found = system.steps(rows, name, book, parse_day(day, "day") if day else None, registry)
-    return page(request, "instrument.html", instrument=name, books=system.BOOKS, book_name=book, s=found)
+    if run not in system.RUNS:
+        raise HTTPException(404, f"run is one of {', '.join(system.RUNS)}")
+    found = system.steps(rows, name, run, parse_day(day, "day") if day else None, registry)
+    return page(request, "instrument.html", instrument=name, runs=system.RUNS, run=run, s=found)
 
 
 @app.get("/rules", response_class=HTMLResponse)
@@ -420,7 +421,7 @@ def status_page(request: Request):
             "recorder_ages": sweep_ages(), "inputs": {r["input"]: r["newest"] for r in rows(inputs_lab.NEWEST)},
             "bankroll": next(iter(rows("SELECT * FROM bankroll")), None), "watch": rows(KILL_SWITCH),
             "guard_lifted": guard_lab.GUARD_LIFTED, "prices": prices, "book_late_h": watcher["book_late_seconds"] / 3600,
-            "system_day": (rows(system.LAST_DAY, (system_store.PAPER, None, None)) or [None])[0]}
+            "system_day": (rows(system.LAST_DAY, (system_books.MAIN, system_store.PAPER, None, None)) or [None])[0]}
     shown = lanes.cards(read)
     return page(request, "status.html", lanes=shown, kpis=lanes.kpis(read, shown), prices=prices, futures=rows(FUTURES_COVERAGE))
 

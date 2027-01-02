@@ -9,7 +9,7 @@ import pytest
 from psycopg.rows import dict_row
 
 from lab.core import risk
-from lab.system import backtest, engine, run, store
+from lab.system import backtest, books, engine, run, store
 from lab.system.instruments import load_registry
 from lab.system.rules import load_rules
 from lab.tests.test_system_run import LOCKBOX, fill_prices, now_after
@@ -43,8 +43,8 @@ def stored(conn):
 
 def test_each_step_recomputes_from_the_stored_inputs(stored):
     conn, rows = stored
-    book = engine.load_book()
-    days = [r["day"] for r in rows("SELECT day FROM system_daily WHERE book = 'paper' ORDER BY day")]
+    book = books.load_spec().book
+    days = [r["day"] for r in rows("SELECT day FROM system_daily WHERE book = 'main' AND run = 'paper' ORDER BY day")]
     assert len(days) == 4
     checked = {"forecast": 0, "portfolio": 0, "trade": 0, "fill": 0, "excluded": 0}
     for day in days:
@@ -88,7 +88,7 @@ def test_each_step_recomputes_from_the_stored_inputs(stored):
                            "LIMIT 1", (name, day))[0]
                 assert close(f["qty"], p["trade"]) and close(f["price"], nxt["close"])
                 assert close(f["cost"], abs(f["qty"]) * f["price"] * inst.cost_bps / 1e4)
-                later = rows("SELECT held FROM system_positions WHERE book = 'paper' AND instrument = %s AND day = %s",
+                later = rows("SELECT held FROM system_positions WHERE book = 'main' AND run = 'paper' AND instrument = %s AND day = %s",
                              (name, nxt["day"]))
                 assert not later or close(later[0]["held"], p["held"] + f["qty"])
                 checked["fill"] += 1
@@ -98,11 +98,11 @@ def test_each_step_recomputes_from_the_stored_inputs(stored):
 def test_a_planted_wrong_input_fails_the_recompute(stored):
     """Control: the recompute catches a stored number that does not follow from its inputs."""
     conn, rows = stored
-    book = engine.load_book()
-    day = rows("SELECT max(day) AS day FROM system_daily WHERE book = 'paper'")[0]["day"]
-    name = rows("SELECT instrument FROM system_positions WHERE book = 'paper' AND day = %s AND vol IS NOT NULL "
+    book = books.load_spec().book
+    day = rows("SELECT max(day) AS day FROM system_daily WHERE book = 'main' AND run = 'paper'")[0]["day"]
+    name = rows("SELECT instrument FROM system_positions WHERE book = 'main' AND run = 'paper' AND day = %s AND vol IS NOT NULL "
                 "LIMIT 1", (day,))[0]["instrument"]
-    conn.execute("UPDATE system_positions SET cash_at_ten = cash_at_ten * 1.01 WHERE book = 'paper' AND day = %s "
+    conn.execute("UPDATE system_positions SET cash_at_ten = cash_at_ten * 1.01 WHERE book = 'main' AND run = 'paper' AND day = %s "
                  "AND instrument = %s", (day, name))
     p = system.steps(rows, name, store.PAPER, day, REG, RULES)["p"]
     assert not close(p["cash_at_ten"], engine.cash_at_ten(book.capital, book.vol_target, p["vol"]))
@@ -111,21 +111,21 @@ def test_a_planted_wrong_input_fails_the_recompute(stored):
 def test_the_pages_show_the_stored_numbers(stored, signed_in):  # noqa: F811
     conn, rows = stored
     client = signed_in[1]
-    day = rows("SELECT * FROM system_daily WHERE book = 'paper' ORDER BY day DESC LIMIT 1")[0]
+    day = rows("SELECT * FROM system_daily WHERE book = 'main' AND run = 'paper' ORDER BY day DESC LIMIT 1")[0]
     home = client.get("/").text
     assert f"{day['equity']:,.0f}" in home and f"Book on {day['day']}" in home
     assert all(f'href="/instruments/{n}?day={day["day"]}"' in home for n in REG.instruments)
     assert f"From {LOCKBOX}" in home and "held back" in home
 
-    p = rows("SELECT * FROM system_positions WHERE book = 'paper' AND day = %s AND instrument = 'BTC'",
+    p = rows("SELECT * FROM system_positions WHERE book = 'main' AND run = 'paper' AND day = %s AND instrument = 'BTC'",
              (day["day"],))[0]
     page = client.get(f"/instruments/BTC?day={day['day']}").text
     for step in ("1. Forecast", "2. Size", "3. Portfolio", "4. Buffer", "5. Execute"):
         assert step in page
     assert f"{p['combined']:,.2f}" in page and f"{p['cash_at_ten']:,.2f}" in page and f"{day['idm']:,.3f}" in page
 
-    replay = client.get("/instruments/BTC?book=backtest").text
-    last = rows("SELECT max(day) AS day FROM system_daily WHERE book = 'backtest'")[0]["day"]
+    replay = client.get("/instruments/BTC?run=backtest").text
+    last = rows("SELECT max(day) AS day FROM system_daily WHERE book = 'main' AND run = 'backtest'")[0]["day"]
     assert last < LOCKBOX and f"Day {last} of the backtest" in replay
 
     rules_page = client.get("/rules").text
@@ -133,7 +133,7 @@ def test_the_pages_show_the_stored_numbers(stored, signed_in):  # noqa: F811
     assert "not yet" not in rules_page  # the replay registered it
 
 
-@pytest.mark.parametrize("path", ["/instruments/NOPE", "/instruments/BTC?book=live", "/instruments/BTC?day=2027-13-01"])
+@pytest.mark.parametrize("path", ["/instruments/NOPE", "/instruments/BTC?run=live", "/instruments/BTC?day=2027-13-01"])
 def test_an_unknown_instrument_book_or_day_is_404(conn, signed_in, path):  # noqa: F811
     assert signed_in[1].get(path).status_code == 404
 
