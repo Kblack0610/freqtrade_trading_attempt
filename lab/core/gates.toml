@@ -129,7 +129,8 @@ min_live_days = 90
 min_live_btc_drop = 0.10
 min_live_stopouts = 1
 # Retire on decay, apart from the hard stop: a CUSUM over live trades against the out-of-sample low end alarms at
-# ln of this. If the edge is at least that low end, one false alarm takes this many live trades on average.
+# ln of this. If the edge is at least that low end, one false alarm takes at least this many live trades on average,
+# whatever the shape of the returns (metrics.cusum_decay).
 decay_false_alarm_trades = 1000
 
 

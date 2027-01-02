@@ -356,6 +356,60 @@ def test_confidence_sequence_separates_a_real_edge_and_never_widens():
     assert bad_hi[-1] < 0
 
 
+DECAY = {"min_member_trades": 30, "decay_false_alarm_trades": 1000}
+
+
+def _skewed(rng, n):
+    """Many small gains and rare large losses: a negated lognormal, mean 0 and deviation 1."""
+    s = 1.5
+    return (np.exp(s * s / 2) - np.exp(s * rng.normal(size=n))) / np.sqrt((np.exp(s * s) - 1) * np.exp(s * s))
+
+
+SHAPES = {"normal": lambda rng, n: rng.normal(size=n),
+          "fat-tailed": lambda rng, n: rng.standard_t(2.1, n) / np.sqrt(2.1 / 0.1),
+          "skewed": _skewed}
+
+
+def _normal_steps_alarm(live, base, lo):
+    """The normal log-likelihood ratio CUSUM that cusum_decay replaced, for the negative control."""
+    stat = 0.0
+    for v in lo / base.var(ddof=1) * (lo / 2 - live):
+        stat = max(0.0, stat + v)
+        if stat >= np.log(DECAY["decay_false_alarm_trades"]):
+            return True
+    return False
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_cusum_decay_keeps_its_false_alarm_bar_on_any_shape_of_return(shape):
+    """With the mean exactly at the low end, at most n / decay_false_alarm_trades of runs alarm within n steps. The
+    negative control: normal steps break that bar on the fat-tailed and the skewed returns."""
+    rng, lo, n, runs = np.random.default_rng(7), 0.005, 100, 2000
+    alarms = normal_alarms = 0
+    for _ in range(runs):
+        base, live = (lo + 0.01 * SHAPES[shape](rng, k) for k in (250, n))
+        alarms += metrics.cusum_decay(live, base, lo, DECAY)["at"] is not None
+        normal_alarms += _normal_steps_alarm(live, base, lo)
+    bar = n / DECAY["decay_false_alarm_trades"]
+    assert alarms / runs <= bar
+    assert (normal_alarms / runs > 1.5 * bar) == (shape != "normal")
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_cusum_decay_catches_an_edge_that_is_gone(shape):
+    rng, lo, runs = np.random.default_rng(8), 0.005, 200
+    caught = sum(metrics.cusum_decay(0.01 * SHAPES[shape](rng, 300), lo + 0.01 * SHAPES[shape](rng, 250), lo, DECAY)["at"]
+                 is not None for _ in range(runs))
+    assert caught / runs >= 0.9
+
+
+def test_cusum_decay_restarts_on_a_gain_over_the_base_samples_best_and_needs_an_edge():
+    base = np.random.default_rng(9).normal(0.005, 0.01, 250)
+    d = metrics.cusum_decay([-0.01] * 5 + [1.0], base, 0.005, DECAY)
+    assert d["peak"] > 0 and d["stat"] == 0 and d["at"] is None
+    assert metrics.cusum_decay([0.01], base, 0.0, DECAY) is None and metrics.cusum_decay([], base, 0.005, DECAY) is None
+
+
 def test_reconcile_splits_each_trade_into_delay_price_fee_and_missed():
     t = utc
     live = pd.DataFrame({"pair": ["BTC/USD", "ETH/USD", "SOL/USD"],

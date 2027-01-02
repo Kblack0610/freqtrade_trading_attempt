@@ -664,18 +664,24 @@ def bucket_spread(r: pd.Series, trend: pd.Series, c: dict) -> tuple[str | None, 
 
 
 def cusum_decay(live, base, lo: float | None, c: dict) -> dict | None:
-    """CUSUM of the log-likelihood ratio, no edge against the base sample's interval low end, over `live` in order:
-    normal steps with the base sample's variance, H0 mean `lo`, H1 mean zero. The statistic floors at zero, so old good
-    steps bank nothing; the bar is ln(decay_false_alarm_trades), Lorden's bound. None with nothing live or no edge to
-    decay from."""
+    """CUSUM over `live` in order of the log growth of a bet that the mean has fallen under `lo`, the base sample's
+    interval low end: each step is log(1 + lam (lo - x)). While the mean is at least `lo` that bet gains nothing on
+    average, whatever the shape of the returns, so the bar, ln(decay_false_alarm_trades), keeps its average run to a
+    false alarm on fat-tailed and skewed returns too (an e-detector: Shin, Ramdas and Rinaldo 2024), and a false alarm
+    within n steps has probability at most n / decay_false_alarm_trades.
+
+    lam is lo / variance, the growth-optimal bet to second order against a mean of zero, held to what the base sample's
+    best return cannot bankrupt; the bound assumes live returns stay under that best, and a rare one over it only
+    restarts the sum. The statistic floors at zero, so old good steps bank nothing. None with nothing live or no edge
+    to decay from."""
     x, r = np.asarray(live, dtype=float), np.asarray(base, dtype=float)
     if not len(x) or lo is None or lo <= 0 or len(r) < c["min_member_trades"] or not r.std(ddof=1):
         return None
-    var = r.var(ddof=1)
+    lam = min(lo / r.var(ddof=1), 1 / (r.max() - lo))
     bar = float(np.log(c["decay_false_alarm_trades"]))
     stat = peak = 0.0
     at = None
-    for i, v in enumerate((lo / var) * (lo / 2 - x), 1):
+    for i, v in enumerate(np.log1p(np.maximum(lam * (lo - x), -0.999999)), 1):
         stat = max(0.0, stat + v)
         peak = max(peak, stat)
         if at is None and stat >= bar:

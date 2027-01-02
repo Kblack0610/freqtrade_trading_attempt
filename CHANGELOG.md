@@ -31,6 +31,7 @@ Notable changes to the trader strategy repo, newest first. The image is built on
 
 ### Fixed
 
+- Gates: the "not decayed" gate (`metrics.cusum_decay`) no longer assumes normal returns. Each step is the log growth of a bet against the replay's low end, which holds `decay_false_alarm_trades` on fat-tailed and skewed returns; the normal steps raised up to three times the allowed false alarms on them (tr-709).
 - Markets: the history jobs (settled, bars, trades) and the per-venue request budget reconnect after a Postgres restart instead of failing the run; on 2027-01-01 a restart 46 min into history-trades failed it (ar-13247).
 - Site: the overview, `/live` and `/leagues` count only bots on the roster, by the rule the exporter already used (`ROSTER_SINCE` in `web/queries.py`). Before, 81 retired bots added 106 open trades and -14,494 USD to the crypto card. A retired bot's own page stays (tr-682).
 - Bias: the recursive check judges a `forecast` column in forecast points against the longest run, worst gap over `RECURSIVE_DAYS`, within 10 x the strategy's buffer (1 point), not as a percent, which flagged every forecast near 0. SystemD warms up 600 days, the shortest that holds it inside the buffer (worst 0.75 points on binance.us, against 3.9 at 300); every SystemD chunk and fold reruns once (tr-671).

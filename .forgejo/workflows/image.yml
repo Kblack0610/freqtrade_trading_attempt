@@ -4,6 +4,8 @@ name: image
 # jobs run in a container with no docker socket; `build` jobs get the pod's dind socket, so the
 # jobs that build the image run there. A `docker run` on `build` starts a sibling container on the
 # dind daemon: it sees the job network but not the job's checkout, so nothing here bind-mounts $PWD.
+# A pull request's jobs run in node:22-alpine: on a runner with a slow disk, unpacking node:22 (408 MB
+# compressed) took a job's whole 5 minutes before its first step (runs 172, 174 and 176).
 
 on:
   push:
@@ -24,9 +26,12 @@ jobs:
   secrets:
     runs-on: docker
     container:
-      image: node:22
+      image: node:22-alpine
     timeout-minutes: 10
     steps:
+      - name: Install git, bash and curl
+        shell: sh
+        run: apk add --no-cache git bash curl
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -46,9 +51,12 @@ jobs:
   quality:
     runs-on: docker
     container:
-      image: node:22
+      image: node:22-alpine
     timeout-minutes: 5
     steps:
+      - name: Install git, bash and curl
+        shell: sh
+        run: apk add --no-cache git bash curl
       - uses: actions/checkout@v4
       - uses: https://github.com/astral-sh/setup-uv@v6
         with:
@@ -68,9 +76,12 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: docker
     container:
-      image: node:22
+      image: node:22-alpine
     timeout-minutes: 5
     steps:
+      - name: Install git, bash and curl
+        shell: sh
+        run: apk add --no-cache git bash curl
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
