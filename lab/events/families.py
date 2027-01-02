@@ -198,8 +198,8 @@ class Longshot(Family):
         return []
 
 
-def _key(m: Market, key: str) -> str:
-    return m.series_id or "" if key == "series" else ""
+def _key(series_id: str | None, key: str) -> str:
+    return series_id or "" if key == "series" else ""
 
 
 def bucket(mid: float, width: float) -> int:
@@ -214,18 +214,29 @@ def _paid(r) -> float | None:
     return r.value if r.value is not None else {"yes": 1.0, "no": 0.0}.get(r.result)
 
 
-def fit(book: pd.DataFrame, markets: dict, resolutions: dict, before: dt.datetime, params: dict) -> dict:
-    """(key, bucket) -> (markets, yes paid) over the markets that settled before `before`, each entered on its
-    first row before `before` the way the strategy enters (module docstring)."""
-    before, width = pd.Timestamp(before), params["width"]
-    probe, table = Family(params), defaultdict(lambda: [0, 0.0])
-    for row in backtest._book(book[book["ts"] < before]).itertuples(index=False):
+def entries(book: pd.DataFrame, markets: dict, resolutions: dict, before: dt.datetime, params: dict) -> dict:
+    """market_id -> (entry time, series, mid, yes paid) of the markets that settled before `before`, each entered on
+    its first row the way the strategy enters (module docstring). A book that reaches `before` raises Lookahead."""
+    before = pd.Timestamp(before)
+    book = backtest._book(book)
+    if len(book) and book["ts"].iloc[-1] >= before:
+        raise Lookahead(f"calibration's training book reaches into the window that starts {before.date()}")
+    probe, out = Family(params), {}
+    for row in book.itertuples(index=False):
         m, r = markets.get(row.market_id), resolutions.get(row.market_id)
         paid = _paid(r)
         if m is None or paid is None or pd.Timestamp(r.settled_at) >= before or not (q := probe.entry(row, m)):
             continue
         probe.seen.add(row.market_id)
-        t = table[(_key(m, params["key"]), bucket((q[0] + q[1]) / 2, width))]
+        out[row.market_id] = (row.ts, m.series_id, (q[0] + q[1]) / 2, paid)
+    return out
+
+
+def fit(entered: dict, params: dict) -> dict:
+    """(key, bucket) -> (markets, yes paid) over the training entries (entries)."""
+    table = defaultdict(lambda: [0, 0.0])
+    for _, series, mid, paid in entered.values():
+        t = table[(_key(series, params["key"]), bucket(mid, params["width"]))]
         t[0], t[1] = t[0] + 1, t[1] + paid
     return {k: tuple(v) for k, v in table.items()}
 
@@ -246,7 +257,7 @@ class Calibration(Family):
     def on_book(self, row, m):
         if row.ts < self.before or not (q := self.entry(row, m)):
             return []
-        fair = self.rate(_key(m, self.params["key"]), (q[0] + q[1]) / 2)
+        fair = self.rate(_key(m.series_id, self.params["key"]), (q[0] + q[1]) / 2)
         return self.order(row, None if fair is None else side_for(fair, *q, self.params["edge"]), fair)
 
 
@@ -715,17 +726,8 @@ def done_dates(conn, venue: str) -> set:
         "SELECT unit FROM market_backfill WHERE venue = %s AND job = 'bars' AND done", (venue,))}
 
 
-def trained(params: dict, train: tuple, start: dt.date) -> Calibration:
-    """A calibration variant fitted on its training book, which must end before the window starts."""
-    book, markets, resolutions = train
-    before = _midnight(start)
-    if len(book) and pd.to_datetime(book["ts"], utc=True).max() >= pd.Timestamp(before):
-        raise Lookahead(f"calibration's training book reaches into the window that starts {start}")
-    return Calibration(params, fit(book, markets, resolutions, before, params), before)
-
-
 class Loader:
-    """Books for one window at a time, so a run holds at most one window's bars and one training span."""
+    """Books for one window at a time, so a run holds at most one window's bars and one day of training bars."""
 
     def __init__(self, conn, fs, venue: str, cfg: dict):
         self.conn, self.fs, self.venue, self.cfg, self.cache = conn, fs, venue, cfg, {}
@@ -737,7 +739,7 @@ class Loader:
         recorder's quotes up to LEAD before; any other venue's bars."""
         if not self.sportsbook:
             book = self.bars(start, end)
-            self.known = self.metadata(book, start, end)
+            self.known = self.metadata(book["market_id"].unique(), start, end)
             return book
         c = self.cfg
         ids = [r[0] for r in self.conn.execute(
@@ -756,26 +758,37 @@ class Loader:
             self._meetings = meetings_of(self.conn, self.venue)
         return self._meetings
 
+    def bars_root(self) -> str:
+        return f"{self.cfg['recorder']['bucket']}/{self.cfg['history']['prefix']}/bars"
+
     def bars(self, start: dt.date, end: dt.date) -> pd.DataFrame:
         c = self.cfg
-        return backtest.load_bars(self.fs, f"{c['recorder']['bucket']}/{c['history']['prefix']}/bars", self.venue,
-                                  start, end, c["backtest"]["bar_volume_share"],
+        return backtest.load_bars(self.fs, self.bars_root(), self.venue, start, end, c["backtest"]["bar_volume_share"],
                                   c["backtest"].get("bars", {}).get(self.venue))
 
-    def metadata(self, book: pd.DataFrame, start: dt.date, end: dt.date) -> tuple[dict, dict]:
+    def metadata(self, ids, start: dt.date, end: dt.date) -> tuple[dict, dict]:
         c = self.cfg
-        return backtest.load_markets(self.conn, self.venue, book["market_id"].unique(), fs=self.fs,
+        return backtest.load_markets(self.conn, self.venue, ids, fs=self.fs,
                                      root=f"{c['recorder']['bucket']}/{c['archive']['prefix']}", span=(start, end))
 
     def window(self) -> None:
         self.cache, self.known, self.fairs = {}, None, {}
 
-    def train(self, start: dt.date, days: int) -> tuple:
-        key = ("train", days, start)
+    def train(self, start: dt.date, params: dict) -> dict:
+        """The entries of the `train_days` before the window, its bars read one settle date at a time so no second
+        month of them is ever held. The markets' metadata is one read for the span: a read a date costs the database
+        minutes each. A market with bars under two dates keeps its earliest entry. Variants that enter alike share
+        the entries."""
+        days = params["train_days"]
+        key = ("train", start, days, params["hours"], params["max_spread"])
         if key not in self.cache:
-            first = start - dt.timedelta(days=days)
-            tb = self.bars(first, start)
-            self.cache[key] = (tb, *self.metadata(tb, first, start))
+            first, held = start - dt.timedelta(days=days), {}
+            known = self.metadata(backtest.bar_markets(self.fs, self.bars_root(), self.venue, first, start), first, start)
+            for d in span(first, start):
+                for mid, e in entries(self.bars(d, d + dt.timedelta(days=1)), *known, _midnight(start), params).items():
+                    if mid not in held or e[0] < held[mid][0]:
+                        held[mid] = e
+            self.cache[key] = held
         return self.cache[key]
 
     def observations(self, start: dt.date, end: dt.date) -> Forecasts | None:
@@ -819,7 +832,7 @@ def strategy(family: str, params: dict, loader: Loader, start: dt.date, end: dt.
         days = params["train_days"]
         if not all(d in done for d in span(start - dt.timedelta(days=days), start)):
             return None
-        return trained(params, loader.train(start, days), start)
+        return Calibration(params, fit(loader.train(start, params), params), _midnight(start))
     if family == "weather":
         f = loader.forecasts(start, end)
         return None if f is None else Weather(params, f, inputs.load())

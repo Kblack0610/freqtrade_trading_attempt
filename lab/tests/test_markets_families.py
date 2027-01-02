@@ -86,19 +86,17 @@ CAL = {**BASE, "hours": 168, "width": 0.05, "prior": 10, "min_n": 30, "key": "al
 def test_fit_counts_only_markets_that_settled_before_the_window():
     book, markets, resolutions = calibration_data()
     before = at(48)
-    table = families.fit(book, markets, resolutions, before, CAL)
+    table = families.fit(families.entries(book, markets, resolutions, before, CAL), CAL)
     assert table == {("", 6): (40, 30.0)}
     # negative control: the same markets settling after the window opens are not known yet
     late = {k: res(k, r.result, settled_h=60) for k, r in resolutions.items()}
-    assert families.fit(book, markets, late, before, CAL) == {}
-    # and rows from inside the window are never fitted on
-    assert families.fit(book, markets, resolutions, at(0), CAL) == {}
+    assert families.entries(book, markets, late, before, CAL) == {}
 
 
 def test_calibration_buys_yes_when_the_base_rate_beats_the_ask_and_never_before_the_window():
     book, markets, resolutions = calibration_data()
     before = at(48)
-    s = Calibration(CAL, families.fit(book, markets, resolutions, before, CAL), before)
+    s = Calibration(CAL, families.fit(families.entries(book, markets, resolutions, before, CAL), CAL), before)
     # (30 + 10 * 0.325) / 50 = 0.665 against an ask of 0.31
     assert s.rate("", 0.30) == pytest.approx(0.665)
     m = market("X", close_h=100)
@@ -111,7 +109,7 @@ def test_calibration_buys_yes_when_the_base_rate_beats_the_ask_and_never_before_
 def test_calibration_by_series_keeps_each_series_apart():
     book, markets, resolutions = calibration_data()
     p = {**CAL, "key": "series"}
-    s = Calibration(p, families.fit(book, markets, resolutions, at(48), p), at(48))
+    s = Calibration(p, families.fit(families.entries(book, markets, resolutions, at(48), p), p), at(48))
     assert s.on_book(row("X", 50, 0.29, 0.31), market("X", 100, series="OTHER")) == []
     assert sides(s.on_book(row("Y", 50, 0.29, 0.31), market("Y", 100, series="S"))) == [("Y", "yes")]
 
@@ -230,12 +228,47 @@ def test_a_window_is_a_whole_month_whose_every_settle_date_is_backfilled():
 
 def test_a_training_book_that_reaches_into_its_window_raises_lookahead():
     book, markets, resolutions = calibration_data()
-    start = (T0 + dt.timedelta(days=30)).date()
-    families.trained(CAL, (book, markets, resolutions), start)  # ends before the window: fine
-    peek = pd.concat([book, pd.DataFrame([{"market_id": "T0", "ts": pd.Timestamp(start, tz="UTC"), "bid": 0.29,
+    start = T0 + dt.timedelta(days=30)
+    families.entries(book, markets, resolutions, start, CAL)  # ends before the window: fine
+    peek = pd.concat([book, pd.DataFrame([{"market_id": "T0", "ts": pd.Timestamp(start), "bid": 0.29,
                                            "ask": 0.31, "depth_yes": 1, "depth_no": 1}])], ignore_index=True)
     with pytest.raises(Lookahead):
-        families.trained(CAL, (peek, markets, resolutions), start)
+        families.entries(peek, markets, resolutions, start, CAL)
+
+
+def test_training_reads_one_settle_date_at_a_time_and_fits_what_the_whole_span_would(monkeypatch):
+    """tr-767: a month of training bars held beside the window's book passed the job's memory limit."""
+    start, days = dt.date(2026, 11, 1), 30
+    first, by_date, markets, resolutions = start - dt.timedelta(days=days), {}, {}, {}
+    for i, d in enumerate(families.span(first, start)):
+        noon = pd.Timestamp(d, tz="UTC") + pd.Timedelta(hours=12)
+        rows = []
+        for n in range(3):
+            mid, bid = f"M{i}-{n}", 0.10 + 0.2 * n
+            rows += [(mid, noon - pd.Timedelta(hours=h), bid + h / 100, bid + h / 100 + 0.02, 1.0, 1.0) for h in (2, 1)]
+            markets[mid] = Market(mid, "EV", f"S{n}", mid, None, "binary", None, noon)
+            resolutions[mid] = Resolution(mid, "yes" if (i + n) % 3 else "no", None, noon, 100.0)
+        by_date[d] = rows
+    # one market with bars under two dates, the earlier bar under the later date, which is the one it enters on
+    by_date[first + dt.timedelta(days=5)].append(("M4-0", pd.Timestamp(first, tz="UTC"), 0.50, 0.52, 1.0, 1.0))
+    frame = lambda rows: backtest._book(pd.DataFrame(rows, columns=backtest.BOOK))  # noqa: E731
+    asked = []
+
+    def bars(self, a, b):
+        asked.append((b - a).days)
+        return frame([r for d in families.span(a, b) for r in by_date[d]])
+
+    monkeypatch.setattr(families.Loader, "bars", bars)
+    monkeypatch.setattr(backtest, "bar_markets", lambda fs, root, venue, a, b: sorted(markets))
+    monkeypatch.setattr(families.Loader, "metadata", lambda self, ids, a, b: (markets, resolutions))
+    loader = families.Loader(None, None, "kalshi", CFG)
+    whole = families.entries(frame([r for rows in by_date.values() for r in rows]), markets, resolutions,
+                             pd.Timestamp(start, tz="UTC"), CAL)
+    for key in ("all", "series"):
+        p = {**CAL, "key": key, "train_days": days}
+        table = families.fit(loader.train(start, p), p)
+        assert table == families.fit(whole, p) and sum(n for n, _ in table.values()) == 3 * days
+    assert asked == [1] * days  # one day a read, and variants that enter alike share the pass
 
 
 FIRST, TODAY = dt.date(2026, 3, 1), dt.date(2026, 11, 14)  # March to September test, October the lockbox

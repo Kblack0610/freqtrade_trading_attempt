@@ -292,8 +292,8 @@ def test_a_bar_window_replays_and_scores_the_same_from_either_store(conn, window
     assert after[1]["B"].volume is None
     assert all(m.close_time.tzinfo is UTC for m in after[0].values())
     assert all(r.settled_at.tzinfo is UTC for r in after[1].values())
-    _, train_markets, train_res = loader.train(end, 1)
-    assert (train_markets, train_res) == before[:2]
+    entered = loader.train(end, {"train_days": 1, "hours": 24, "max_spread": 0.05})
+    assert {mid: e[3] for mid, e in entered.items()} == {mid: families._paid(r) for mid, r in before[1].items()}
 
 
 def test_archive_reads_keep_live_rows_and_bound_the_venue_dates_and_ids(conn, window, fs):

@@ -258,6 +258,24 @@ def test_load_bars_models_a_close_only_bar_into_a_quote_and_depth(tmp_path):
     assert (served.bid, served.ask, served.depth_yes) == (0.3, 0.32, 4.0)  # what a bar serves is kept
 
 
+def test_a_months_bars_share_their_ids_and_are_not_copied_to_be_sorted_again(tmp_path):
+    """28 million Polymarket rows with an id string each filled the families job's memory (tr-767)."""
+    from lab.events.history import SCHEMAS
+    fs, root = pafs.LocalFileSystem(), str(tmp_path / "bars")
+    fs.create_dir(f"{root}/venue=kalshi", recursive=True)
+    for day in (1, 0):  # the later settle date holds the earlier bars, and B is written before A
+        rows = [(mid, T0 + dt.timedelta(hours=h - 2 * day)) for h in (1, 0) for mid in ("B", "A")]
+        pq.write_table(pa.Table.from_pylist([{"venue": "kalshi", "market_id": mid, "ts": ts, "period_s": 3600, "bid": 0.4,
+                                              "ask": 0.5, "volume": 200.0} for mid, ts in rows], schema=SCHEMAS["bars"]),
+                       f"{root}/venue=kalshi/date={T0.date() + dt.timedelta(days=day)}.parquet", filesystem=fs)
+    b = backtest.load_bars(fs, root, "kalshi", T0.date(), T0.date() + dt.timedelta(days=2), 0.1)
+    assert list(zip(b["market_id"], b["ts"])) == [(mid, T0 + dt.timedelta(hours=h)) for h in range(-2, 2) for mid in "AB"]
+    assert b["market_id"].dtype == object and len({id(mid) for mid in b["market_id"]}) <= 4  # one a market and object
+    assert backtest._book(b) is b
+    swapped = b.iloc[[1, 0, *range(2, 8)]].reset_index(drop=True)  # A and B tie on ts, so only the id is out of order
+    pd.testing.assert_frame_equal(backtest._book(swapped), b)
+
+
 def test_polymarket_global_bars_are_modelled_so_longshot_orders():
     from lab.events.families import Longshot
     from lab.market import take

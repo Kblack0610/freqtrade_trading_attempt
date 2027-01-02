@@ -85,7 +85,20 @@ def _days(start: dt.date, end: dt.date) -> list[str]:
     return [(start + dt.timedelta(days=i)).isoformat() for i in range((end - start).days)]
 
 
+def _ordered(df: pd.DataFrame) -> bool:
+    """Whether df is already what _book returns, so a month's book is not copied to be sorted again."""
+    if list(df.columns) != BOOK or str(df["ts"].dtype) != "datetime64[ns, UTC]" or not isinstance(df.index, pd.RangeIndex) \
+            or df.index.start != 0 or df.index.step != 1 or not df["ts"].is_monotonic_increasing:
+        return False
+    ts = df["ts"].to_numpy(dtype="datetime64[ns]")
+    tied = np.flatnonzero(ts[1:] == ts[:-1])
+    ids = df["market_id"].to_numpy(dtype=object)
+    return all(ids[i] <= ids[i + 1] for i in tied)
+
+
 def _book(df: pd.DataFrame) -> pd.DataFrame:
+    if _ordered(df):
+        return df
     df = df.assign(ts=pd.to_datetime(df["ts"], utc=True).astype("datetime64[ns, UTC]"))
     return df[BOOK].sort_values(["ts", "market_id"], kind="stable").reset_index(drop=True)
 
@@ -126,6 +139,18 @@ def load_quotes(fs: pafs.FileSystem, root: str, venue: str, start: dt.date, end:
     return _book(q.assign(depth_yes=q["ask_size"], depth_no=q["bid_size"]))
 
 
+def _bar_objects(fs: pafs.FileSystem, root: str, venue: str, start: dt.date, end: dt.date) -> list[str]:
+    """The stored bars objects of the settle dates start to end, end exclusive, oldest first."""
+    keys = [f"{root}/venue={venue}/date={d}.parquet" for d in _days(start, end)]
+    return [k for k in keys if fs.get_file_info(k).type == pafs.FileType.File]
+
+
+def bar_markets(fs: pafs.FileSystem, root: str, venue: str, start: dt.date, end: dt.date) -> list[str]:
+    """The ids of the markets load_bars would return bars of, read without the bars."""
+    return sorted({mid for key in _bar_objects(fs, root, venue, start, end)
+                   for mid in pc.unique(pq.read_table(key, filesystem=fs, columns=["market_id"])["market_id"]).to_pylist()})
+
+
 def load_bars(fs: pafs.FileSystem, root: str, venue: str, start: dt.date, end: dt.date, share: float,
               model: dict | None = None) -> pd.DataFrame:
     """The backfill's bars (<root>/venue=<v>/date=<d>.parquet, d the settle date) of every market settled start to
@@ -133,23 +158,29 @@ def load_bars(fs: pafs.FileSystem, root: str, venue: str, start: dt.date, end: d
     `model` ([backtest.bars.<venue>]) stands in for what a venue's bars do not serve: a null bid or ask is the
     close less or plus half `spread`, and a null volume gives each side `depth` contracts. Either key may be left out
     (Polymarket US bars serve a bid and ask but no close or volume, so its model has only `depth`)."""
-    parts = []
-    for d in _days(start, end):
-        key = f"{root}/venue={venue}/date={d}.parquet"
-        if fs.get_file_info(key).type == pafs.FileType.File:
-            parts.append(pq.read_table(key, filesystem=fs,
-                                       columns=["market_id", "ts", "bid", "ask", "close", "volume"]).to_pandas())
+    # Each object is cut to the book's columns as it is read, and its market ids are read as a dictionary so the rows
+    # of a market share one string: a copy of the id a row is what filled the job's memory (tr-767).
+    parts = [_bar_rows(pq.read_table(key, filesystem=fs, columns=["market_id", "ts", "bid", "ask", "close", "volume"],
+                                     read_dictionary=["market_id"]).to_pandas(), share, model or {})
+             for key in _bar_objects(fs, root, venue, start, end)]
     if not parts:
         return _empty()
     b = pd.concat(parts, ignore_index=True)
+    del parts
+    return _book(b)
+
+
+def _bar_rows(b: pd.DataFrame, share: float, model: dict) -> pd.DataFrame:
+    """One object's bars as unsorted book rows (load_bars)."""
     bid, ask = b["bid"].astype(float), b["ask"].astype(float)
     depth = b["volume"].astype(float) * share
-    if model and "spread" in model:
+    if "spread" in model:
         close, half = b["close"].astype(float), model["spread"] / 2
         bid, ask = bid.fillna(close - half), ask.fillna(close + half)
-    if model and "depth" in model:
+    if "depth" in model:
         depth = depth.fillna(float(model["depth"]))
-    return _book(b.assign(bid=bid, ask=ask, depth_yes=depth, depth_no=depth))
+    return pd.DataFrame({"market_id": b["market_id"].astype(object), "ts": b["ts"], "bid": bid, "ask": ask, "depth_yes": depth,
+                         "depth_no": depth})
 
 
 def _metadata_row(cls, row):
