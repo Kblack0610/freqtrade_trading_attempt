@@ -25,8 +25,7 @@ def seed_of(*parts: object) -> int:
 
 def daily_returns(trades: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp, wallet: float) -> pd.DataFrame:
     """One backtest's trades, each booked whole on its close date, as daily returns on its compounding wallet: for a
-    contract that settles once and a stock replay (lab/events/backtest.py). A crypto position is marked every day instead
-    (marked_returns).
+    contract that settles once and a stock replay (lab/events/backtest.py).
 
     Each day's return is that day's realized profit over the balance at the start of the day, so
     chunks that each start from `wallet` chain into one series. Days run from start to end,
@@ -44,73 +43,8 @@ def daily_returns(trades: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp, 
     return pd.DataFrame({"day": days.date, "ret": ret.to_numpy(), "pnl": pnl.to_numpy(), "trades": count.to_numpy()})
 
 
-HELD = 1e-6  # coins left after a trade's last order, as a share of those bought, above which it is still open, not dust
-
-
-def marked_returns(trades: pd.DataFrame, closes: dict[str, pd.Series], start: pd.Timestamp, end: pd.Timestamp,
-                   wallet: float) -> pd.DataFrame:
-    """One backtest's days marked to market: equity is cash plus every open position at the day's close, and a day's
-    return is its change in equity over the equity it started with. Days run from start to end, end exclusive; an order
-    filled at or after `end` (the backtest closing what is still open) belongs to the last day. A trade whose orders
-    leave coins held (no closing order: the walk-forward drops a force exit) is held to the last day, valued at its close.
-
-    trades: pair, close_date, fee_open, fee_close and orders (backtest_trades.orders). closes: pair -> close by UTC day.
-    Three more columns, each a share of the equity the day started with: cost (fees paid), traded (value bought and
-    sold) and held (the position's value, averaged over the day's hours).
-    """
-    days = pd.date_range(utc(start).normalize(), utc(end).normalize(), freq="D", inclusive="left")
-    n = len(days)
-    cash, value, cost, traded, held = (np.zeros(n) for _ in range(5))
-    count = np.zeros(n, dtype=int)
-    for pair, group in trades.groupby("pair") if n and len(trades) else ():
-        price = closes[pair].reindex(days).ffill().to_numpy(dtype=float)
-        for t in group.itertuples():
-            units, hours = np.zeros(n), np.zeros(n)  # change in coins on a day, and that change over the day's rest
-            at = [(pd.Timestamp(o["ts"], unit="ms", tz="UTC") - days[0]) / pd.Timedelta(days=1) for o in t.orders]
-            for when, o in zip(at, t.orders):
-                i = min(int(when), n - 1)
-                side, fee = (1, t.fee_open) if o["entry"] else (-1, t.fee_close)
-                notional = o["amount"] * o["price"]
-                units[i] += side * o["amount"]
-                hours[i] += side * o["amount"] * (1 - min(when - i, 1.0))
-                cash[i] -= side * notional + fee * notional
-                cost[i] += fee * notional
-                traded[i] += notional
-            first, last = min(int(min(at)), n - 1), min(int(max(at)), n - 1)
-            coins = np.cumsum(units)
-            bought = sum(o["amount"] for o in t.orders if o["entry"])
-            if coins[-1] > HELD * bought:  # still held at the end: marked through the last day
-                last = n - 1
-            else:
-                coins[last:] = 0.0  # the last order closes the trade; what the sum leaves is float dust
-            span = slice(first, last + 1)
-            if np.isnan(price[span]).any():
-                raise ValueError(f"{pair}: no daily close to mark a position held from {days[first]:%Y-%m-%d}")
-            value[span] += coins[span] * price[span]
-            held[span] += (np.concatenate(([0.0], coins[:-1])) + hours)[span] * price[span]
-            count[last] += 1
-    equity_ = wallet + np.cumsum(cash) + value
-    before = np.concatenate(([wallet], equity_[:-1])) if n else equity_
-    share = np.divide(1.0, before, out=np.zeros(n), where=before > 0)
-    pnl = equity_ - before
-    return pd.DataFrame({"day": days.date, "ret": np.maximum(pnl * share, -1.0), "pnl": pnl, "trades": count,
-                         "cost": cost * share, "traded": traded * share, "held": held * share})
-
-
-def order_costs(trades: pd.DataFrame) -> pd.DataFrame:
-    """trades with each one's fees from its orders: fee_ratio, the fees of one round trip (fees over half the value bought
-    and sold), and gross_ratio, its profit before fees over the most it had staked, as profit_ratio is after them."""
-    def of(t) -> tuple[float, float]:
-        value = [(o["amount"] * o["price"], t.fee_open if o["entry"] else t.fee_close) for o in t.orders]
-        fees = sum(v * f for v, f in value)
-        return 2 * fees / sum(v for v, _ in value), (t.profit_abs + fees) / t.max_stake_amount
-
-    got = [of(t) for t in trades.itertuples()]
-    return trades.assign(fee_ratio=[f for f, _ in got], gross_ratio=[g for _, g in got])
-
-
 def fill_costs(trades: pd.DataFrame) -> pd.DataFrame:
-    """trades with the same two columns for a trade of one fill and one settlement: gross is close over open, and the fee
+    """trades with gross_ratio and fee_ratio, for a trade of one fill and one settlement: gross is close over open, and the fee
     is what the net return lacks of it."""
     gross = (trades["close_rate"] / trades["open_rate"] - 1.0).where(trades["open_rate"] > 0)
     return trades.assign(gross_ratio=gross, fee_ratio=gross - trades["profit_ratio"])
@@ -212,8 +146,7 @@ def cluster_mean_ci(x: np.ndarray, groups: np.ndarray, seed: int, samples: int =
 
 
 def expectancy_interval(returns, seed: int, cfg: dict, groups=None) -> dict:
-    """Per-trade net returns in time order with the mean's block-bootstrap interval: what confidence.scores reads. Its callers
-    are walk-forward folds and the event and stock backtests. With `groups` (each trade's
+    """Per-trade net returns in time order with the mean's block-bootstrap interval. With `groups` (each trade's
     event) the bootstrap resamples whole events instead of blocks, since contracts on one event move together."""
     x = np.asarray(returns, dtype=float)
     lo, hi = (block_mean_ci(x, seed, level=cfg["expectancy_level"]) if groups is None else
@@ -256,29 +189,11 @@ def exposure(trades: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp) -> fl
     return covered / span
 
 
-def hold_excess(daily: pd.DataFrame, close: pd.Series, capital: float, seed: int, samples: int = 1000, block: int = 10,
-                level: float = 0.90) -> tuple:
-    """Annual return over holding BTC with the same share of capital, with a block-bootstrap interval.
-
-    daily: day, ret. close: BTC daily close by day. Each day's excess is the strategy's return less
-    `capital` times BTC's, so a long-only strategy that only rode the market scores about zero.
-    """
-    both = daily.set_index("day")[["ret"]].join(close.pct_change().rename("btc"), how="inner").dropna()
-    if len(both) < 2 * block:
-        return None, None, None
-    x = (both["ret"] - capital * both["btc"]).to_numpy(dtype=float)
-    means = block_sample(x, block, samples, np.random.default_rng(seed)).mean(axis=1)
-    lo, hi = np.quantile(means, [(1 - level) / 2, (1 + level) / 2])
-    return float(x.mean() * risk.YEAR), float(lo * risk.YEAR), float(hi * risk.YEAR)
-
-
 def window_metrics(daily: pd.DataFrame, trades: pd.DataFrame, seed: int, event: bool = False) -> dict:
     """Everything the Strategies page shows for one strategy x exchange x window.
 
-    daily: day, ret (one row per day), with cost, traded and held when the days are marked (marked_returns). trades:
-    open_date, close_date, open_rate, min_rate, profit_ratio, profit_abs, gross_ratio and fee_ratio (order_costs or
-    fill_costs). Marked days give turnover and a year's cost straight from the orders sent; a trade that settles once is
-    one round trip, so there the trade count does.
+    daily: day, ret (one row per day), trades: open_date, close_date, open_rate, min_rate,
+    profit_ratio, profit_abs, gross_ratio and fee_ratio (fill_costs). A trade settles once, so each is one round trip.
     event: the trades are event-contract fills, open_rate the price of one contract that pays 1, so the breakeven win
     rate is 1 over the average decimal odds (1 / price); otherwise it is the win rate at which the average net win
     and loss cancel, 0.5 when they are equal.
@@ -306,12 +221,8 @@ def window_metrics(daily: pd.DataFrame, trades: pd.DataFrame, seed: int, event: 
     skew, kurt = risk.moments(r)
     fee = float(priced["fee_ratio"].mean()) if len(priced) else None
     vol = risk.annual_vol(r)
-    if "held" in daily:
-        turn = risk.position_turnover(daily["traded"], daily["held"])
-        cost_sr = None if vol is None else float(daily["cost"].mean() * risk.YEAR / vol)
-    else:
-        turn = risk.turnover(len(trades), n)
-        cost_sr = risk.cost_in_sharpe(risk.standardised_cost(fee, vol), turn)
+    turn = risk.turnover(len(trades), n)
+    cost_sr = risk.cost_in_sharpe(risk.standardised_cost(fee, vol), turn)
     breakeven = breakeven_winrate(trades, event)
     return {
         "days": n,
@@ -376,21 +287,6 @@ def min_backtest_years(sharpe: float | None, trials: int) -> float | None:
     return 2 * math.log(trials) / sharpe ** 2 if trials >= 2 else 0.0
 
 
-def effective_trials(returns: pd.DataFrame, min_overlap: int = 30) -> float:
-    """How many independent trials a set of return series is worth: the participation ratio of the
-    eigenvalues of their correlation matrix, (sum l)^2 / sum l^2. Independent series count once each,
-    identical ones count once together. Pairs that overlap fewer than min_overlap days count as independent.
-    """
-    k = returns.shape[1]
-    if k < 2:
-        return float(k)
-    rho = returns.corr(min_periods=min_overlap).to_numpy(dtype=float)
-    rho = np.where(np.isfinite(rho), rho, 0.0)
-    np.fill_diagonal(rho, 1.0)
-    lam = np.clip(np.linalg.eigvalsh(rho), 0.0, None)
-    return float(lam.sum() ** 2 / (lam ** 2).sum())
-
-
 def pbo(returns: np.ndarray, blocks: int = 16) -> dict | None:
     """Probability of backtest overfitting by combinatorially symmetric cross-validation (Bailey,
     Borwein, Lopez de Prado and Zhu 2017). returns is days x strategies. The days split into `blocks`
@@ -447,21 +343,6 @@ def pbo_panel(cols: dict, blocks: int, n: int | None = None) -> dict | None:
     return None if r is None else {"strategies": m.shape[1], "days": len(m), "blocks": blocks, **r}
 
 
-def shrink(x: np.ndarray, se: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Empirical-Bayes posterior mean and sd of each true mean, from estimates x with standard errors se. The
-    spread of true means is DerSimonian and Laird's moment estimate, and the posterior sd carries the uncertainty
-    in the population mean. That mean is capped at zero: a market rising under every long-only strategy lifts
-    the whole population, and it is no reason to believe any one of them.
-    """
-    w = 1 / se ** 2
-    q = (w * (x - (w * x).sum() / w.sum()) ** 2).sum()
-    tau2 = max(0.0, (q - (len(x) - 1)) / (w.sum() - (w ** 2).sum() / w.sum()))
-    w = 1 / (se ** 2 + tau2)
-    mu, mu_var = min((w * x).sum() / w.sum(), 0.0), 1 / w.sum()
-    b = se ** 2 / (se ** 2 + tau2)
-    return (1 - b) * x + b * mu, np.sqrt((1 - b) * se ** 2 + b ** 2 * mu_var)
-
-
 BIGINT_MAX = 2 ** 63 - 1  # the trades_needed columns are bigint (migration 061)
 
 
@@ -491,128 +372,15 @@ def _paths(ret: np.ndarray, horizon: int, seed: int, paths: int, block: int) -> 
     return eq[:, -1] - 1.0, np.max(1.0 - eq / peak, axis=1)
 
 
-def monte_carlo(ret: np.ndarray, horizon: int, seed: int, paths: int = 5000, block: int = 10) -> dict:
-    """Projected return bands over `horizon` days from a block bootstrap of past daily returns."""
-    total, mdd = _paths(ret, horizon, seed, paths, block)
-    p10, p50, p90 = np.quantile(total, [0.1, 0.5, 0.9])
-    return {"p10": float(p10), "p50": float(p50), "p90": float(p90), "prob_loss": float((total < 0).mean()),
-            "exp_max_drawdown": float(mdd.mean()), "paths": paths}
-
-
-def projection(ret: np.ndarray, horizon: int, seed: int, paths: int = 5000, block: int = 3) -> dict:
-    """The 5th, 50th and 95th percentile return over `horizon` months from a block bootstrap of monthly returns."""
-    total, mdd = _paths(ret, horizon, seed, paths, block)
-    p5, p50, p95 = np.quantile(total, [0.05, 0.5, 0.95])
-    return {"p5": float(p5), "p50": float(p50), "p95": float(p95), "prob_loss": float((total < 0).mean()),
-            "exp_max_drawdown": float(mdd.mean()), "paths": paths}
-
-
-def hard_stop_share(ret: np.ndarray, horizon: int, seed: int, level: float, paths: int = 5000, block: int = 3) -> float:
-    """The share of the bootstrapped paths `projection` draws (same seed, same paths) whose fall from peak reaches `level`."""
-    return float((_paths(ret, horizon, seed, paths, block)[1] >= level).mean())
-
-
 def reorder_drawdown(ret: np.ndarray, seed: int, level: float = 0.95, paths: int = 2000) -> float:
     """The drawdown at `level` when the same trades arrive in a random order, resampled one at a time."""
     return float(np.quantile(_paths(ret, len(ret), seed, paths, 1)[1], level))
-
-
-def regimes(close: pd.Series, band: float, vol_min_days: int) -> pd.DataFrame:
-    """Market regime per day from BTC daily closes (index: day), known at that day's close and never revised.
-    Trend is trend_buckets; volatility is 30-day realized volatility cut at the terciles of the volatility seen
-    so far (expanding window), so appending later days never changes an earlier label. A day gets no volatility
-    bucket until `vol_min_days` volatilities have been seen."""
-    close = close.sort_index().astype(float)
-    vol = np.log(close).diff().rolling(30).std() * math.sqrt(risk.YEAR)
-    seen = vol.expanding(min_periods=vol_min_days)
-    lo, hi = seen.quantile(1 / 3), seen.quantile(2 / 3)
-    bucket = pd.Series(np.select([vol <= lo, vol <= hi], ["low", "mid"], "high"), index=close.index).where(lo.notna())
-    return pd.DataFrame({"day": close.index, "btc_close": close.to_numpy(), "trend": trend_buckets(close, band).to_numpy(),
-                         "vol_30d": vol.to_numpy(), "vol_bucket": bucket.to_numpy()})
 
 
 def trend_buckets(close: pd.Series, band: float) -> pd.Series:
     """up, down or flat per day: the BTC close against its 200-day mean, flat within `band` of it."""
     gap = close.sort_index().astype(float) / close.sort_index().astype(float).rolling(200).mean() - 1.0
     return pd.Series(np.select([gap > band, gap < -band], ["up", "down"], "flat"), index=gap.index).where(gap.notna())
-
-
-RECONCILE_COLS = ["pair", "kind", "live_open", "bt_open", "delay_s", "price_gap", "fee_gap", "profit_gap"]
-
-
-def _trades(df: pd.DataFrame) -> pd.DataFrame:
-    """Dates as one resolution (merge_asof needs it) and the optional fill columns present."""
-    df = df.assign(open_date=pd.to_datetime(df["open_date"], utc=True).astype("datetime64[ns, UTC]"))
-    for c, v in (("open_rate", np.nan), ("fee_open", np.nan), ("fee_close", np.nan), ("is_short", False)):
-        if c not in df:
-            df[c] = v
-    return df.assign(is_short=df["is_short"].fillna(False).astype(bool))
-
-
-def reconcile(live: pd.DataFrame, bt: pd.DataFrame, tolerance: pd.Timedelta) -> pd.DataFrame:
-    """A league bot's dry run against a backtest of the same strategy, exchange and period, trade by trade: where the
-    two part, split the way Perold's implementation shortfall splits it (delay, price, fees, missed fills).
-
-    live: pair, open_date, is_open, profit_ratio, and when known open_rate, fee_open, fee_close, is_short. bt: pair,
-    open_date, exit_reason, profit_ratio, and the same optional columns. A live entry matches the backtest entry on
-    the same pair nearest in time, within `tolerance` (one candle). One row per live entry in open order (kind matched
-    or live_only), then one per backtest entry no live entry matched (bt_only: a fill the bot missed). The gaps are live
-    minus backtest: delay_s, price_gap (entry price as a ratio, signed so positive is worse for the side), fee_gap
-    (round-trip fee rate) and profit_gap, the last only for trades closed on both sides; a backtest trade still open at
-    the end is closed there with exit_reason force_exit, so it has none.
-    """
-    if not len(live) and not len(bt):
-        return pd.DataFrame(columns=RECONCILE_COLS)
-    side = _trades(bt)[["pair", "open_date", "open_rate", "fee_open", "fee_close", "profit_ratio", "exit_reason"]] \
-        .rename(columns=lambda c: c if c in ("pair", "open_date") else "bt_" + c) if len(bt) else None
-    rows = []
-    if len(live):
-        mine = _trades(live).sort_values("open_date")
-        if side is not None:
-            side = side.assign(bt_open=side["open_date"]).sort_values("open_date")
-            m = pd.merge_asof(mine, side, on="open_date", by="pair", tolerance=tolerance, direction="nearest")
-        else:
-            m = mine.assign(bt_open=pd.Series(pd.NaT, index=mine.index, dtype="datetime64[ns, UTC]"), bt_open_rate=np.nan, bt_fee_open=np.nan, bt_fee_close=np.nan,
-                            bt_profit_ratio=np.nan, bt_exit_reason=None)
-        sign = np.where(m["is_short"], -1.0, 1.0)
-        closed = ~m["is_open"].astype(bool) & m["bt_open"].notna() & (m["bt_exit_reason"] != "force_exit")
-        rows.append(pd.DataFrame({
-            "pair": m["pair"], "kind": np.where(m["bt_open"].notna(), "matched", "live_only"),
-            "live_open": m["open_date"], "bt_open": m["bt_open"],
-            "delay_s": (m["open_date"] - m["bt_open"]).dt.total_seconds(),
-            "price_gap": sign * (m["open_rate"].astype(float) / m["bt_open_rate"].astype(float) - 1),
-            "fee_gap": (m["fee_open"] + m["fee_close"]).astype(float) - (m["bt_fee_open"] + m["bt_fee_close"]).astype(float),
-            "profit_gap": (m["profit_ratio"].astype(float) - m["bt_profit_ratio"].astype(float)).where(closed)}))
-        hit = set(zip(m["pair"], m["bt_open"]))
-    else:
-        hit = set()
-    if side is not None:
-        missed = side[[(p, t) not in hit for p, t in zip(side["pair"], side["open_date"])]].sort_values("open_date")
-        rows.append(pd.DataFrame({"pair": missed["pair"], "kind": "bt_only", "live_open": pd.NaT,
-                                  "bt_open": missed["open_date"]}))
-    return pd.concat(rows, ignore_index=True).reindex(columns=RECONCILE_COLS)
-
-
-def drift(live: pd.DataFrame, bt: pd.DataFrame, tolerance: pd.Timedelta) -> dict:
-    """A league bot's dry run against a backtest of the same strategy, exchange and period, summed up from
-    reconcile(), which it returns too under "reconcile".
-
-    live: pair, open_date, is_open, profit_ratio, profit_abs. bt: pair, open_date, exit_reason,
-    profit_ratio, profit_abs. A backtest trade still open at the end counts as an entry but not as a closed trade.
-    The gap is the mean live minus backtest profit ratio over matched trades closed on both sides.
-    """
-    lc = live[~live["is_open"].astype(bool)] if len(live) else live
-    bc = bt[bt["exit_reason"] != "force_exit"] if len(bt) else bt
-    rec = reconcile(live, bt, tolerance)
-    gaps = rec["profit_gap"].dropna().astype(float)
-    return {"live_entries": len(live), "bt_entries": len(bt), "matched": int((rec["kind"] == "matched").sum()),
-            "live_closed": len(lc), "bt_closed": len(bc),
-            "live_expectancy": float(lc["profit_ratio"].mean()) if len(lc) else None,
-            "bt_expectancy": float(bc["profit_ratio"].mean()) if len(bc) else None,
-            "live_profit": float(lc["profit_abs"].sum()) if len(lc) else 0.0,
-            "bt_profit": float(bc["profit_abs"].sum()) if len(bc) else 0.0,
-            "gap": float(gaps.mean()) if len(gaps) else None, "gap_trades": len(gaps), "gaps": gaps.tolist(),
-            "reconcile": rec}
 
 
 def confidence_sequence(x, lo: float, hi: float, alpha: float, grid: int = 400) -> tuple[np.ndarray, np.ndarray]:

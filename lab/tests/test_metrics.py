@@ -76,14 +76,11 @@ def test_block_bootstrap_draws_what_the_index_form_drew(n, block, length):
     assert np.array_equal(metrics.block_sample(x, block, 50, np.random.default_rng(9), length), want)
 
 
-def test_intervals_and_monte_carlo_repeat_for_a_seed():
+def test_intervals_repeat_for_a_seed():
     r = np.random.default_rng(3).normal(0.001, 0.02, 400)
     assert metrics.sharpe_ci(r, 7) == metrics.sharpe_ci(r, 7) != metrics.sharpe_ci(r, 8)
     lo, hi = metrics.sharpe_ci(r, 7)
     assert lo < metrics.sharpe(r) < hi
-    a, b = metrics.monte_carlo(r, 90, 11), metrics.monte_carlo(r, 90, 11)
-    assert a == b and a != metrics.monte_carlo(r, 90, 12)
-    assert a["p10"] < a["p50"] < a["p90"] and 0 < a["prob_loss"] < 1 and a["exp_max_drawdown"] > 0
     assert metrics.mean_ci(np.array([1.0]), 1) == (None, None)
 
 
@@ -101,98 +98,6 @@ def test_worst_open_sees_a_loss_that_closed_as_a_win():
     assert t["profit_abs"].iloc[0] > 0 and math.isclose(metrics.worst_open(t), -0.30)
     assert metrics.worst_open(t.iloc[0:0]) is None
     assert metrics.worst_open(t.assign(min_rate=None)) is None
-
-
-def ms(day: str) -> int:
-    return int(pd.Timestamp(day, tz="UTC").timestamp() * 1000)
-
-
-def resized() -> tuple[pd.DataFrame, dict]:
-    """Bought 1 coin at 100 and 1 at 120, sold 1 at 130 and the last at 90, 1% a side, closes 110, 120, 140, 100, 90."""
-    orders = [{"ts": ms(d), "entry": e, "amount": 1.0, "price": p}
-              for d, e, p in (("2026-01-01", True, 100.0), ("2026-01-02", True, 120.0), ("2026-01-03", False, 130.0),
-                              ("2026-01-05", False, 90.0))]
-    t = pd.DataFrame([{"pair": "X/USD", "open_date": utc("2026-01-01"), "close_date": utc("2026-01-05"), "open_rate": 110.0,
-                       "close_rate": 90.0, "min_rate": 90.0, "max_stake_amount": 220.0, "fee_open": 0.01, "fee_close": 0.01,
-                       "profit_abs": -4.4, "profit_ratio": -4.4 / 220, "orders": orders}])
-    days = pd.date_range("2026-01-01", periods=5, tz="UTC")
-    return t, {"X/USD": pd.Series([110.0, 120.0, 140.0, 100.0, 90.0], index=days)}
-
-
-def test_a_resized_position_is_marked_to_every_close_and_pays_each_orders_fee():
-    t, closes = resized()
-    d = metrics.marked_returns(t, closes, "2026-01-01", "2026-01-07", 1000.0)
-    # cash -101, -222.2, -93.5, -93.5, -4.4 plus 1, 2, 1, 1, 0 coins at the close
-    want = [1000 - 101 + 110, 1000 - 222.2 + 240, 1000 - 93.5 + 140, 1000 - 93.5 + 100, 1000 - 4.4, 1000 - 4.4]
-    assert (1000 + d["pnl"].cumsum()).tolist() == pytest.approx(want)
-    assert np.prod(1 + d["ret"]) == pytest.approx(0.9956), "the days compound to the trade's own profit"
-    before = [1000.0, *want[:-1]]
-    assert (d["cost"] * before).tolist() == pytest.approx([1.0, 1.2, 1.3, 0.0, 0.9, 0.0])
-    assert (d["traded"] * before).tolist() == pytest.approx([100.0, 120.0, 130.0, 0.0, 90.0, 0.0])
-    assert (d["held"] * before).tolist() == pytest.approx([110.0, 240.0, 140.0, 100.0, 0.0, 0.0])
-    assert d["trades"].tolist() == [0, 0, 0, 0, 1, 0]
-    booked = metrics.daily_returns(t, "2026-01-01", "2026-01-07", 1000.0)
-    assert (booked["ret"] != 0).sum() == 1, "negative control: booking on the close date shows one day of five"
-
-
-def test_a_resized_trades_fee_comes_from_its_orders_not_its_rates():
-    t, closes = resized()
-    c = metrics.order_costs(t).iloc[0]
-    assert c["fee_ratio"] == pytest.approx(0.02) and c["gross_ratio"] == pytest.approx(0.0)
-    assert metrics.fill_costs(t).iloc[0]["fee_ratio"] < 0, "negative control: close over open gives a negative fee"
-    daily = metrics.marked_returns(t, closes, "2026-01-01", "2026-01-07", 1000.0)
-    m = metrics.window_metrics(daily, metrics.order_costs(t), 5)
-    assert m["turnover"] == pytest.approx(daily["traded"].sum() / 2 / daily["held"].sum() * 365)
-    assert m["cost_sr"] == pytest.approx(daily["cost"].mean() * 365 / (daily["ret"].std() * math.sqrt(365))) and m["cost_sr"] > 0
-
-
-def test_held_counts_the_hours_of_a_day_and_an_exit_at_the_end_is_the_last_days():
-    t, closes = resized()
-    orders = [{"ts": ms("2026-01-01 06:00"), "entry": True, "amount": 1.0, "price": 100.0},
-              {"ts": ms("2026-01-03"), "entry": False, "amount": 1.0, "price": 120.0}]
-    d = metrics.marked_returns(t.assign(orders=[orders]), closes, "2026-01-01", "2026-01-03", 1000.0)
-    assert d["held"].iloc[0] == pytest.approx(0.75 * 110 / 1000)
-    assert d["pnl"].sum() == pytest.approx(20 - 1.0 - 1.2) and d["trades"].tolist() == [0, 1]
-
-
-def test_a_trade_with_no_closing_order_is_held_to_the_last_day_at_its_close():
-    t, closes = resized()
-    d = metrics.marked_returns(t.assign(orders=[t["orders"].iloc[0][:3]]), closes, "2026-01-01", "2026-01-06", 1000.0)
-    # after the sale at 130: cash -93.5 and 1 coin, marked at 140, 100 and 90; no exit fee
-    assert (1000 + d["pnl"].cumsum()).tolist()[2:] == pytest.approx([1000 - 93.5 + 140, 1000 - 93.5 + 100, 1000 - 93.5 + 90])
-    assert d["trades"].tolist() == [0, 0, 0, 0, 1]
-
-
-def test_a_position_with_no_close_to_mark_it_is_an_error():
-    t, closes = resized()
-    with pytest.raises(ValueError, match="X/USD: no daily close"):
-        metrics.marked_returns(t, {"X/USD": closes["X/USD"].iloc[2:]}, "2026-01-01", "2026-01-07", 1000.0)
-    empty = metrics.marked_returns(t.iloc[0:0], {}, "2026-01-01", "2026-01-04", 1000.0)
-    assert empty["ret"].tolist() == [0.0, 0.0, 0.0] and empty["held"].sum() == 0
-
-
-def hold_series(n=400, seed=1):
-    days = pd.date_range("2025-01-01", periods=n, freq="D").date
-    btc = np.random.default_rng(seed).normal(0.002, 0.03, n)
-    close = pd.Series(100.0 * np.cumprod(1 + btc), index=days)
-    return days, btc, close
-
-
-def test_riding_the_market_is_no_excess_over_hold():
-    days, btc, close = hold_series()
-    daily = pd.DataFrame({"day": days, "ret": 0.5 * btc})
-    x, lo, hi = metrics.hold_excess(daily, close, 0.5, 3)
-    assert abs(x) < 1e-9 and abs(lo) < 1e-9 and abs(hi) < 1e-9
-    assert metrics.hold_excess(daily, close, 0.5, 3) == (x, lo, hi)
-
-
-def test_a_real_edge_clears_hold_and_short_history_gives_nothing():
-    days, btc, close = hold_series()
-    daily = pd.DataFrame({"day": days, "ret": 0.5 * btc + 0.003})
-    x, lo, hi = metrics.hold_excess(daily, close, 0.5, 3)
-    assert math.isclose(x, 0.003 * 365) and lo <= x <= hi and lo > 0
-    assert metrics.hold_excess(daily.tail(10), close, 0.5, 3) == (None, None, None)
-    assert metrics.hold_excess(daily, pd.Series(dtype=float), 0.5, 3) == (None, None, None)
 
 
 def test_window_metrics_on_a_known_series():
@@ -222,60 +127,24 @@ def test_window_skew_uses_daily_returns_including_inactive_days(returns, expecte
     assert metrics.window_metrics(daily, metrics.fill_costs(t), 5)["skew"] == pytest.approx(expected)
 
 
-def test_regimes_need_200_days_for_a_trend():
-    close = pd.Series(np.linspace(100, 300, 260), index=pd.date_range("2025-01-01", periods=260).date)
-    r = metrics.regimes(close, 0.05, 30)
-    assert r["trend"].iloc[:199].isna().all() and (r["trend"].iloc[199:] == "up").all()
-    assert set(r["vol_bucket"].dropna()) <= {"low", "mid", "high"}
-    assert r["vol_bucket"].iloc[:59].isna().all() and r["vol_bucket"].iloc[59:].notna().all()
-
-
-def test_a_regime_label_never_changes_when_later_days_arrive():
+def test_trend_buckets_need_200_days_and_never_change_when_later_days_arrive():
+    rising = pd.Series(np.linspace(100, 300, 260), index=pd.date_range("2025-01-01", periods=260))
+    up = metrics.trend_buckets(rising, 0.05)
+    assert up.iloc[:199].isna().all() and (up.iloc[199:] == "up").all()
+    assert (metrics.trend_buckets(rising[::-1].set_axis(rising.index), 0.05).iloc[199:] == "down").all()
     rng = np.random.default_rng(3)
-    close = pd.Series(100 * np.exp(np.cumsum(rng.normal(0, 0.02, 700))), index=pd.date_range("2022-01-01", periods=700))
-    full = metrics.regimes(close, 0.05, 90).set_index("day")
+    close = pd.Series(100 * np.exp(np.sin(np.arange(700) / 60) + rng.normal(0, 0.02, 700)),
+                      index=pd.date_range("2022-01-01", periods=700))
+    full = metrics.trend_buckets(close, 0.05)
+    assert set(full.dropna()) == {"up", "down", "flat"}
     for n in (300, 450, 600):
-        cut = metrics.regimes(close.iloc[:n], 0.05, 90).set_index("day")
-        pd.testing.assert_frame_equal(cut[["trend", "vol_bucket"]], full.loc[cut.index, ["trend", "vol_bucket"]])
-    # the whole-history terciles this replaced do change: the first label moves once a calm year is appended
-    calm = pd.concat([close, pd.Series(close.iloc[-1] * np.exp(np.cumsum(rng.normal(0, 0.001, 700))),
-                                       index=pd.date_range(close.index[-1] + pd.Timedelta(days=1), periods=700))])
-    vol = lambda c: np.log(c).diff().rolling(30).std()
-    assert vol(close).quantile(2 / 3) != vol(calm).quantile(2 / 3)
-
-
-def test_drift_matches_entries_within_a_candle():
-    t = utc
-    live = pd.DataFrame({"pair": ["BTC/USD", "BTC/USD", "ETH/USD"],
-                         "open_date": [t("2026-11-01 10:02"), t("2026-11-02 09:00"), t("2026-11-02 12:00")],
-                         "is_open": [False, False, True], "profit_ratio": [0.01, -0.02, 0.0], "profit_abs": [3.0, -6.0, 0.0]})
-    bt = pd.DataFrame({"pair": ["BTC/USD", "ETH/USD", "ETH/USD"],
-                       "open_date": [t("2026-11-01 10:00"), t("2026-11-02 12:00"), t("2026-11-03 00:00")],
-                       "exit_reason": ["roi", "force_exit", "roi"], "profit_ratio": [0.015, 0.01, 0.02],
-                       "profit_abs": [4.5, 3.0, 6.0]})
-    d = metrics.drift(live, bt, pd.Timedelta("5m"))
-    assert (d["live_entries"], d["bt_entries"], d["matched"], d["live_closed"], d["bt_closed"]) == (3, 3, 2, 2, 2)
-    assert d["gap_trades"] == 1 and math.isclose(d["gap"], -0.005) and d["gaps"] == pytest.approx([-0.005])
-    assert math.isclose(d["live_expectancy"], -0.005) and math.isclose(d["bt_profit"], 10.5)
-    assert metrics.drift(live.iloc[0:0], bt, pd.Timedelta("5m"))["matched"] == 0
+        pd.testing.assert_series_equal(metrics.trend_buckets(close.iloc[:n], 0.05), full.iloc[:n])
 
 
 def test_seeds_fit_the_hyperopt_samplers():
     seeds = [metrics.seed_of("Strategy001", "binanceus", dt.date(2026, m, 1)) for m in range(1, 13)]
     assert all(0 <= s < 2 ** 32 for s in seeds)
     np.random.RandomState(max(seeds))  # optuna's samplers seed numpy's RandomState, which refuses 2**32 and up
-
-
-def test_effective_trials_counts_independent_series_once_each_and_copies_once():
-    rng = np.random.default_rng(1)
-    x = pd.DataFrame(rng.normal(0, 0.01, size=(2000, 6)))
-    assert 5.5 < metrics.effective_trials(x) <= 6.0
-    same = pd.DataFrame({i: x[0] for i in range(6)})
-    assert metrics.effective_trials(same) == pytest.approx(1.0)
-    # three copies of one plus three independent: eigenvalues 3, 1, 1, 1, so 6^2 / 12
-    mixed = pd.concat([same.iloc[:, :3], x.iloc[:, 3:]], axis=1, ignore_index=True)
-    assert metrics.effective_trials(mixed) == pytest.approx(3.0, abs=0.15)
-    assert metrics.effective_trials(x.iloc[:, :1]) == 1.0
 
 
 def test_pbo_is_low_with_one_truly_better_strategy_and_near_half_on_noise():
@@ -408,32 +277,6 @@ def test_cusum_decay_restarts_on_a_gain_over_the_base_samples_best_and_needs_an_
     d = metrics.cusum_decay([-0.01] * 5 + [1.0], base, 0.005, DECAY)
     assert d["peak"] > 0 and d["stat"] == 0 and d["at"] is None
     assert metrics.cusum_decay([0.01], base, 0.0, DECAY) is None and metrics.cusum_decay([], base, 0.005, DECAY) is None
-
-
-def test_reconcile_splits_each_trade_into_delay_price_fee_and_missed():
-    t = utc
-    live = pd.DataFrame({"pair": ["BTC/USD", "ETH/USD", "SOL/USD"],
-                         "open_date": [t("2026-11-01 10:02"), t("2026-11-02 12:00"), t("2026-11-03 08:00")],
-                         "is_open": [False, False, False], "profit_ratio": [0.01, -0.02, 0.0], "profit_abs": [3.0, -6.0, 0.0],
-                         "open_rate": [101.0, 99.0, 10.0], "fee_open": [0.002, 0.002, 0.002],
-                         "fee_close": [0.002, 0.002, 0.002], "is_short": [False, True, False]})
-    bt = pd.DataFrame({"pair": ["BTC/USD", "ETH/USD", "ETH/USD"],
-                       "open_date": [t("2026-11-01 10:00"), t("2026-11-02 12:00"), t("2026-11-03 00:00")],
-                       "exit_reason": ["roi", "roi", "roi"], "profit_ratio": [0.015, -0.01, 0.02],
-                       "profit_abs": [4.5, -3.0, 6.0], "open_rate": [100.0, 100.0, 100.0], "fee_open": [0.001] * 3,
-                       "fee_close": [0.001] * 3})
-    r = metrics.reconcile(live, bt, pd.Timedelta("5m"))
-    assert r["kind"].tolist() == ["matched", "matched", "live_only", "bt_only"]
-    assert r["delay_s"].iloc[:2].tolist() == [120.0, 0.0]
-    # the long paid 1% over the backtest; the short sold 1% under it: both are worse fills
-    assert r["price_gap"].iloc[:2].tolist() == pytest.approx([0.01, 0.01])
-    assert r["fee_gap"].iloc[:2].tolist() == pytest.approx([0.002, 0.002])
-    assert r["profit_gap"].iloc[:2].tolist() == pytest.approx([-0.005, -0.01])
-    assert pd.isna(r["profit_gap"].iloc[2]) and r["bt_open"].iloc[3] == t("2026-11-03 00:00")
-    d = metrics.drift(live, bt, pd.Timedelta("5m"))
-    assert d["matched"] == 2 and d["gaps"] == pytest.approx([-0.005, -0.01])
-    assert metrics.reconcile(live.iloc[0:0], bt, pd.Timedelta("5m"))["kind"].tolist() == ["bt_only"] * 3
-    assert metrics.reconcile(live, bt.iloc[0:0], pd.Timedelta("5m"))["kind"].tolist() == ["live_only"] * 3
 
 
 def test_the_cluster_interval_resamples_events_not_rows():

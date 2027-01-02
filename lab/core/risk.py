@@ -1,6 +1,6 @@
 """The one home for the statistics of risk and cost that Carver's Systematic Trading (2015) asks for: the
-annualisation constant, skew and kurtosis, the deflated Sharpe, turnover, standardised cost, the speed limit, the
-realistic Sharpe, the volatility estimate, the diversification multipliers (FDM and IDM) and the volatility target.
+annualisation constant, skew and kurtosis, the deflated Sharpe, turnover, standardised cost, the volatility estimate,
+the diversification multipliers (FDM and IDM) and the volatility target.
 Pure functions over numpy and pandas, save trial_count, the one read of the trial register; thresholds come from the
 caller (lab/core/gates.toml [risk]), never from here. docs/systematic-trading.md maps each rule to its chapter.
 
@@ -19,20 +19,6 @@ YEAR = 365
 EULER_GAMMA = 0.5772156649015329
 
 
-def fit_normal(returns) -> tuple[float, float] | None:
-    """Normal maximum-likelihood (mean, deviation), in the input's units and period; deviation uses ddof=0.
-
-    None for fewer than two returns or non-finite data. Flat returns have zero deviation.
-    """
-    x = np.asarray(returns, dtype=float)
-    if x.ndim != 1:
-        raise ValueError("returns must be a one-dimensional series")
-    if len(x) < 2 or not np.isfinite(x).all():
-        return None
-    mean, deviation = norm.fit(x)
-    return float(mean), float(deviation)
-
-
 def moments(returns) -> tuple[float, float]:
     """Sample skew and plain (non-excess) kurtosis of a return series, 0 and 3 (the normal's) when too short to tell."""
     x = pd.Series(np.asarray(returns, dtype=float))
@@ -44,23 +30,6 @@ def daily_sharpe(returns) -> float | None:
     x = np.asarray(returns, dtype=float)
     sd = x.std(ddof=1) if len(x) > 1 else 0.0
     return None if sd == 0 or not np.isfinite(sd) else float(x.mean() / sd)
-
-
-def contrarian(strategy_returns: pd.Series, market_returns: pd.Series, lag: int = 1) -> float | None:
-    """Negative Pearson correlation of a strategy's daily return with the market's return `lag` days earlier.
-    +1 fades the market's last move, -1 follows it, 0 neither. A correlation, so strategies of any size compare.
-    Both series are indexed by UTC day; the market is shifted by `lag` days and the two align on the shared index.
-    None under 20 shared days or zero variance in either series."""
-    market = market_returns.copy()
-    market.index = market.index + pd.Timedelta(days=lag)
-    both = pd.concat([strategy_returns, market], axis=1, join="inner").dropna()
-    if len(both) < 20:
-        return None
-    x, y = both.iloc[:, 0].to_numpy(float), both.iloc[:, 1].to_numpy(float)
-    if np.ptp(x) == 0 or np.ptp(y) == 0:
-        return None
-    r = np.corrcoef(x, y)[0, 1]
-    return float(-r) if np.isfinite(r) else None
 
 
 def deflated_sharpe(returns, trials: float) -> float | None:
@@ -85,7 +54,6 @@ def deflated_sharpe(returns, trials: float) -> float | None:
     return float(norm.cdf((sr - sr0) * math.sqrt(n - 1) / math.sqrt(denom)))
 
 
-
 def trial_count(conn, venues, others: bool = False) -> int:
     """One lane's count in the trial register, `trials`, which keeps a row when its strategy goes: the tries on `venues`,
     or with `others` every try on any other venue. Each lane counts only its own; another lane's tries do not raise its
@@ -97,13 +65,6 @@ def trial_count(conn, venues, others: bool = False) -> int:
 def turnover(trades: int, days: int) -> float | None:
     """Round trips a year: the window's closed trades over its days, annualised."""
     return None if days <= 0 else trades / days * YEAR
-
-
-def position_turnover(traded, held) -> float | None:
-    """Round trips a year of a position that is resized (Ch12): half the value traded in a year over the average value
-    held. None when nothing was held."""
-    mean = float(np.mean(held)) if len(held) else 0.0
-    return None if mean <= 0 else float(np.mean(traded) * YEAR / 2 / mean)
 
 
 def standardised_cost(cost_per_round_trip: float | None, annual_vol: float | None) -> float | None:
@@ -124,49 +85,6 @@ def annual_vol(returns) -> float | None:
     x = np.asarray(returns, dtype=float)
     sd = x.std(ddof=1) if len(x) > 1 else 0.0
     return None if sd == 0 or not np.isfinite(sd) else float(sd * math.sqrt(YEAR))
-
-
-# How a window's Sharpe was fitted: "in sample" from a plain backtest of the strategy as written, "out of sample" from
-# tuned walk-forward folds on months the tuner never saw.
-IN_SAMPLE, OUT_OF_SAMPLE = "in sample", "out of sample"
-
-
-def fit_factor(rating: str, risk_cfg: dict) -> float:
-    """Ch3 Table 14: the Sharpe haircut a fitting rating implies, from lab/core/gates.toml [risk] (0.65 in sample,
-    0.75 out-of-sample bootstrap)."""
-    return {IN_SAMPLE: risk_cfg["fit_in_sample"], OUT_OF_SAMPLE: risk_cfg["fit_out_of_sample"]}[rating]
-
-
-def realistic_sharpe(sharpe: float | None, factor: float, ceiling: float) -> float | None:
-    """Ch2 and Ch3 Table 14: the back-test Sharpe times the haircut for how it was fitted (fit_factor), capped
-    at the Sharpe achievable in one asset class (about 0.40)."""
-    return None if sharpe is None else float(min(sharpe * factor, ceiling))
-
-
-def sharpe_confidence(sharpe: float | None, days: int | None) -> float | None:
-    """P(true Sharpe > 0) of an annual Sharpe measured over `days`: Phi(SR sqrt(years) / sqrt(1 + SR^2 / 2)), the
-    Lo (2002) standard error of a Sharpe under normal returns. A per-window statistic, apart from confidence.py's
-    gate score. None without a Sharpe or a day."""
-    if sharpe is None or not days or days <= 0 or not math.isfinite(sharpe):
-        return None
-    return float(norm.cdf(sharpe * math.sqrt(days / YEAR) / math.sqrt(1 + sharpe ** 2 / 2)))
-
-
-def confidence_grade(p: float | None, high: float, medium: float) -> str | None:
-    """"high" at or above `high`, "medium" at or above `medium`, else "low"; None without a probability."""
-    if p is None:
-        return None
-    return "high" if p >= high else "medium" if p >= medium else "low"
-
-
-def speed_limit_ok(cost_sr: float | None, limit: float) -> bool:
-    """Ch12 Tables 34 and 35: a rule may spend at most a third of a realistic Sharpe on cost a year."""
-    return cost_sr is not None and cost_sr <= limit
-
-
-def negative_skew(skew: float | None, floor: float = 0.0) -> bool | None:
-    """Ch2: True when the returns' skew is below `floor`, the signature of selling insurance. None without a skew."""
-    return None if skew is None else bool(skew < floor)
 
 
 # App D: the default volatility look-back, 36 days, the same half-life as a 25-day simple window (A = 2/37).

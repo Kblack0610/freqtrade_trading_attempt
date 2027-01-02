@@ -43,28 +43,6 @@ def test_moments_know_a_skewed_series_and_a_normal_one():
     assert risk.moments([0.1, 0.2]) == (0.0, 3.0)
 
 
-@pytest.mark.parametrize("container", [list, np.array, pd.Series])
-def test_normal_fit_matches_known_returns(container):
-    fitted = risk.fit_normal(container([-0.02, 0.0, 0.02, 0.04]))
-    assert fitted == pytest.approx((0.01, math.sqrt(0.0005)))
-
-
-@pytest.mark.parametrize("value", [0.0, 0.01, -0.02])
-def test_normal_fit_of_flat_returns_has_zero_deviation(value):
-    assert risk.fit_normal([value, value]) == pytest.approx((value, 0.0))
-
-
-@pytest.mark.parametrize("values", [[], [0.01], [0.01, np.nan], [np.inf, 0.0], [0.0, -np.inf]])
-def test_normal_fit_needs_two_finite_returns(values):
-    assert risk.fit_normal(values) is None
-
-
-@pytest.mark.parametrize("values", [0.01, [[0.01, 0.02], [0.03, 0.04]]])
-def test_normal_fit_rejects_non_series_input(values):
-    with pytest.raises(ValueError, match="one-dimensional"):
-        risk.fit_normal(values)
-
-
 def test_cost_in_sharpe_is_chapter_twelves_example():
     std = risk.standardised_cost(0.002 * 0.16, 0.16)  # a round trip costing 0.2% of an asset's 16% annual vol
     assert math.isclose(std, 0.002)
@@ -76,48 +54,6 @@ def test_turnover_annualises_a_windows_trades():
     assert math.isclose(risk.turnover(30, 365), 30.0)
     assert math.isclose(risk.turnover(10, 73), 50.0)
     assert risk.turnover(5, 0) is None
-
-
-def test_speed_limit_fails_a_rule_above_a_third_of_a_realistic_sharpe():
-    assert risk.speed_limit_ok(0.10, 0.13) and risk.speed_limit_ok(0.13, 0.13)
-    assert not risk.speed_limit_ok(0.14, 0.13)
-    assert not risk.speed_limit_ok(None, 0.13)
-
-
-def test_realistic_sharpe_haircuts_then_caps():
-    assert math.isclose(risk.realistic_sharpe(0.40, 0.65, 0.40), 0.26)
-    assert risk.realistic_sharpe(3.0, 0.65, 0.40) == 0.40
-    assert risk.realistic_sharpe(None, 0.65, 0.40) is None
-
-
-def test_fit_rating_sets_the_haircut_of_the_realistic_sharpe():
-    rk = core_config.load_config()["risk"]
-    in_sample = risk.realistic_sharpe(0.40, risk.fit_factor(risk.IN_SAMPLE, rk), 1.0)
-    out_of_sample = risk.realistic_sharpe(0.40, risk.fit_factor(risk.OUT_OF_SAMPLE, rk), 1.0)
-    assert math.isclose(in_sample, 0.26) and math.isclose(out_of_sample, 0.30)
-    with pytest.raises(KeyError):
-        risk.fit_factor("tuned", rk)
-
-
-def test_confidence_rating_of_a_planted_sharpe_and_length():
-    rk = core_config.load_config()["risk"]
-    grade = lambda p: risk.confidence_grade(p, rk["confidence_high"], rk["confidence_medium"])  # noqa: E731
-    # SR 2 over 3 years: z = 2 sqrt(3) / sqrt(3) = 2, Phi(2) = 0.97725.
-    p = risk.sharpe_confidence(2.0, 3 * 365)
-    assert math.isclose(p, 0.97725, abs_tol=1e-5) and grade(p) == "high"
-    # SR 1 over 1 year: z = 1 / sqrt(1.5) = 0.8165, Phi = 0.7929.
-    p = risk.sharpe_confidence(1.0, 365)
-    assert math.isclose(p, 0.7929, abs_tol=1e-4) and grade(p) == "medium"
-    p = risk.sharpe_confidence(0.5, 90)
-    assert p < 0.75 and grade(p) == "low"
-    assert risk.sharpe_confidence(-1.0, 365) < 0.5
-    assert risk.sharpe_confidence(None, 365) is None and risk.sharpe_confidence(1.0, 0) is None
-    assert grade(None) is None
-
-
-def test_negative_skew_flags_below_the_floor_only():
-    assert risk.negative_skew(-0.3) is True and risk.negative_skew(0.3) is False
-    assert risk.negative_skew(None) is None
 
 
 def test_ewma_vol_is_app_d_recursion():
@@ -216,23 +152,3 @@ def test_position_inertia_trades_only_outside_ten_percent_of_the_target():
 
 def _days(x, start="2026-01-01"):
     return pd.Series(x, index=pd.date_range(start, periods=len(x), freq="D", tz="UTC"))
-
-
-def test_contrarian_sign_convention():
-    m = _days(np.random.default_rng(3).normal(size=60))
-    follow = m.shift(1).dropna()
-    assert risk.contrarian(-follow, m) == pytest.approx(1.0)
-    assert risk.contrarian(follow, m) == pytest.approx(-1.0)
-    assert risk.contrarian(-m.shift(2).dropna(), m, lag=2) == pytest.approx(1.0)
-
-
-def test_contrarian_unrelated_series_is_near_zero():
-    rng = np.random.default_rng(4)
-    assert abs(risk.contrarian(_days(rng.normal(size=2000)), _days(rng.normal(size=2000)))) < 0.1
-
-
-def test_contrarian_none_when_short_or_flat():
-    m = _days(np.random.default_rng(5).normal(size=60))
-    assert risk.contrarian(-m.shift(1).dropna().iloc[:19], m) is None
-    assert risk.contrarian(_days(np.full(60, 0.01)), m) is None
-    assert risk.contrarian(m, _days(np.zeros(60))) is None

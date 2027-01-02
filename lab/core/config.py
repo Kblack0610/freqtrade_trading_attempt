@@ -1,7 +1,6 @@
 """The shared thresholds every lane reads, and the one gate row they produce.
 
-load_config reads lab/core/gates.toml ([confidence], [lockbox], [risk], [book], [bankroll], [live], [watcher] and the
-research sections the surviving analysis reads).
+load_config reads lab/core/gates.toml ([confidence], [lockbox], [risk], [book], [bankroll], [live] and [watcher]).
 """
 
 import os

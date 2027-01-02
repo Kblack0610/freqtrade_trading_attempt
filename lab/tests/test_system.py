@@ -139,7 +139,7 @@ def yearly_cost(hold: int, std_cost: float) -> float:
     close = sessions(2520)
     flips = pd.Series(np.resize(np.repeat([1.0, -1.0], hold), len(close)), index=close.index)
     f = rules.calls_forecast(close, flips, hold, 10.0).fillna(0.0)
-    trips = risk.position_turnover(f.diff().abs().iloc[1:], f.abs()) * 252 / risk.YEAR
+    trips = float(f.diff().abs().mean() * 252 / 2 / f.abs().mean())  # Ch12: half the value traded over the average held
     return risk.cost_in_sharpe(std_cost, trips)
 
 
@@ -148,9 +148,9 @@ def test_the_calls_rule_stays_under_the_speed_limit_on_the_dearest_instrument_th
     limit = config.load_config()["risk"]["max_cost_sr"]
     # 252 / 20 = 12.6 round trips a year at 0.01 a trip: 0.126
     cost = yearly_cost(rule.params["hold"], book.max_std_cost)
-    assert cost == pytest.approx(0.126, abs=0.001) and risk.speed_limit_ok(cost, limit)
+    assert cost == pytest.approx(0.126, abs=0.001) and cost <= limit
     # the control: a call held one week is over it
-    assert not risk.speed_limit_ok(yearly_cost(5, book.max_std_cost), limit)
+    assert yearly_cost(5, book.max_std_cost) > limit
     # the hold is a horizon every event rule's calls are scored at, so its record is the evidence for a weight
     assert all(rule.params["hold"] == max(r["horizons"]) for r in call_rules.load_config()["rules"])
 

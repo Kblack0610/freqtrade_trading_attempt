@@ -11,11 +11,6 @@ from pathlib import Path
 CONFIG = Path(os.environ.get("MARKETS_CONFIG", Path(__file__).with_name("markets.toml")))
 
 
-def venues(path: Path = CONFIG) -> list[str]:
-    """The event-contract venues, `[venues.*]` of lab/events/markets.toml: a trial under one of them is a betting try."""
-    return list(tomllib.loads(path.read_text())["venues"])
-
-
 def paper_venues(path: Path | None = None) -> list[str]:
     """The venues that run a paper league, `[paper] venues` of lab/events/markets.toml."""
     return tomllib.loads((path or CONFIG).read_text())["paper"]["venues"]

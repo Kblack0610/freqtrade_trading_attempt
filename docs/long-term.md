@@ -17,7 +17,7 @@ Hold a core position of BTC and keep the active sleeve at zero for now. Active m
 
 ## The benchmark rows
 
-From the `benchmarks` table, rebuilt by every analysis from daily BTC and ETH closes (`book.py` `benchmark_rows`). Every row in a window starts on the same day. A fee of 0.4% a side (`[book] benchmark_fee`) is taken on each buy and sell. Tax is 24% short term and 15% long term (`[book] tax_short`, `tax_long`), labelled guesses until a CPA answers; this is not tax advice. Drag is the share of the pre-tax gain that tax takes. DCA's return is the mean over its monthly lots, so it has no annual rate.
+From the `benchmarks` table, last built from daily BTC and ETH closes by the scoring jobs before they were retired. Every row in a window starts on the same day. A fee of 0.4% a side is taken on each buy and sell. Tax is 24% short term and 15% long term, labelled guesses until a CPA answers; this is not tax advice. Drag is the share of the pre-tax gain that tax takes. DCA's return is the mean over its monthly lots, so it has no annual rate.
 
 | Window | Row | Return | A year | Worst drawdown | After tax | Drag | Trades |
 |---|---|---|---|---|---|---|---|
@@ -41,7 +41,7 @@ From the `benchmarks` table, rebuilt by every analysis from daily BTC and ETH cl
 | all | Monthly DCA into BTC | +597% | | 89.8% | +507% | 15% | monthly |
 | all | BTC above its 200-day mean | +6,026% | +51.0% | 71.4% | +3,901% | 35% | 72 |
 
-The whole-history window starts on 2016-12-05, the first day BTC's 200-day mean exists in the shared BTC and ETH series. The T-bill rows are computed from `[book] tbill_yield` (0.044, the 1-year Treasury near 4.4% on 2026-11-04, set by hand) held flat, as `/book` does; no real rate stays flat for 5 years.
+The whole-history window starts on 2016-12-05, the first day BTC's 200-day mean exists in the shared BTC and ETH series. The T-bill rows are computed from 0.044, the 1-year Treasury near 4.4% on 2026-11-04, held flat; no real rate stays flat for 5 years.
 
 ## The active book against the same rows
 
@@ -68,7 +68,7 @@ Every row failed survivorship when this table was read. The first binanceus poin
 
 - A strategy reaches ready under [the real-money bar](pipeline.md#the-real-money-bar) and beats hold on the capital-share excess after costs and the 24% short-term tax. Then it earns a capped sleeve beside the core, never in place of it.
 - A CPA answer on the bracket (Human decision 7) moves every after-tax column. A tax-deferred account removes most of the trend filter's extra drag.
-- A different T-bill yield moves the cash row: edit `[book] tbill_yield`.
+- A different T-bill yield moves the cash row.
 - The horizon fix lands and the passive rows still lose to some strategy on wallet returns over a backlog-free walk-forward.
 
 ## Limits

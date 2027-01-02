@@ -23,7 +23,7 @@ from typing import Any, Protocol
 
 from psycopg.types.json import Jsonb
 
-from lab.core.decisions import decide, funnel, prune
+from lab.core.decisions import funnel, prune
 from lab.core.grid import variant_of
 
 
@@ -83,14 +83,6 @@ def held(conn, account: str) -> int:
                         (account,)).fetchone()[0]
 
 
-def open_orders(conn, account: str) -> dict[str, dict]:
-    """The account's open filled orders by market_id, oldest first."""
-    cols = ("id", "market_id", "side", "contracts", "sent_at", "price", "fee")
-    return {r[1]: dict(zip(cols, r)) for r in conn.execute(
-        f"SELECT {', '.join(cols)} FROM paper_orders WHERE account = %s AND settled_at IS NULL AND contracts > 0 "
-        "ORDER BY id", (account,)).fetchall()}
-
-
 def enter(conn, account: str, market_id: str, side: str, stake: float, limit: float | None, now: dt.datetime,
           quoted_at: dt.datetime, bid: float | None, ask: float | None, contracts: float, price: float | None,
           fee: float) -> int | None:
@@ -101,37 +93,6 @@ def enter(conn, account: str, market_id: str, side: str, stake: float, limit: fl
         "ON CONFLICT (account, market_id) WHERE settled_at IS NULL DO NOTHING RETURNING id",
         (account, market_id, side, stake, limit, now, quoted_at, bid, ask, contracts, price, fee)).fetchone()
     return row[0] if row else None
-
-
-def tally(counts, out: dict, account: str, step: str, key: str) -> None:
-    """Count one funnel step of `account` and the pass total `key` it adds to."""
-    counts[(account, step)] += 1
-    out[key] += 1
-
-
-def failed_entry(conn, league: str, venue: str, counts, account: str, instrument: str, now: dt.datetime, rule: str,
-                 inputs: list, checks: list[dict], near: int, cap: int) -> int | None:
-    """An entry's checks: None when all pass, else the funnel counts its first failure and, when it is the only one and the
-    pass has kept fewer than `cap` near-misses, stores a near_miss decision; returns the pass's near-miss count."""
-    failed = [c["name"] for c in checks if not c["pass"]]
-    if not failed:
-        return None
-    counts[(account, failed[0])] += 1
-    if len(failed) == 1 and near < cap:
-        decide(conn, league, account, venue, instrument, now, "near_miss", rule, inputs, checks)
-        near += 1
-    return near
-
-
-def entered(counts, out: dict, account: str, open_: int, cash: float, cost: float) -> tuple[int, float]:
-    """Count one stored entry of `account`; its open count and cash after it."""
-    tally(counts, out, account, "ordered", "entries")
-    return open_ + 1, cash - cost
-
-
-def sizing(bps: float, fee: float, cash: float, open_: int, max_open: int) -> dict:
-    """The cost and room facts a bps-fee league logs with each entry, as web/templates/trade.html reads them."""
-    return {"cost_bps": bps, "cost": fee, "cash": cash, "open": open_, "max_open": max_open}
 
 
 def close(conn, closed: list[tuple[dt.datetime, float, float | None, float, str | None, int]]) -> None:

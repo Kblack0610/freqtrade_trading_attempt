@@ -41,7 +41,7 @@ from lab.system import books, store
 from lab.system.instruments import Registry
 
 YEAR = risk.YEAR
-HOLD_LEVEL = 0.90  # the level of the beats-holding interval, as metrics.hold_excess
+HOLD_LEVEL = 0.90  # the level of the beats-holding interval
 PAPER_BOUNDS = (-0.10, 0.10)  # the range a day's paper return is assumed to stay in, for the anytime-valid interval
 BOOK_NAME, VENUE = "system", "engine"
 NOT_TESTED = "not tested"

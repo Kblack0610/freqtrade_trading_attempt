@@ -4,7 +4,7 @@ Historical report: scoring modules named below describe revision `6c8a640`; thos
 
 Status: built 2026-11-11 (task tr-180) as option a. Ask K21YCW was answered "a" by the fleet judge the same day, and the human can override it. This is phase 8 of the plan `magical-stargazing-owl`.
 
-What differs from the design below: both sequences use the betting confidence sequence (`metrics.confidence_sequence`), not the empirical-Bernstein boundary for drift, so there is one method to test; the alpha split is Bonferroni over the bots live now; drift gaps are now stored per trade (`drift.gaps`, migration 040), so the "no recompute" line holds only for returns. Bounds (`drift_bound`, `live_return_bounds`) and alpha are in `[confidence]` of `lab/core/gates.toml`; removed keys: `min_drift_trades`, `min_live_trades`.
+What differs from the design below: both sequences use the betting confidence sequence (`metrics.confidence_sequence`), not the empirical-Bernstein boundary for drift, so there is one method to test; the alpha split is Bonferroni over the bots live now; drift gaps are now stored per trade (`drift.gaps`, migration 040), so the "no recompute" line holds only for returns. Alpha is `anytime_alpha` in `[confidence]` of `lab/core/gates.toml`; the per-trade bounds left with the bots (tr-679).
 
 ## What it would replace
 
@@ -32,7 +32,7 @@ Two sequences per candidate x venue, both updated on each closed paper trade:
    - Pass when the lower bound is above zero.
    - Fail early when the upper bound is below zero.
    - Method: the betting confidence sequence for a bounded mean (Waudby-Smith and Ramdas, JRSS B 2024). A trade's return is bounded below by the stop and above by the ROI table, so the bounds are known per strategy. It is nonparametric and tighter than the sub-Gaussian bounds for skewed trade returns.
-2. Drift: the mean gap per matched trade, paper minus backtest of the same days (`metrics.drift`, already computed).
+2. Drift: the mean gap per matched trade, paper minus backtest of the same days (removed with the bots, tr-679).
    - Pass when the whole sequence sits inside plus or minus the expectancy interval's half width: the gap is small enough to ignore (an equivalence test, the same band the drift gate uses today).
    - Fail early when the sequence lies entirely outside that band.
    - Method: the empirical-Bernstein stitched boundary (Howard, Ramdas, McAuliffe and Sekhon, Annals of Statistics 2021). Gaps are not bounded as tightly as returns, and it adapts to their variance.
