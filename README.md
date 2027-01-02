@@ -2,7 +2,7 @@
 
 Research and paper trading across ETFs, crypto and event contracts. The systematic engine stores daily forecasts, positions, fills, backtest results and gate verdicts. Everything runs on paper; real money waits on a written bar ([The real-money bar](docs/pipeline.md#the-real-money-bar)).
 
-The jobs and the site run on home-k3s. Its deploy (CronJobs, Deployments, secrets) lives in home-config at `apps/freqtrade/`. Every pod runs one image, `git.kblab.me/kblack0610/trader`: the `freqtradeorg/freqtrade:2026.10` release, pinned by digest in the `Dockerfile`, plus psycopg plus this repo at `/repo`. Forgejo Actions builds it on each push to master (tags `sha-<7>` and `latest`), and home-config pins its name and digest, so a change here goes live only when home-config bumps the digest.
+The jobs and the site run on home-k3s. Its deploy (CronJobs, Deployments, secrets) lives in home-config at `apps/freqtrade/`. Every pod runs one image, `git.kblab.me/kblack0610/trader`: a plain `python:3.14` base, pinned by version and digest in the `Dockerfile`, plus the hash-pinned `lab/requirements.lock` plus this repo at `/repo`, run as user id 1000. Forgejo Actions builds it on each push to master (tags `sha-<7>` and `latest`), and home-config pins its name and digest, so a change here goes live only when home-config bumps the digest.
 
 Results go to the `trader` database on its own Postgres, home-config's StatefulSet `trader-postgres` (namespace `freqtrade`), which the `trader-postgres-backup` CronJob dumps to the NAS daily at 03:20 UTC. The site in `web/` shows them, behind a Forgejo sign-in; home-config deploys it.
 
@@ -70,7 +70,7 @@ Each file:
 | `web/` | The site (`/accounts` lists every venue in `web/venues.toml` as connected or with the step that connects it): FastAPI and Jinja, read-only, Forgejo sign-in (`web/auth.py`), site and exporter SQL (`web/queries.py`), server-drawn SVG charts (`web/charts.py`), htmx (`web/static/htmx.min.js`, 2.0.4) for the one polled table; the shell (tokens, fonts, grouped sidebar, phone menu) is the dotfiles web-kit, pinned in `web/kit.lock` and fetched into `web/static/kit/` by the dotfiles `fetch-kit.py` (the Dockerfile runs it; local dev: `python ~/.dotfiles/.local/src/web-kit/fetch-kit.py web/kit.lock web/static/kit` once), tabs grouped Now, Evidence and Pipeline in `web/nav.py`; pages Leagues (`/leagues?day=`: the scorecards, and a daily contest table ranking every account by that UTC day's closed P&L with long and short fills and P&L, read from `web/history.py`; the `fills` view's `side` is NULL for event contracts, which have no split), Today (`/today?day=`), History (`/history?from=&to=&by=` with repeatable `source`, `venue`, `family`, `account` filters: the paper ledger over any UTC range, grouped by day, week, month or category, totals beside the previous period; `web/history.py` is the one definition both read), Overview, Live (every bot's open positions, re-fetched every 30s), bot detail, Strategies, strategy detail, Walk-forward, Calendar (`/calendar?exchange=&month=YYYY-MM`: a Monday-first UTC month grid of signed daily system returns, with climate, EWMAC variation returns from `variation_daily` and compounded month-to-date return in each day's expandable detail; missing and future days are labelled), Confidence, Book, Markets (`/markets`, `/links`, `/markets/book`), Accounts (every broker balance, watch-only wallet and the watcher kill-switch state, read only), Guide, Data, Runs; `/guide` is the reading order (see The site) |
 | `lab/tests/` | pytest; the DB tests need `DATABASE_URL` pointing at a throwaway database |
 | `Dockerfile`, `lab/requirements.txt`, `lab/requirements.lock` | The `trader` image. `requirements.txt` names the top-level pins; the image installs only `requirements.lock`, every added package by hash |
-| `ci/lock_requirements.sh` | Rewrites `lab/requirements.lock` against the base image; run it after editing `lab/requirements.txt` or bumping the base digest (needs docker and uv) |
+| `ci/lock_requirements.sh` | Rewrites `lab/requirements.lock` for the base image's Python; run it after editing `lab/requirements.txt` or bumping the base (needs uv) |
 | `.forgejo/workflows/image.yml` | CI: build, migrate twice, tests; on master also push to the Forgejo registry and open and merge the home-config digest-bump PR. See CI |
 | `ci/bump_home_config.py` | Opens and merges the home-config digest-bump PR after each master build (the deploy). See CI |
 | `docs/README.md` | Index of the pages in `docs/` |
@@ -237,8 +237,8 @@ The method explanation comes from the stored strategy rows. Historical evidence 
 The site refuses to start when a sign-in variable is missing. Locally, against a copy of the data:
 
 ```sh
-docker run --rm -p 127.0.0.1:18765:8000 --entrypoint uvicorn -e DATABASE_URL=... -e FORGEJO_URL=https://git.example \
-  -e OAUTH_CLIENT_ID=x -e OAUTH_CLIENT_SECRET=x -e SESSION_KEY=$(openssl rand -hex 32) trader web.app:app --host 0.0.0.0 --port 8000
+docker run --rm -p 127.0.0.1:18765:8000 -e DATABASE_URL=... -e FORGEJO_URL=https://git.example \
+  -e OAUTH_CLIENT_ID=x -e OAUTH_CLIENT_SECRET=x -e SESSION_KEY=$(openssl rand -hex 32) trader uvicorn web.app:app --host 0.0.0.0 --port 8000
 ```
 
 Sign-in cannot complete against a fake Forgejo; mint a cookie with `auth.make_session(auth.Config(), "kblack0610")` under the same `SESSION_KEY` and send it as `trader_session`.

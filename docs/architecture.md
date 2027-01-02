@@ -35,7 +35,7 @@ This reference maps the code and data boundaries. The [README layout](../README.
 
 ## Runtime and data flow
 
-The [Dockerfile](../Dockerfile) layers this repo and `lab/requirements.lock` (hash-pinned, from `lab/requirements.txt` by `ci/lock_requirements.sh`) onto a digest-pinned Freqtrade image at `/repo`. It retains Freqtrade's entry point; callers override it for Python jobs or the web server.
+The [Dockerfile](../Dockerfile) layers this repo and `lab/requirements.lock` (hash-pinned, from `lab/requirements.txt` by `ci/lock_requirements.sh`) onto a digest-pinned plain Python image at `/repo`, run as user id 1000. The image has no entry point: every workload sets its own command. The Docker `HEALTHCHECK` runs `lab/healthcheck.py`, which asks the site's `/healthz`.
 
 1. `lab/system/` is the one book across ETFs and crypto: the `system` job stores the day's closes, forecasts, positions, fills and result, and replays the same step as the backtest.
 2. `lab/system/gates.py` reads the stored books and writes the verdict to `readiness`. Nothing promotes on its own: real money is a human's PR.
