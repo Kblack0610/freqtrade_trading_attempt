@@ -68,8 +68,6 @@ import numpy as np
 import pandas as pd
 from pyarrow import fs as pafs
 
-from psycopg.types.json import Jsonb
-
 from lab.core import config as core_config
 from lab.core.consts import UTC
 from lab.core import taxonomy

@@ -393,22 +393,13 @@ def test_card_and_tiles_come_from_the_kit_only():
         assert not old.search(f.read_text()), f"{f.name} draws or styles an old card/tile name"
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+def test_every_style_class_and_static_file_has_a_user():
+    """A deleted page leaves its CSS and scripts behind (the calendar grid and htmx, stack review of 2027-01-02)."""
+    web = pathlib.Path(__file__).parents[2] / "web"
+    css = re.sub(r"/\*.*?\*/", "", (web / "static" / "style.css").read_text(), flags=re.S)
+    user = "".join(f.read_text() for g in ("templates/*.html", "*.py", "*.toml") for f in web.glob(g))
+    names = set(re.findall(r"\.([a-zA-Z][\w-]*)", css)) | {f.name for f in (web / "static").iterdir() if f.is_file()}
+    assert {n for n in names if not re.search(rf"(?<![\w-]){re.escape(n)}(?![\w-])", user)} == set()
 
 
 def test_every_table_sits_in_a_scroll_box():
