@@ -1,9 +1,10 @@
 """The trading rules (rules.toml): each variation's forecast series, its scalar, its weight and the forecast
 correlations the FDM reads. Knows nothing about instruments or venues; pure apart from reading the TOML file.
 
-EWMAC and breakout are lab/forecasts.py's, called and never copied. Carry lives here rather than there because a change
-to lab/forecasts.py changes the hash SystemD's walk-forward folds are keyed on and reruns every one of them. The calls
-forecast reads the calls the event rules made; which news makes a call is lab/inputs/call_rules.toml's alone.
+EWMAC, breakout and the mean-reversion gap are lab/forecasts.py's, called and never copied. Carry lives here rather
+than there because a change to lab/forecasts.py changes the hash SystemD's walk-forward folds are keyed on and reruns
+every one of them. The calls forecast reads the calls the event rules made; which news makes a call is
+lab/inputs/call_rules.toml's alone.
 """
 
 import math
@@ -29,6 +30,15 @@ def carry_forecast(close: pd.Series, carry: pd.Series | None, days: int, scalar:
         return pd.Series(np.nan, index=close.index)
     vol = risk.price_vol(close.astype(float)) * math.sqrt(days)
     return (carry.reindex(close.index).astype(float) / vol * scalar).clip(-forecasts.CAP, forecasts.CAP)
+
+
+def meanrev_forecast(close: pd.Series, eq: int, scalar: float) -> pd.Series:
+    """AFTS 26 slowed to daily closes: the gap under an `eq`-day EWMA equilibrium over price volatility, positive when
+    the close is below it (lab/forecasts.py dip_forecast, on the 36-day volatility EWMAC uses), smoothed over a quarter
+    of `eq` days as breakout is, capped at +-20. NaN until the volatility is warm."""
+    gap = forecasts.dip_forecast(close, eq, risk.VOL_LOOKBACK, scalar, bars_per_day=1.0)
+    smooth = gap.ewm(span=max(eq // 4, 1), adjust=False, ignore_na=True).mean().where(gap.notna())
+    return smooth.clip(-forecasts.CAP, forecasts.CAP)
 
 
 def calls_forecast(close: pd.Series, calls: pd.Series | None, hold: int, scalar: float) -> pd.Series:
@@ -77,12 +87,15 @@ class Rule:
             return forecasts.ewmac(close, self.params["fast"])
         if self.function == "breakout":
             return forecasts.breakout_forecast(close, self.params["window"])
+        if self.function == "meanrev":
+            return meanrev_forecast(close, self.params["eq"], self.params["scalar"])
         if self.function == "calls":
             return calls_forecast(close, calls, self.params["hold"], self.params["scalar"])
         return carry_forecast(close, carry, days, self.params.get("scalar", CARRY_SCALAR))
 
 
-FUNCTIONS = {"ewmac": {"fast"}, "breakout": {"window"}, "carry": {"scalar"}, "calls": {"hold", "scalar"}}
+FUNCTIONS = {"ewmac": {"fast"}, "breakout": {"window"}, "carry": {"scalar"}, "meanrev": {"eq", "scalar"},
+             "calls": {"hold", "scalar"}}
 
 
 @dataclass(frozen=True)
@@ -116,8 +129,8 @@ def load_rules(path: Path = RULES) -> RuleSet:
             raise ValueError(f"{name}: function {fn} with {sorted(params)} and weight {weight} is not a rule")
         if fn == "ewmac" and params.get("fast") not in forecasts.EWMAC_SCALAR:
             raise ValueError(f"{name}: EWMAC has no published scalar for fast span {params.get('fast')}")
-        if fn == "calls" and set(params) != FUNCTIONS[fn]:
-            raise ValueError(f"{name}: calls needs both hold and scalar")
+        if fn in ("meanrev", "calls") and set(params) != FUNCTIONS[fn]:
+            raise ValueError(f"{name}: {fn} needs both {' and '.join(sorted(FUNCTIONS[fn]))}")
         rules[name] = Rule(name, fn, params, weight)
     if not np.isclose(sum(r.weight for r in rules.values()), 1.0):
         raise ValueError("rule weights must sum to 1")

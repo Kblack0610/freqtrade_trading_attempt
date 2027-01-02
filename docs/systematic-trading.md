@@ -92,7 +92,7 @@ The book's frame is three trader types: the asset allocating investor, the semi-
 | Ch7: a forecast is a volatility-standardised signal scaled to a mean absolute value of 10 and capped at 20, positive long and negative short | follows: SystemD's EWMAC forecasts are volatility-standardised, scaled to 10 and capped at 20; spot is long only, so the floor is 0 | `lab/forecasts.py` `ewmac`, `combined`, `user_data/strategies/system/family.toml` | P4, P5 |
 | Ch7, App B Table 49: EWMAC 2:8 to 64:256 with fixed scalars (8:32 is 5.3, 16:64 3.75, 32:128 2.65, 64:256 1.87), denominator in price points | follows: the scalars are in code | `lab/forecasts.py:15,28` | - |
 | Ch7: carry as a second rule, scalar 30 | missing: spot has no carry; the funding research is a separate avenue | `docs/carry.md`, `docs/avenues.md` | - |
-| Ch7: any other rule gets its scalar as 10 over its mean absolute forecast, set without looking at returns | differs: `breakout_forecast` has an approximate scalar; acceleration, skew and dip trade in no strategy since tr-575 | `lab/forecasts.py` | - |
+| Ch7: any other rule gets its scalar as 10 over its mean absolute forecast, set without looking at returns | differs: `breakout_forecast` has an approximate scalar; acceleration and skew trade in no strategy since tr-575. Follows for mean reversion: `meanrev16`'s 7.7 is 10 over its mean absolute raw forecast on the coins' daily closes | `lab/forecasts.py`, `lab/system/rules.toml` | - |
 | Ch7: cap each rule at 20 before combining | follows in EWMAC; missing elsewhere | `lab/forecasts.py:28` | P4 |
 
 ## Chapter 8, Combined Forecasts

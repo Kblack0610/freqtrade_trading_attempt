@@ -77,6 +77,20 @@ def test_the_daily_pass_repeated_each_day_gives_the_replays_targets():
     assert paper == run(full, days).positions
 
 
+def test_a_rule_at_weight_0_is_calculated_and_moves_no_position():
+    """meanrev16 (weight 0): with it and without it the book holds, fills and earns the same; its forecast is stored."""
+    m = market()
+    days = span(m, 60)
+    without = RuleSet({n: r for n, r in RULES.rules.items() if n != "meanrev16"}, RULES.corr)
+    assert RULES.weights["meanrev16"] == 0.0
+    a = run(m, days)
+    prep = sim.prepare(REG, without, m)
+    b = sim.simulate("t", BOOK, REG, without, prep, sim.State(BOOK.capital), days, m.final)
+    assert (a.positions, a.fills, a.daily) == (b.positions, b.fills, b.daily)
+    stored = [f for f in a.forecasts if f[3] == "meanrev16"]
+    assert stored and all(f[5] == 0.0 for f in stored) and any(math.isfinite(f[4]) for f in stored)
+
+
 # No look-ahead
 
 def decisions(result):

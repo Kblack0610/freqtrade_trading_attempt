@@ -3,7 +3,8 @@
 # never an automatic one. A rule at weight 0 is calculated and shown but moves no position.
 #
 # function  ewmac (App B, scalar from lab/forecasts.py EWMAC_SCALAR), breakout (AFTS strategy 21, not a Systematic
-#           Trading rule), carry (App B: annual net expected return over annual volatility, times `scalar`), or calls
+#           Trading rule), carry (App B: annual net expected return over annual volatility, times `scalar`), meanrev
+#           (AFTS 26 on daily closes: the gap under an `eq`-day equilibrium over volatility, times `scalar`), or calls
 #           (the event rules' calls of lab/inputs/call_rules.toml: a call's direction times `scalar`, held `hold` sessions)
 
 # Ch8: the three slow EWMAC variations at the handcrafted 42/16/42 the book derives from Table 8 row 11 for one EWMAC
@@ -38,6 +39,19 @@ function = "carry"
 scalar = 30.0
 weight = 0.0
 
+# One slow mean-reversion variation (tr-707), picked for its behaviour and never on returns: of equilibria 4 to 64 days,
+# raw or smoothed, 16 days smoothed over 4 is the one that diversifies the EWMAC blend (forecast correlation -0.29)
+# without being its mirror (64 days: -0.71) at a forecast turnover of 35 round trips a year (4 days: 138). Scalar Ch7:
+# 10 over the mean absolute raw forecast, 7.66 on the ten coins' daily closes (7.4 on a random walk). Its returns are
+# negative-skew as Ch2 says mean reversion is: daily -1.6 per coin, monthly -1.1 on an equal-weight book (EWMAC +0.4).
+# Measured 2026-12-31 on binance.us daily closes of the registry's coins, 2025-01 to 2026-12; the ETFs had no stored
+# closes yet.
+[rule.meanrev16]
+function = "meanrev"
+eq = 16
+scalar = 7.7
+weight = 0.0
+
 # The event rules' calls as one rule (tr-708). hold is the longest horizon a call is scored at (call_rules.toml) and keeps
 # the rule under Ch12's speed limit on any ETF the book admits: 252 / 20 = 12.6 round trips a year at book.toml's
 # max_std_cost of 0.01 is 0.126 Sharpe units, under gates.toml's max_cost_sr of 0.13. scalar is 10 because the raw
@@ -57,3 +71,7 @@ weight = 0.0
 "ewmac16_64 carry" = 0.25
 "ewmac32_128 carry" = 0.25
 "ewmac64_256 carry" = 0.25
+# meanrev16 measured on the coins' daily forecasts (see its rule); the FDM floors a negative one at 0 (App D).
+"ewmac16_64 meanrev16" = -0.54
+"ewmac32_128 meanrev16" = -0.13
+"ewmac64_256 meanrev16" = 0.11

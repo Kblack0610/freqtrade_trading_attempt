@@ -263,14 +263,27 @@ def test_the_registry_loads_with_every_underlying_once():
     assert w["GLD"] == pytest.approx(1 / 6) and w["BTC"] == pytest.approx(1 / 60)
 
 
-def test_the_rules_load_with_breakout_carry_and_calls_at_weight_0():
+def test_the_rules_load_with_breakout_carry_meanrev_and_calls_at_weight_0():
     rs = rules.load_rules()
     assert {n: w for n, w in rs.weights.items() if w > 0} == EWMAC
-    assert {r.function for r in rs.rules.values() if r.weight == 0} == {"breakout", "carry", "calls"}
+    assert {r.function for r in rs.rules.values() if r.weight == 0} == {"breakout", "carry", "meanrev", "calls"}
     assert rs.rules["ewmac16_64"].scalar == 3.75 and rs.rules["carry"].scalar == 30.0
+    assert rs.rules["meanrev16"].scalar == 7.7
     close = flat_vol(400)
     frame = rs.frame(close, 365)
     assert list(frame.columns) == list(rs.rules) and frame["carry"].isna().all() and frame["calls20"].isna().all()
+    assert frame["meanrev16"].iloc[risk.VOL_LOOKBACK:].notna().all()
+
+
+def test_meanrev_is_long_under_its_equilibrium_short_over_it_and_reads_no_later_close():
+    base = flat_vol(300)
+    fall = pd.concat([base, base.iloc[-1] * pd.Series(0.99 ** np.arange(1, 21))], ignore_index=True)
+    rise = pd.concat([base, base.iloc[-1] * pd.Series(1.01 ** np.arange(1, 21))], ignore_index=True)
+    down, up = rules.meanrev_forecast(fall, 16, 7.7), rules.meanrev_forecast(rise, 16, 7.7)
+    assert down.iloc[-1] > 0 > up.iloc[-1]
+    assert down.iloc[:risk.VOL_LOOKBACK - 1].isna().all() and down.abs().max() <= 20.0
+    # the value at t reads bars 0..t only: cut the close short and the common bars agree
+    pd.testing.assert_series_equal(rules.meanrev_forecast(fall.iloc[:310], 16, 7.7), down.iloc[:310])
 
 
 def test_the_book_reads_the_one_volatility_target():
@@ -286,6 +299,10 @@ def test_a_config_error_is_refused(tmp_path):
         rules.load_rules(bad)
     bad.write_text('[rule.a]\nfunction = "ewmac"\nfast = 12\nweight = 1.0\n')
     with pytest.raises(ValueError, match="no published scalar"):
+        rules.load_rules(bad)
+    bad.write_text('[rule.a]\nfunction = "ewmac"\nfast = 16\nweight = 1.0\n[rule.m]\nfunction = "meanrev"\neq = 16\n'
+                   'weight = 0.0\n')
+    with pytest.raises(ValueError, match="needs both eq and scalar"):
         rules.load_rules(bad)
     bad.write_text('[rule.a]\nfunction = "ewmac"\nfast = 16\nweight = 1.0\n[rule.c]\nfunction = "calls"\nhold = 20\n'
                    'weight = 0.0\n')
