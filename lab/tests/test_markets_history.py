@@ -104,6 +104,19 @@ def test_settled_walk_keeps_the_recorders_rows_and_fills_only_a_missing_volume(c
     assert conn.execute("SELECT title FROM venues").fetchone() == ("Recorder",)
 
 
+def test_settled_walk_settles_a_row_the_recorder_left_open(conn):
+    conn.execute("INSERT INTO venues (venue, title, kind) VALUES ('fake', 'Recorder', 'exchange')")
+    conn.execute("INSERT INTO markets (venue, market_id, title, market_type, status, first_seen, updated_at) "
+                 "VALUES ('fake', 'A', 'as recorded', 'binary', 'active', now(), now()), "
+                 "('fake', 'B', 'not in the walk', 'binary', 'active', now(), now())")
+    walk(conn, FakeHistory([[settled("A", D2)]]))
+    assert conn.execute("SELECT market_id, title, status FROM markets ORDER BY 1").fetchall() == [
+        ("A", "as recorded", "settled"), ("B", "not in the walk", "active")]
+    assert conn.execute("SELECT m.updated_at = r.settled_at FROM markets m JOIN resolutions r USING (venue, market_id)"
+                        ).fetchall() == [(True,)]  # as the recorder writes it
+    assert conn.execute("SELECT market_id, result FROM resolutions").fetchall() == [("A", "yes")]
+
+
 def test_settled_walk_stops_at_the_budget_between_pages(conn):
     pages = [[settled("A", D2)], [settled("B", D2)]]
     assert walk(conn, FakeHistory(pages), deadline=0) == {"done": False, "rows": 1, "this_run": 1}

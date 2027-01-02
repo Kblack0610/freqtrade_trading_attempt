@@ -7,7 +7,7 @@ from lab.tests.markets_fakes import Session, fixture
 
 from lab.events import predictit
 from lab.events.manifold import Manifold
-from lab.events.polymarket import Polymarket, PolymarketUS
+from lab.events.polymarket import Polymarket, PolymarketUS, global_resolution
 from lab.events.predictit import PredictIt
 from lab.stages.recorder import ADAPTERS, load_config
 
@@ -105,6 +105,18 @@ def test_polymarket_global_resolutions_take_the_first_outcome_and_parse_short_of
     assert s.calls[0][1] == {"closed": "true", "order": "closedTime", "ascending": "false", "limit": 100}
     assert [(r.result, r.value) for r in rs] == [("yes", 1.0), ("no", 0.0), ("no", 0.0)]  # the 4th closed before since
     assert rs[0].settled_at == dt.datetime(2026, 11, 6, 6, 46, 21, tzinfo=UTC)
+
+
+def test_polymarket_global_reads_either_resolved_mark():
+    """polymarket_closed.json carries umaResolutionStatus, the newer fixture only resolutionStatus (read 2027-01-02)."""
+    old, new = fixture("polymarket_closed.json"), fixture("polymarket_closed_resolution_status.json")
+    assert not any("resolutionStatus" in m for m in old["markets"])
+    assert not any("umaResolutionStatus" in m for m in new["markets"])
+    assert [global_resolution(m).result for m in old["markets"]] == ["yes", "no", "no", "yes"]
+    assert [(r.result, r.value) for r in map(global_resolution, new["markets"])] == [("no", 0.0), ("yes", 1.0)]
+    for mark in ("proposed", None):
+        assert global_resolution({**new["markets"][0], "resolutionStatus": mark}) is None
+    assert global_resolution({**new["markets"][0], "closedTime": None}) is None
 
 
 def test_polymarket_global_settled_walks_closed_markets_by_id_from_the_saved_cursor():

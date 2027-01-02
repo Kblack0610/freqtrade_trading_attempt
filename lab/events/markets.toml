@@ -14,6 +14,14 @@ resolutions_budget_s = 240
 # What a run with no venue named sweeps. The 5-min CronJob runs it bare, so a venue joins here only once its sweep
 # fits that cadence alongside Kalshi's 3 to 4.5 min; the others run by name (python -m lab.stages.recorder manifold).
 default_venues = ["kalshi"]
+# A venue's stored results collapsed when its sweeps of the last 24 h stored fewer than results_low_share of its usual
+# day, the 75th percentile of the results_usual_days before (a median follows a collapse down in two weeks, this in
+# three). Replayed every 6 h over the sweeps to 2027-01-02, it fires for Polymarket from 2026-12-09, when Gamma's resolved
+# mark moved, and from 2026-12-12 for no other venue (Kalshi's worst day, 2026-12-13, kept a quarter).
+results_usual_days = 28
+results_low_share = 0.2
+# A venue whose usual day is under this is not judged: Manifold stores 20 to 1,500 a day, the Odds API 0 to 50.
+results_min_day = 1000
 
 [compact]
 # python -m lab.events.compact (lab/events/compact.py) folds a venue-day's parts into <prefix>/venue=<v>/date=<d>/day.parquet

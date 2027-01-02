@@ -164,7 +164,9 @@ def global_quote(m: dict, ts: dt.datetime) -> Quote:
 
 
 def global_resolution(m: dict) -> Resolution | None:
-    if m.get("umaResolutionStatus") != "resolved" or not m.get("closedTime"):
+    # Gamma moved the mark in December 2026: a market resolved since carries resolutionStatus, an older one
+    # umaResolutionStatus (docs/markets.md, Polymarket global).
+    if "resolved" not in (m.get("resolutionStatus"), m.get("umaResolutionStatus")) or not m.get("closedTime"):
         return None
     value = num((json.loads(m.get("outcomePrices") or "[]") or [None])[0])
     return Resolution(market_id=m["conditionId"], result=result_of(value), value=value,

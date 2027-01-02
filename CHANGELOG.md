@@ -34,6 +34,7 @@ Notable changes to the trader strategy repo, newest first. The image is built on
 
 ### Fixed
 
+- Markets: Polymarket global results are stored again. Gamma moved its resolved mark from `umaResolutionStatus` to `resolutionStatus` during December 2026, and the recorder read only the old one, so stored results fell from about 80,000 a day to under 3,000. The adapter reads both, the `settled` history walk marks a market the recorder left open as settled, and `trader_markets_results_1d` under `trader_markets_results_low_1d` now shows a venue whose stored results collapse (tr-766).
 - Deploy: every master merge's image reaches home-config in a run of merges. Forgejo cancelled each push run when the next merge landed, and the bump skipped any build that was no longer master's tip (tr-764).
 - System: an instrument taken out of an account's list while its book holds it is sold at the next close and dropped, at Alpaca too. Before, that book's pass failed every night.
 - Status: an instrument that was never priced counts as unpriced. It was missing from both numbers of the card, so 22 of 23 priced read "22 of 22" (#57).

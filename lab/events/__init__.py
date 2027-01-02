@@ -29,6 +29,12 @@ def sweep_ages(path: Path | None = None) -> tuple[int, dict[str, int]]:
     return default, {v: c.get("stale_after_min", default) for v, c in cfg["venues"].items()}
 
 
+def results_watch(path: Path | None = None) -> dict:
+    """What a collapse of a venue's stored results is measured by: the `results_*` keys of `[recorder]`."""
+    rec = tomllib.loads((path or CONFIG).read_text())["recorder"]
+    return {k: rec[k] for k in ("results_usual_days", "results_low_share", "results_min_day")}
+
+
 def quiet_limits(path: Path | None = None) -> dict[str, int]:
     """Hours each `[paper] venues` venue may go without a paper order before the volume watch calls its league
     stopped: its `[venues.<v>] quiet_after_h`, else `[paper] quiet_after_h`."""

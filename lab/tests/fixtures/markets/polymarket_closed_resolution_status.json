@@ -1,0 +1,61 @@
+{
+  "markets": [
+    {
+      "id": "8161169",
+      "question": "Ethereum Up or Down on January 2?",
+      "conditionId": "0x01dffa7cc95b25ba9ea9ea909aa1c18858000000000000000000000000000000",
+      "slug": "eth-updown-1d-1798822800",
+      "startDate": "2026-12-31T17:01:30Z",
+      "endDate": "2027-01-02T17:00:00Z",
+      "outcomes": "[\"Up\", \"Down\"]",
+      "outcomePrices": "[\"0\", \"1\"]",
+      "volumeNum": 22132.708848,
+      "active": true,
+      "closed": true,
+      "closedTime": "2027-01-02 17:00:41.149649+00",
+      "bestAsk": 0.003,
+      "lastTradePrice": 0.006,
+      "clobTokenIds": "[\"848048544854196943694628531427137544059004186219980143985226339314523176960\", \"848048544854196943694628531427137544059004186219980143985226339314523176961\"]",
+      "resolvedBy": "0x0A0a0A0A8B00C51b7D810501b03F230028C04a87",
+      "automaticallyResolved": true,
+      "resolutionMechanism": "oracle",
+      "resolutionStatus": "resolved",
+      "umaResolutionStatuses": "[]",
+      "events": [
+        {
+          "id": "1647128",
+          "seriesSlug": "eth-up-or-down-daily"
+        }
+      ]
+    },
+    {
+      "id": "8172189",
+      "question": "Hyperliquid Up or Down - January 2, 8:00AM-12:00PM ET",
+      "conditionId": "0x01bc7b320bacc08585bcd1a69ff684cae5000000000000000000000000000000",
+      "slug": "hype-updown-4h-1798894800",
+      "startDate": "2027-01-01T13:01:24Z",
+      "endDate": "2027-01-02T17:00:00Z",
+      "outcomes": "[\"Up\", \"Down\"]",
+      "outcomePrices": "[\"1\", \"0\"]",
+      "volumeNum": 407.134356,
+      "active": true,
+      "closed": true,
+      "closedTime": "2027-01-02 17:00:40.573077+00",
+      "bestBid": 0.999,
+      "bestAsk": 1,
+      "lastTradePrice": 0.999,
+      "clobTokenIds": "[\"785330360789092513770033517976766190366548017707600528871455993490963431424\", \"785330360789092513770033517976766190366548017707600528871455993490963431425\"]",
+      "resolvedBy": "0x0A0a0A0A8B00C51b7D810501b03F230028C04a87",
+      "automaticallyResolved": true,
+      "resolutionMechanism": "oracle",
+      "resolutionStatus": "resolved",
+      "umaResolutionStatuses": "[]",
+      "events": [
+        {
+          "id": "1650660",
+          "seriesSlug": "hype-up-or-down-4h"
+        }
+      ]
+    }
+  ]
+}

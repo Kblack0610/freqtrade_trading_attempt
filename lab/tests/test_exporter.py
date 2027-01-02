@@ -197,6 +197,44 @@ def test_market_metrics(conn):
     assert 590 < m['trader_broker_read_age_seconds{broker="robinhood_crypto"}'] < 620
 
 
+def test_a_venue_whose_stored_results_collapse_falls_under_its_limit(conn):
+    from lab.core import db
+    from web.exporter import TraderCollector
+
+    now = dt.datetime.now(dt.timezone.utc)
+    half = dt.timedelta(hours=12)
+    usual = {"polymarket": (40000, 300), "kalshi": (50000, 30000), "manifold": (40, 0)}  # a sweep: before, last 24 h
+    rows = [(v, now - half - k * dt.timedelta(days=1), last if k == 0 else before, True)
+            for v, (before, last) in usual.items() for k in range(29)]
+    rows += [("polymarket", now - half, 90000, False)]  # a failed sweep stored nothing
+    rows += [("polymarket_us", now - half - k * dt.timedelta(days=1), 5000, True) for k in range(4)]  # four days old
+    rows += [("predictit", now - half - k * dt.timedelta(days=1), 5000, True) for k in range(2, 20)]  # not swept today
+    with conn.cursor() as cur:
+        cur.executemany("INSERT INTO market_sweeps (venue, started_at, finished_at, seen, new_markets, changes, resolved, ok) "
+                        "VALUES (%s, %s, now(), 0, 0, 0, %s, %s)", rows)
+    m = scrape(TraderCollector(db.connect))
+    day, low = 'trader_markets_results_1d{venue="%s"}', 'trader_markets_results_low_1d{venue="%s"}'
+    assert m[day % "polymarket"] == 300 and m[low % "polymarket"] == pytest.approx(8000)  # the alert: day < low
+    assert m[day % "kalshi"] == 30000 and m[low % "kalshi"] == pytest.approx(10000)
+    assert m[day % "manifold"] == 0 and low % "manifold" not in m  # too few a day to judge
+    assert low % "polymarket_us" not in m  # no usual day yet
+    assert day % "predictit" not in m  # TraderMarketsRecorderStale's case, not this one
+
+
+def test_a_collapse_stays_under_the_limit_for_three_weeks(conn):
+    """The usual day is a high percentile, so a collapse does not become the new usual in a fortnight."""
+    from lab.core import db
+    from web.exporter import TraderCollector
+
+    now = dt.datetime.now(dt.timezone.utc)
+    with conn.cursor() as cur:
+        cur.executemany("INSERT INTO market_sweeps (venue, started_at, finished_at, seen, new_markets, changes, resolved, ok) "
+                        "VALUES ('polymarket', %s, now(), 0, 0, 0, %s, true)",
+                        [(now - dt.timedelta(days=k, hours=12), 300 if k < 20 else 40000) for k in range(29)])
+    m = scrape(TraderCollector(db.connect))
+    assert m['trader_markets_results_1d{venue="polymarket"}'] < m['trader_markets_results_low_1d{venue="polymarket"}']
+
+
 def test_archive_metrics_cover_every_archived_venue(conn):
     from lab.core import db
     from web.exporter import TraderCollector

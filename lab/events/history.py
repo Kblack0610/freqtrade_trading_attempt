@@ -12,7 +12,7 @@ lab/events/markets.toml; a `page_gap_s` there replaces the recorder's for these 
 
 settled walks the venue's settled markets newest first, one page a transaction, saving the cursor that resumes the
 walk in market_backfill. A market traded less than `settled_min_volume` is skipped. It writes markets (a row the
-recorder already has is kept) and resolutions (on a row the recorder already has, only a missing volume is filled
+recorder already has is kept, only marked settled) and resolutions (on a row the recorder already has, only a missing volume is filled
 in). A finished walk is not repeated: the recorder keeps resolutions current from then on.
 
 bars and trades work one UTC settle date at a time, newest first: the date's resolutions whose volume reaches the job's
@@ -90,6 +90,9 @@ def walk_settled(v, vcfg: dict, conn, deadline: float, restart: bool = False, fl
                 "VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (venue, market_id) DO UPDATE "
                 "SET volume = coalesce(resolutions.volume, EXCLUDED.volume)",
                 [(v.name, r.market_id, r.result, r.value, r.settled_at, r.volume) for r in (s.resolution for s in page)])
+            cur.executemany("UPDATE markets SET status = 'settled', updated_at = %s WHERE venue = %s AND market_id = %s "
+                            "AND status <> 'settled'",
+                            [(r.settled_at, v.name, r.market_id) for r in (s.resolution for s in page)])
             mark(cur, v.name, "settled", "", cursor=nxt, rows=total + n + len(page), done=nxt is None)
 
         atomically(conn, record)

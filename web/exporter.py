@@ -14,7 +14,7 @@ from psycopg.rows import dict_row
 
 from lab import inputs
 from lab.core.db import connect
-from lab.events import archive_venues, paper_venues, quiet_limits, sweep_ages
+from lab.events import archive_venues, paper_venues, quiet_limits, results_watch, sweep_ages
 from lab.core.config import load_config
 from lab.futures.funding import swap_venues
 from lab.money.watcher import BOOK, BOOK_NAME, BOOK_ROW, BOOK_RUN
@@ -42,6 +42,18 @@ ORDER BY venue, started_at DESC
 LAST_SWEEP = """
 SELECT DISTINCT ON (venue) venue, seen, changes, extract(epoch FROM finished_at - started_at) AS took
 FROM market_sweeps WHERE ok AND started_at > now() - interval '7 days' ORDER BY venue, started_at DESC
+"""
+# Each venue's results stored by its good sweeps in the last 24 h, and its usual day: the 75th percentile of the 24 h
+# windows before, none until it has a week of them. Counted from the sweeps, so a history refill never moves it.
+# A window with no good sweep is left out, never read as 0: an outage must not lower the usual day, and a venue with no
+# good sweep in 24 h has no reading here because TraderMarketsRecorderStale owns it.
+RESULTS = """
+SELECT venue, max(n) FILTER (WHERE ago = 0) AS day,
+       CASE WHEN count(*) FILTER (WHERE ago > 0) >= 7
+            THEN percentile_cont(0.75) WITHIN GROUP (ORDER BY n) FILTER (WHERE ago > 0) END AS usual
+FROM (SELECT venue, floor(extract(epoch FROM now() - started_at) / 86400) AS ago, sum(resolved) AS n FROM market_sweeps
+      WHERE ok AND started_at > now() - make_interval(days => %s) GROUP BY 1, 2) d
+GROUP BY venue
 """
 # The newest archive run over each venue (lab/events/archive.py, migration 100).
 ARCHIVE_RUNS = "SELECT venue, finished_at, due - archived AS remaining FROM market_archive_runs"
@@ -135,6 +147,7 @@ class TraderCollector:
                 futures = cur.execute(METRIC_FUTURES, {"venues": swap_venues()}).fetchall()
                 sweeps = cur.execute(SWEEPS).fetchall()
                 last_sweep = cur.execute(LAST_SWEEP).fetchall()
+                results = cur.execute(RESULTS, (results_watch()["results_usual_days"] + 1,)).fetchall()
                 links = cur.execute(LINKS).fetchall()
                 archive_runs = cur.execute(ARCHIVE_RUNS).fetchall()
                 paper = cur.execute(PAPER, (paper_venues(),)).fetchall()
@@ -164,6 +177,7 @@ class TraderCollector:
         yield family("trader_futures_age_seconds", "Seconds since the newest funding or open interest row of each exchange",
                      ["kind", "exchange"], (([f["kind"], f["exchange"]], age(now, f["newest"])) for f in futures))
         yield from market_metrics(now, sweeps, last_sweep, links)
+        yield from result_metrics(results)
         yield from archive_metrics(now, archive_runs)
         yield from paper_metrics(now, paper, orders)
         yield from decision_metrics(decisions, funnel, untraced)
@@ -232,6 +246,16 @@ def market_metrics(now, sweeps, last_sweep, links):
                  ["venue"], (([s["venue"]], s["took"]) for s in last_sweep))
     yield family("trader_markets_links", "Cross-venue links by how they were made (rule, llm) and their status",
                  ["source", "status"], (([r["source"], r["status"]], r["n"]) for r in links))
+
+
+def result_metrics(results):
+    cfg = results_watch()
+    yield family("trader_markets_results_1d", "Results the venue's recorder sweeps stored in the last 24 h", ["venue"],
+                 (([r["venue"]], r["day"]) for r in results))
+    yield family("trader_markets_results_low_1d", "Fewer results than this in 24 h is a collapse: [recorder] "
+                 "results_low_share of the venue's usual day; none for a venue under results_min_day", ["venue"],
+                 (([r["venue"]], r["usual"] * cfg["results_low_share"]) for r in results
+                  if r["usual"] is not None and r["usual"] >= cfg["results_min_day"]))
 
 
 def archive_metrics(now, runs):

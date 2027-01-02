@@ -276,6 +276,7 @@ The event-contract paper league's accounts (`paper-<venue>-<family>-<variant>`, 
 | `trader_markets_sweep_age_seconds`, `trader_markets_sweep_ok` | `venue` | Since the newest successful recorder sweep ended, and 1 when the newest sweep succeeded. A venue reports while it has a sweep in the last 7 days |
 | `trader_markets_sweeps_1h`, `trader_markets_sweeps_failed_1h` | `venue` | Recorder sweeps started in the last hour, and those that failed (an adapter or venue error each) |
 | `trader_markets_sweep_seen`, `trader_markets_sweep_changes`, `trader_markets_sweep_duration_seconds` | `venue` | The newest successful sweep's open outcomes, changed quotes written, and run time |
+| `trader_markets_results_1d`, `trader_markets_results_low_1d` | `venue` | Results the venue's sweeps stored in the last 24 h, and the count under which that is a collapse (TraderMarketsResultsCollapsed): `[recorder] results_low_share` of its usual day. A venue whose usual day is under `results_min_day` has no limit |
 | `trader_markets_links` | `source` (`rule`, `llm`), `status` | Cross-venue links |
 | `trader_broker_equity`, `trader_broker_read_age_seconds` | `broker` | A broker paper account's equity at its last good read, and the time since. A real account exports only its read age |
 | `trader_broker_failed_reads` | `broker` | Failed reads of an account or source in the last 3h30m, 0 when it also read well then. A failed login counts under the source's name (`tastytrade`), so a key that never worked shows here |
